@@ -18,8 +18,8 @@ Cases:
   switch-as-dream-ends play_dream an uncached dream over a slow link about 2 s before the
                        current dream ends, so the current one runs out of frames while the new
                        one buffers. The new dream must still fade in, not cut in: its crossfade
-                       starts and then jumps to the end on the next frame ("Crossfade to
-                       ... cut short at 2%: outgoing clip ... finished", #890).
+                       must take its full length, fading from the old dream's last frame. It
+                       used to jump to the end on its first frame (#890).
   launch-metadata-stall
                        A fresh client resuming a dream at launch, with the server holding the
                        dream metadata request. The render loop must keep going while it waits:
@@ -148,7 +148,7 @@ SWITCH_SLOW_RATE = 8 * 1024  # bytes a second: the new dream's first frames take
 def switch_as_dream_ends(run):
     """With zero quota only the streamed first dream A is cached. Near A's end, slows the link
     and sends play_dream for uncached B, so A runs out of frames while B buffers. Then restores
-    the link so B can start, and checks B's crossfade wasn't cut short."""
+    the link so B can start, and checks B's crossfade ran its full length."""
     run.wait_until_ready()
     a = full(run, run.wait_until_playing()["current"])
     b = next(u for u in run.dreams if u != a)
@@ -189,10 +189,12 @@ def switch_as_dream_ends(run):
             0 <= text.find(ran_out) < text.find(started),
             "it did" if 0 <= text.find(ran_out) < text.find(started) else
             f"{b[:8]} was ready first, so this run didn't reproduce the case")
-    time.sleep(3)  # for the crossfade to finish
-    cut = re.search(r"Crossfade to " + re.escape(b) + r" cut short at (\d+)%", log())
-    h.check(f"{b[:8]} faded in rather than cutting in", not cut,
-            f"crossfade cut short at {cut[1]}% because {a[:8]} had finished" if cut else "")
+    done = h.wait_for(f"{b[:8]}'s crossfade to finish", lambda: re.search(
+        r"Crossfade to " + re.escape(b) + r" done: ([\d.]+)s of ([\d.]+)s", log()), COMMAND_TIMEOUT)
+    took, planned = float(done[1]), float(done[2])
+    # A cut ends the fade on the frame it starts; held or not, a real fade takes its length.
+    h.check(f"{b[:8]} faded in rather than cutting in", took >= 0.8 * planned,
+            f"the crossfade took {took:.2f}s of {planned:.2f}s")
     wait_for_dream(run, f"the client to settle on {b[:8]}", lambda u: u == b)
 
 
