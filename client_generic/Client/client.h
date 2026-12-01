@@ -40,6 +40,7 @@
 #include "TextureFlat.h"
 #include "Timer.h"
 #include "StringFormat.h"
+#include "RenderThread.h"
 
 #if defined(WIN32)
 #include "FirstTimeSetupWin32.h"
@@ -1397,6 +1398,7 @@ class CElectricSheep
     //
     virtual bool Update(int _displayIdx)
     {
+        RenderThread::Mark();
         g_Player().BeginFrameUpdate();
 
         bool ret = DoRealFrameUpdate(_displayIdx);
@@ -2673,6 +2675,7 @@ class CElectricSheep
 
     virtual bool HandleEvents()
     {
+        RenderThread::Mark();  // Commands run here too, on the render thread.
         DisplayOutput::spCDisplayOutput spDisplay = g_Player().Display();
         if (!spDisplay)
             return true;

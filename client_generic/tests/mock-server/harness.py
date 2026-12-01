@@ -718,6 +718,9 @@ def summarize_crash(report, frames=8):
     return "\n".join(lines)
 
 
+RENDER_THREAD_REQUEST = re.compile(r"Network request on the render thread\b.*?\): (\S+)")
+
+
 def verify_process(run):
     """Crash and hang verdicts. Call after run.stop()."""
     if not run.client:
@@ -749,6 +752,11 @@ def verify_process(run):
     swallowed = "RECEIVED SIGSEGV" in run.log_text()
     check("No crash hidden by the client's SIGSEGV handler", not swallowed,
           "the log says RECEIVED SIGSEGV" if swallowed else "")
+    # The client logs this in every build (and asserts in Debug): a request on the render thread
+    # stops drawing until it's answered, and froze the Mac app until macOS killed it (#913).
+    urls = RENDER_THREAD_REQUEST.findall(run.log_text())
+    check("No network request on the render thread", not urls,
+          f"{len(urls)}: {', '.join(sorted(set(urls))[:3])}" if urls else "")
     hang = run.watchdog.hang if run.watchdog else None
     check("No hang", hang is None, hang or "")
     if run.sanitizer:

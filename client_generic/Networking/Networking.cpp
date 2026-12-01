@@ -3,12 +3,14 @@
 #include <iostream>
 #include <math.h>
 #include <sstream>
+#include <cassert>
 #include <cstdio>
 #include <string>
 
 #include "Networking.h"
 #include "Log.h"
 #include "PlatformUtils.h"
+#include "RenderThread.h"
 
 namespace Network
 {
@@ -274,6 +276,16 @@ bool CCurlTransfer::Perform(const std::string& _url)
 
     std::string url = _url;
 
+    // Nothing may wait on the network while drawing: on the Mac the render thread is the
+    // main thread, and a slow response froze the app until macOS killed it (#913).
+    if (RenderThread::IsCurrent())
+    {
+        g_Log->Error("Network request on the render thread, which stops drawing until it "
+                     "finishes (#913): %s",
+                     url.c_str());
+        assert(!"Network request on the render thread (#913)");
+    }
+
     g_Log->Info("Perform(%s)", url.c_str());
     if (!m_pCurl)
         return false;
@@ -306,6 +318,16 @@ bool CCurlTransfer::Perform(const std::string& _url)
     if (!Verify(curl_easy_setopt(m_pCurl, CURLOPT_FOLLOWLOCATION, 1)))
         return false;
     if (!Verify(curl_easy_setopt(m_pCurl, CURLOPT_MAXREDIRS, 5)))
+        return false;
+
+    // Never wait forever on a server that has stopped answering (#913): give up on a
+    // connection that can't be made in 30 s, or a transfer that moves less than a byte
+    // a second for a minute. Slow but moving downloads are left alone.
+    if (!Verify(curl_easy_setopt(m_pCurl, CURLOPT_CONNECTTIMEOUT, 30L)))
+        return false;
+    if (!Verify(curl_easy_setopt(m_pCurl, CURLOPT_LOW_SPEED_LIMIT, 1L)))
+        return false;
+    if (!Verify(curl_easy_setopt(m_pCurl, CURLOPT_LOW_SPEED_TIME, 60L)))
         return false;
 
     // Prevent CURL from installing signal handlers (important for multi-threaded apps)

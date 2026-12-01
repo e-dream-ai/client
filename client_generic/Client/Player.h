@@ -79,7 +79,8 @@ class CPlayer : public Base::CSingleton<CPlayer>
         std::string resumeDreamUuid;
         bool offline = false;
         std::string endReason;
-        // ChangePlaylist: the playlist already parsed by the caller, if it did that.
+        // ChangePlaylist, InitializePlaylist: the playlist already parsed by the
+        // caller, if it did that.
         std::shared_ptr<const PreparedPlaylist> preparedPlaylist;
     };
 
@@ -90,6 +91,8 @@ class CPlayer : public Base::CSingleton<CPlayer>
     std::vector<std::future<void>> m_backgroundTasks;
 
     void ProcessPendingCommands();
+    // Prepares the playlist on the calling thread, so the player thread never
+    // parses it or waits on the server for it (#913). Call it off the render thread.
     void EnqueuePlaylistInitialization(std::string playlistUuid,
                                        std::string resumeDreamUuid,
                                        bool offline);
@@ -369,7 +372,10 @@ class CPlayer : public Base::CSingleton<CPlayer>
     // Pass the playlist from PlaylistManager::preparePlaylist so the player thread
     // doesn't parse it again while frames are due (client#883).
     void EnqueuePlaylistChange(std::string uuid,
-                               std::shared_ptr<const PreparedPlaylist> prepared = nullptr);
+                               std::shared_ptr<const PreparedPlaylist> prepared = nullptr,
+                               std::string endReason = "playlist");
+    // Switches to the default playlist. Fetches and parses it on a background task,
+    // so it is safe to call from the render thread (#916).
     void ResetPlaylist();
     
     // Set playlist from the start
@@ -377,7 +383,8 @@ class CPlayer : public Base::CSingleton<CPlayer>
                      std::shared_ptr<const PreparedPlaylist> prepared = nullptr);
 
     // Set playlist at a given dream. Used to resume
-    bool SetPlaylistAtDream(const std::string& playlistUUID, const std::string& dreamUUID, bool fetchPlaylist);
+    bool SetPlaylistAtDream(const std::string& playlistUUID, const std::string& dreamUUID, bool fetchPlaylist,
+                            std::shared_ptr<const PreparedPlaylist> prepared = nullptr);
    
     void MarkForDeletion(std::string_view _uuid);
     // Drop a preloaded next clip for uuid if m_UpdateMutex can be taken without

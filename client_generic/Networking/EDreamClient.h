@@ -3,6 +3,7 @@
 
 #include <future>
 #include <memory>
+#include <optional>
 #include <atomic>
 #include <mutex>
 #include <condition_variable>
@@ -89,7 +90,11 @@ private:
     static bool FetchDreamsMetadataBatch(const std::vector<std::string>& uuids);
     static std::string GetDreamDownloadLink(const std::string& uuid);
     
-    static std::vector<PlaylistEntry> ParsePlaylist(std::string_view uuid);
+    // May wait on the server for missing dream metadata and the first dream's
+    // streaming link, so never call it on the render thread (#913). `offline`
+    // says whether to stay off the network; by default, the player's mode now.
+    static std::vector<PlaylistEntry> ParsePlaylist(std::string_view uuid,
+                                                    std::optional<bool> offline = std::nullopt);
 
 
     static PlaylistMetadata ParsePlaylistMetadata(std::string_view uuid);

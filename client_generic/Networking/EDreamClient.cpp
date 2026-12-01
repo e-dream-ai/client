@@ -2497,7 +2497,9 @@ std::string EDreamClient::GetDreamDownloadLink(const std::string& uuid) {
 }
 
 
-std::vector<PlaylistEntry> EDreamClient::ParsePlaylist(std::string_view uuid) {
+std::vector<PlaylistEntry> EDreamClient::ParsePlaylist(std::string_view uuid,
+                                                       std::optional<bool> offline) {
+    const bool offlineMode = offline.value_or(g_Player().IsOfflineMode());
     // Do not pass std::string_view to "%s" (expects null-terminated const char*).
     if (uuid.empty())
         g_Log->Info("Parse Playlist default playlist");
@@ -2599,7 +2601,7 @@ std::vector<PlaylistEntry> EDreamClient::ParsePlaylist(std::string_view uuid) {
 
     // Do we need to fetch metadata?
     if (!needsMetadataUuids.empty()) {
-        if (EDreamClient::IsLoggedIn() && !g_Player().IsOfflineMode()) {
+        if (EDreamClient::IsLoggedIn() && !offlineMode) {
             // send that array and try to fetch all at once
             FetchDreamsMetadata(needsMetadataUuids);
 
@@ -2621,7 +2623,7 @@ std::vector<PlaylistEntry> EDreamClient::ParsePlaylist(std::string_view uuid) {
     // including dreams re-encoded before this client was installed (see
     // validateCachedVideo). Skipped offline so we never drop a video we cannot
     // re-download.
-    if (EDreamClient::IsLoggedIn() && !g_Player().IsOfflineMode()) {
+    if (EDreamClient::IsLoggedIn() && !offlineMode) {
         std::unordered_set<std::string> refreshed(needsMetadataUuids.begin(),
                                                   needsMetadataUuids.end());
         cm.validateAllCachedVideos(refreshed);
@@ -2630,7 +2632,7 @@ std::vector<PlaylistEntry> EDreamClient::ParsePlaylist(std::string_view uuid) {
     // Downloads will be pulled dynamically by FindDreamsThread from PlaylistManager
     
     // Finally, if needed fetch streaming link for 1st video
-    if (!needsStreamingUuid.empty() && EDreamClient::IsLoggedIn() && !g_Player().IsOfflineMode()) {
+    if (!needsStreamingUuid.empty() && EDreamClient::IsLoggedIn() && !offlineMode) {
         // Grab a pointer to the dream metadata
         auto dream = cm.getDream(needsStreamingUuid);
 

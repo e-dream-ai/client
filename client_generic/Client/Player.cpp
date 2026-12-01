@@ -180,10 +180,11 @@ void CPlayer::EnqueuePlayDream(std::string uuid, int64_t frameNumber)
 }
 
 void CPlayer::EnqueuePlaylistChange(std::string uuid,
-                                    std::shared_ptr<const PreparedPlaylist> prepared)
+                                    std::shared_ptr<const PreparedPlaylist> prepared,
+                                    std::string endReason)
 {
     PendingCommand command{PendingCommandType::ChangePlaylist, std::move(uuid), -1, nullptr,
-                           {}, false, {}, false};
+                           {}, false, {}, false, std::move(endReason)};
     command.preparedPlaylist = std::move(prepared);
     std::scoped_lock lock(m_pendingCommandMutex);
     m_pendingCommands.push_back(std::move(command));
@@ -194,10 +195,14 @@ void CPlayer::EnqueuePlaylistInitialization(std::string playlistUuid,
                                             std::string resumeDreamUuid,
                                             bool offline)
 {
+    // For the mode the command will set: after an offline start the player is still
+    // offline while it prepares the server playlist for signing in.
+    auto prepared = m_playlistManager->preparePlaylist(playlistUuid, offline);
+    PendingCommand command{PendingCommandType::InitializePlaylist, std::move(playlistUuid), -1,
+                           nullptr, {}, false, std::move(resumeDreamUuid), offline};
+    command.preparedPlaylist = std::move(prepared);
     std::scoped_lock lock(m_pendingCommandMutex);
-    m_pendingCommands.push_back(
-        {PendingCommandType::InitializePlaylist, std::move(playlistUuid), -1,
-         nullptr, {}, false, std::move(resumeDreamUuid), offline});
+    m_pendingCommands.push_back(std::move(command));
     m_playlistQueued = true;
 }
 
@@ -302,7 +307,7 @@ void CPlayer::ProcessPendingCommands()
                         command.uuid.c_str());
             if (SetPlaylist(command.uuid, false, std::move(command.preparedPlaylist)))
             {
-                MarkPlayEnd("playlist");
+                MarkPlayEnd(command.endReason);
                 SetTransitionDuration(1.0f);
                 StartTransition();
             }
@@ -345,8 +350,9 @@ void CPlayer::ProcessPendingCommands()
             }
 
             bool initialized = command.resumeDreamUuid.empty()
-                ? SetPlaylist(command.uuid, false)
-                : SetPlaylistAtDream(command.uuid, command.resumeDreamUuid, false);
+                ? SetPlaylist(command.uuid, false, std::move(command.preparedPlaylist))
+                : SetPlaylistAtDream(command.uuid, command.resumeDreamUuid, false,
+                                     std::move(command.preparedPlaylist));
             if (initialized)
                 m_hasStarted = true;
             break;
@@ -1875,12 +1881,13 @@ bool CPlayer::SetPlaylist(const std::string& playlistUUID, bool fetchPlaylist = 
 }
 
 
-bool CPlayer::SetPlaylistAtDream(const std::string& playlistUUID, const std::string& dreamUUID, bool fetchPlaylist = true) {
+bool CPlayer::SetPlaylistAtDream(const std::string& playlistUUID, const std::string& dreamUUID, bool fetchPlaylist,
+                                 std::shared_ptr<const PreparedPlaylist> prepared) {
     // Reset any pending transition decision
     m_nextDreamDecision = std::nullopt;
     
     // First, set the new playlist
-    if (!m_playlistManager->initializePlaylist(playlistUUID, fetchPlaylist)) {
+    if (!m_playlistManager->initializePlaylist(playlistUUID, fetchPlaylist, std::move(prepared))) {
         g_Log->Error("Failed to set playlist with UUID: %s", playlistUUID.c_str());
         NoteContentSettled();
         return false;
@@ -1968,16 +1975,30 @@ bool CPlayer::SetPlaylistAtDream(const std::string& playlistUUID, const std::str
 
 
 void CPlayer::ResetPlaylist() {
-    writer_lock lock(m_UpdateMutex);
-    m_nextDreamDecision = std::nullopt;
-
-    g_Log->Info("Resetting playlist on the player thread");
-    if (SetPlaylist(""))
-    {
-        MarkPlayEnd("reset_playlist");
-        SetTransitionDuration(1.0f);
-        StartTransition();
-    }
+    // Called from the render thread (the reset_playlist command, the N key). Fetching
+    // and parsing the default playlist can wait on the server, so do both here and
+    // let the player thread only apply the result, as play_playlist does (#916).
+    std::scoped_lock taskLock(m_backgroundTaskMutex);
+    m_backgroundTasks.emplace_back(std::async(std::launch::async, [this]() {
+        if (m_shutdownFlag.load() || g_NetworkManager->IsAborted())
+            return;
+        g_Log->Info("Resetting playlist: preparing the default playlist");
+        const bool offline = IsOfflineMode();
+        if (!offline && !EDreamClient::FetchPlaylist(""))
+        {
+            g_Log->Error("Failed to fetch the default playlist; keeping the current one");
+            return;
+        }
+        auto prepared = m_playlistManager->preparePlaylist("", offline);
+        if (!prepared && !offline)
+        {
+            g_Log->Error("Failed to prepare the default playlist; keeping the current one");
+            return;
+        }
+        // Offline, a failed parse still goes ahead: the player thread then falls back
+        // to the offline playlist, which reads only the cache.
+        EnqueuePlaylistChange("", std::move(prepared), "reset_playlist");
+    }));
 }
 
 // MARK: - Transition
@@ -2519,6 +2540,31 @@ void CPlayer::SkipForward(float _seconds)
                                      std::string_view endReason) {
         g_Log->Info("Preparing crossfade seek to frame %lld in dream %s", 
                     seekFrame, dream->uuid.c_str());
+
+        // A dream with no cached file and no streaming link yet would make PlayClip
+        // ask the server for the link here on the render thread (#917). Get it on a
+        // background task instead; ApplyPreparedDream then does the same crossfade
+        // seek on the player thread.
+        if (dream->getCachedPath().empty() && dream->getStreamingUrl().empty()) {
+            g_Log->Info("Getting the streaming link for %s before seeking",
+                        dream->uuid.c_str());
+            auto target = std::make_shared<const Cache::Dream>(*dream);
+            std::scoped_lock taskLock(m_backgroundTaskMutex);
+            m_backgroundTasks.emplace_back(std::async(std::launch::async,
+                [this, target = std::move(target), seekFrame,
+                 endReason = std::string(endReason)]() mutable {
+                    const auto path = EDreamClient::GetDreamDownloadLink(target->uuid);
+                    if (path.empty() || m_shutdownFlag.load()) {
+                        g_Log->Error("No streaming link for %s; not seeking",
+                                     target->uuid.c_str());
+                        NoteContentSettled();
+                        return;
+                    }
+                    EnqueuePreparedDream(std::move(target), path, seekFrame,
+                                         std::move(endReason));
+                }));
+            return;
+        }
         
         // Cancel any ongoing transition/preload
         if (m_isTransitioning && m_nextClip) {
