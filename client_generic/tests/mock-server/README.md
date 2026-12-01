@@ -212,6 +212,10 @@ Every test ends with these checks:
   original fault, the frames just below the client's signal handler.
 - **No crash hidden by that handler:** `RECEIVED SIGSEGV` in the log fails the run even when
   no report was written.
+- **No network request on the render thread.** The client logs `Network request on the render
+  thread` with the URL whenever one is made there, in every build, and a Debug build also
+  asserts. Such a request stops drawing until the server answers; on the Mac the render thread
+  is the main thread, so a slow server froze the app until macOS killed it (#913).
 - **No hang:** no heartbeat for 3 s, or the current clip's frame not moving for 5 s while the
   client says it's neither paused nor buffering. Holding a seek crossfade while the incoming
   dream buffers counts as buffering: the outgoing dream waits on its last frame under the
