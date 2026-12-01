@@ -88,8 +88,10 @@ public:
     // Reads, parses and filters a playlist that is already on disk. Slow for a
     // large playlist (about 70 ms for 2,000 dreams) and may wait on the server
     // for missing dream metadata, so call it off the render thread. Returns
-    // null when the playlist can't be read or is empty.
-    std::shared_ptr<const PreparedPlaylist> preparePlaylist(const std::string& playlistUUID) const;
+    // null when the playlist can't be read or is empty. `offline` is the mode to
+    // prepare it for, when that isn't the current one yet (e.g. at startup).
+    std::shared_ptr<const PreparedPlaylist> preparePlaylist(
+        const std::string& playlistUUID, std::optional<bool> offline = std::nullopt) const;
 
     void setOfflineMode(bool offline);
     bool isOfflineMode() const {

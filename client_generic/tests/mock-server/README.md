@@ -9,6 +9,10 @@ Windows (see "On Windows").
   can be limited to a set total rate with `--media-rate`, or during a run with
   `POST /control/media-rate?bytes_per_second=N`. `--pick largest` serves the biggest videos.
   `POST /control/emit` sends any Socket.IO event, or a raw frame, to the client.
+  `--stall PATH=SECONDS` holds API requests for that path (a prefix if it ends in `*`), like a
+  server that has stopped answering; 0 holds them until `POST /control/release`.
+  `--unknown-playlist` adds a playlist whose dreams have no records, so the client's playlist is
+  empty (off by default, so the chaos tests don't pick it).
 - `harness.py` is shared by the tests: it launches the client in its own data folder, drives
   it over the socket, stops it with the test-only `quit` command, and makes the checks every
   test needs, including crash and hang detection (below).
@@ -34,8 +38,13 @@ Windows (see "On Windows").
 - `repro_test.py` reproduces client bugs found with these tests, one fresh client per case:
   `seek-past-end` (#775), `seek-near-end` (its control), `previous-after-wrap` and
   `previous-two-dreams` (#776), and `switch-as-dream-ends`, a `play_dream` to an uncached dream
-  over a slow link just before the current dream ends, which must still fade in (#890). Each
-  checks the right behavior, so it fails until the bug is
+  over a slow link just before the current dream ends, which must still fade in (#890);
+  `launch-metadata-stall`, where the server holds the dream metadata request a resuming client
+  makes at launch and the render loop must keep going (#913: it froze the Mac app's main
+  thread); and `previous-empty-playlist` and `previous-at-launch`, a `previous` on an empty
+  playlist and before the playlist has loaded, which must not crash (#914). `previous-at-launch`
+  first runs a client until it has cached a dream, since the crash needs something in the
+  cache. Each checks the right behavior, so it fails until the bug is
   fixed and then guards against it coming back.
 - `crash_test.py` sends malformed remote-control messages, one per fresh client, and checks
   the client survives each. `--list` shows the cases; `--case NAME` runs one.
@@ -203,6 +212,10 @@ Every test ends with these checks:
   original fault, the frames just below the client's signal handler.
 - **No crash hidden by that handler:** `RECEIVED SIGSEGV` in the log fails the run even when
   no report was written.
+- **No network request on the render thread.** The client logs `Network request on the render
+  thread` with the URL whenever one is made there, in every build, and a Debug build also
+  asserts. Such a request stops drawing until the server answers; on the Mac the render thread
+  is the main thread, so a slow server froze the app until macOS killed it (#913).
 - **No hang:** no heartbeat for 3 s, or the current clip's frame not moving for 5 s while the
   client says it's neither paused nor buffering. Holding a seek crossfade while the incoming
   dream buffers counts as buffering: the outgoing dream waits on its last frame under the

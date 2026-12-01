@@ -160,9 +160,18 @@ bool PlaylistManager::containsDream(const std::string& uuid) const {
 }
 
 std::shared_ptr<const PreparedPlaylist>
-PlaylistManager::preparePlaylist(const std::string& playlistUUID) const {
+PlaylistManager::preparePlaylist(const std::string& playlistUUID,
+                                 std::optional<bool> offlineFor) const {
+    bool offline = false;
+    if (offlineFor) {
+        offline = *offlineFor;
+    } else {
+        std::lock_guard lock(m_stateMutex);
+        offline = m_offlineMode;
+    }
+
     // Parse the playlist
-    std::vector<PlaylistEntry> entries = EDreamClient::ParsePlaylist(playlistUUID);
+    std::vector<PlaylistEntry> entries = EDreamClient::ParsePlaylist(playlistUUID, offline);
 
     if (entries.empty()) {
         g_Log->Error("Failed to parse playlist or playlist is empty. UUID: %s", playlistUUID.c_str());
@@ -172,12 +181,6 @@ PlaylistManager::preparePlaylist(const std::string& playlistUUID) const {
     auto prepared = std::make_shared<PreparedPlaylist>();
     prepared->uuid = playlistUUID;
     prepared->metadata = EDreamClient::ParsePlaylistMetadata(playlistUUID);
-
-    bool offline = false;
-    {
-        std::lock_guard lock(m_stateMutex);
-        offline = m_offlineMode;
-    }
     prepared->entries = offline ? filterUncachedDreams(entries)
                                 : filterActiveAndProcessedDreams(entries);
     return prepared;

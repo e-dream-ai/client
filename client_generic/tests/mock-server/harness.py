@@ -274,8 +274,11 @@ class Watchdog(threading.Thread):
 class Run:
     def __init__(self, work, app, media_dir, server_args=(), screenshots=True,
                  max_gap=MAX_HEARTBEAT_GAP, max_stuck=MAX_STUCK_SECONDS, content_settings=None,
-                 player_settings=None):
+                 player_settings=None, seed_content=None):
         self.work = Path(work)
+        # A content folder (videos, metadata, diskcached.json) from an earlier run, copied in
+        # before launch, as for a client that already has dreams cached.
+        self.seed_content = seed_content
         self.content_settings = content_settings or {}  # Extra settings.content values.
         self.player_settings = player_settings or {}  # settings.player values, e.g. perceptual_fps.
         self.data = self.work / "data"
@@ -350,6 +353,10 @@ class Run:
         """Limits all media downloads together to this many bytes a second; 0 removes the limit."""
         self._control(f"/control/media-rate?bytes_per_second={int(bytes_per_second)}")
 
+    def release(self):
+        """Answers every API request the server is holding for --stall, and stops holding more."""
+        self._control("/control/release")
+
     def emit(self, args=None, raw=None):
         """Sends any Socket.IO event, or a raw text frame, to the client."""
         body = {"raw": raw} if raw is not None else {"args": args}
@@ -361,6 +368,8 @@ class Run:
 
     def start(self):
         self.data.mkdir(parents=True)
+        if self.seed_content:
+            shutil.copytree(self.seed_content, self.data / "content")
         # Stored credentials that must be ignored, because the server is plain http.
         # Without firsttimesetup, the Mac client hides the player view and playback never starts.
         (self.data / "settings.json").write_text(json.dumps({"settings": {
@@ -709,6 +718,9 @@ def summarize_crash(report, frames=8):
     return "\n".join(lines)
 
 
+RENDER_THREAD_REQUEST = re.compile(r"Network request on the render thread\b.*?\): (\S+)")
+
+
 def verify_process(run):
     """Crash and hang verdicts. Call after run.stop()."""
     if not run.client:
@@ -740,6 +752,11 @@ def verify_process(run):
     swallowed = "RECEIVED SIGSEGV" in run.log_text()
     check("No crash hidden by the client's SIGSEGV handler", not swallowed,
           "the log says RECEIVED SIGSEGV" if swallowed else "")
+    # The client logs this in every build (and asserts in Debug): a request on the render thread
+    # stops drawing until it's answered, and froze the Mac app until macOS killed it (#913).
+    urls = RENDER_THREAD_REQUEST.findall(run.log_text())
+    check("No network request on the render thread", not urls,
+          f"{len(urls)}: {', '.join(sorted(set(urls))[:3])}" if urls else "")
     hang = run.watchdog.hang if run.watchdog else None
     check("No hang", hang is None, hang or "")
     if run.sanitizer:

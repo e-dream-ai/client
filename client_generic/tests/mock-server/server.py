@@ -13,6 +13,15 @@ server over HTTP:
   exactly as given.
 - POST /control/media-rate?bytes_per_second=N limits media downloads to N bytes a second in
   total, like one shared link. 0 means no limit.
+- POST /control/release answers every API request held by --stall now, and stops holding more.
+
+--stall PATH=SECONDS holds every API request for PATH (or whose path starts with PATH, if it
+ends in *) for SECONDS before answering it (0: until /control/release), like a server or link that has stopped responding.
+Each held request is logged as "stall" when it arrives and "stall_end" when it is answered.
+
+--unknown-playlist adds a playlist of dreams the server has no records for, so the client
+keeps none of them and its playlist is empty. It is off by default so that the chaos tests,
+which pick from every playlist, don't land on it.
 
 --quota sets the download quota the client is told it has (default 50 GB); 0 stops its
 background downloader, as for a user who has used up their quota.
@@ -156,7 +165,12 @@ def snapshot_playlists(media_dir, served):
     return playlists
 
 
-def build_playlists(uuids, real=None):
+UNKNOWN_PLAYLIST = playlist_uuid(5)  # Only with --unknown-playlist.
+# Dreams no request for records will return.
+UNKNOWN_DREAMS = [f"ffffffff-0000-4000-8000-{number:012d}" for number in (1, 2)]
+
+
+def build_playlists(uuids, real=None, unknown=False):
     """Playlist uuid -> (name, contents). The first is the default playlist. A snapshot set's
     real playlists come after the made-up ones."""
     return {
@@ -164,6 +178,7 @@ def build_playlists(uuids, real=None):
         playlist_uuid(2): ("mock reversed", entries(reversed(uuids))),
         playlist_uuid(3): ("mock single", entries(uuids[-1:])),
         playlist_uuid(4): ("mock without first", entries(uuids[1:] or uuids)),
+        **({UNKNOWN_PLAYLIST: ("mock unknown dreams", entries(UNKNOWN_DREAMS))} if unknown else {}),
         **(real or {}),
     }
 
@@ -189,12 +204,15 @@ def ok(data):
 
 class MockServer:
     def __init__(self, media_dir, dreams, event_log, port, media_rate=0, default_playlist=PLAYLIST_UUID,
-                 transition_time=2, quota=QUOTA_BYTES):
+                 transition_time=2, quota=QUOTA_BYTES, stalls=None, unknown_playlist=False):
+        self.stalls = dict(stalls or {})  # API path (a prefix if it ends in *) -> seconds to hold; 0 until released.
+        self.released = asyncio.Event()
         self.quota_bytes = quota  # What the hello and quota calls report, in bytes.
         self.media_dir = Path(media_dir)
         self.transition_time = transition_time  # Every playlist's end-of-dream fade, in seconds.
         self.dreams = dreams
-        self.playlists = build_playlists(list(dreams), snapshot_playlists(media_dir, dreams))
+        self.playlists = build_playlists(list(dreams), snapshot_playlists(media_dir, dreams),
+                                         unknown_playlist)
         if default_playlist not in self.playlists:
             raise SystemExit(f"No playlist {default_playlist} in this set; have {', '.join(self.playlists)}")
         self.start_playlist = default_playlist
@@ -214,6 +232,28 @@ class MockServer:
                  api_key=request.headers.get("Api-Key"),
                  authorization=request.headers.get("Authorization"),
                  cookie=request.headers.get("Cookie"))
+
+    @web.middleware
+    async def stall(self, request, handler):
+        """Holds API requests that --stall names, as a server that has stopped answering."""
+        seconds = next((s for path, s in self.stalls.items()
+                        if request.path == path
+                        or (path.endswith("*") and request.path.startswith(path[:-1]))), None)
+        if seconds is not None and not self.released.is_set():
+            self.log("stall", method=request.method, path=request.path_qs, seconds=seconds)
+            began = time.time()
+            try:
+                await asyncio.wait_for(self.released.wait(), seconds or None)
+            except asyncio.TimeoutError:
+                pass
+            self.log("stall_end", method=request.method, path=request.path_qs,
+                     seconds=round(time.time() - began, 3))
+        return await handler(request)
+
+    async def control_release(self, request):
+        self.released.set()
+        self.log("release")
+        return web.json_response({})
 
     async def hello(self, request):
         return ok({"quota": self.quota_bytes, "dislikesCount": 0, "currentPlaylistUUID": self.start_playlist})
@@ -370,7 +410,7 @@ class MockServer:
         return web.json_response({"success": False}, status=404)
 
     def app(self):
-        app = web.Application()
+        app = web.Application(middlewares=[self.stall])
         app.on_response_prepare.append(self.log_response)
         api = "/api/v1/client"
         app.add_routes([
@@ -389,6 +429,7 @@ class MockServer:
             web.post("/control/send/{event}", self.control_send),
             web.post("/control/emit", self.control_emit),
             web.post("/control/media-rate", self.control_media_rate),
+            web.post("/control/release", self.control_release),
             web.route("*", "/{tail:.*}", self.unhandled),
         ])
         return app
@@ -415,14 +456,25 @@ def main():
                         help="every playlist's end-of-dream fade, in seconds")
     parser.add_argument("--quota", type=int, default=QUOTA_BYTES,
                         help="download quota to report, in bytes; 0 stops background downloads")
+    parser.add_argument("--stall", action="append", default=[], metavar="PATH=SECONDS",
+                        help="hold API requests for PATH (a prefix if it ends in *) for SECONDS "
+                        "before answering (0: until POST /control/release); repeatable")
+    parser.add_argument("--unknown-playlist", action="store_true",
+                        help=f"also serve {UNKNOWN_PLAYLIST}, whose dreams have no records")
     parser.add_argument("--event-log", default="events.jsonl")
     args = parser.parse_args()
+    stalls = {}
+    for stall in args.stall:
+        path, _, seconds = stall.rpartition("=")
+        if not path.startswith("/"):
+            parser.error(f"--stall wants PATH=SECONDS with an absolute path, not {stall}")
+        stalls[path] = float(seconds)
 
     dreams = load_dreams(args.media_dir, args.dreams, args.min_frames, args.pick, args.playlist)
     with open(args.event_log, "w", buffering=1) as event_log:
         server = MockServer(args.media_dir, dreams, event_log, args.port, args.media_rate,
                             args.default_playlist or args.playlist or PLAYLIST_UUID,
-                            args.transition_time, args.quota)
+                            args.transition_time, args.quota, stalls, args.unknown_playlist)
         web.run_app(server.app(), host="127.0.0.1", port=args.port, print=None)
 
 
