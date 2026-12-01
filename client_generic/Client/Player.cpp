@@ -2112,6 +2112,7 @@ void CPlayer::UpdateTransition(double currentTime)
         m_FadeTrackedClip = m_nextClip;
         m_FadeMaxProgress = 0.0;
         m_FadeHoldLogged = false;
+        m_FadeFrozenLogged = false;
     }
     const std::string fadeTarget = m_nextClip->GetClipMetadata().dreamData.uuid;
     if (transitionProgress < m_FadeMaxProgress - 0.05) {
@@ -2143,14 +2144,18 @@ void CPlayer::UpdateTransition(double currentTime)
     // The incoming clip can draw, so its fade-in starts now.
     if (m_LastSettledClip.lock() != m_nextClip) {
         m_LastSettledClip = m_nextClip;
+        m_FadeDrawStart = currentTime;
         NoteContentSettled();
     }
-    if (m_currentClip && m_currentClip->HasFinished()) {
-        if (transitionProgress < 0.95)
-            g_Log->Info("Crossfade to %s cut short at %.0f%%: outgoing clip %s finished",
-                        fadeTarget.c_str(), std::max(0.0, transitionProgress) * 100.0,
-                        m_currentClip->GetClipMetadata().dreamData.uuid.c_str());
-        transitionProgress = 1.0;
+    // An outgoing clip that ran out of frames keeps drawing its last one, so the fade
+    // goes on from that frozen frame. Ending the fade here cut straight to the new
+    // dream, e.g. when it took longer to buffer than the old one had left (#890).
+    if (m_currentClip && m_currentClip->HasFinished() && transitionProgress < 0.95 &&
+        !m_FadeFrozenLogged) {
+        g_Log->Info("Crossfade to %s continues from the last frame at %.0f%%: outgoing clip %s finished",
+                    fadeTarget.c_str(), std::max(0.0, transitionProgress) * 100.0,
+                    m_currentClip->GetClipMetadata().dreamData.uuid.c_str());
+        m_FadeFrozenLogged = true;
     }
 
     // If we have preflight decision and it's seamless, but we're transitioning,
@@ -2165,6 +2170,8 @@ void CPlayer::UpdateTransition(double currentTime)
 
     if (transitionProgress >= 1.0) {
         // Transition complete
+        g_Log->Info("Crossfade to %s done: %.2fs of %.2fs", fadeTarget.c_str(),
+                    currentTime - m_FadeDrawStart, m_transitionDuration);
         m_isTransitioning = false;
         m_pendingSeekCrossfade = false;
         m_PreloadingNextClip = false;
@@ -2441,6 +2448,12 @@ void CPlayer::SkipToNext(std::string_view endReason)
 void CPlayer::ReturnToPrevious()
 {
     auto previousDream = m_playlistManager->getPreviousDream();
+    if (!previousDream) {
+        // Empty playlist, or the dream before has no record yet (#914).
+        g_Log->Warning("No previous dream to return to");
+        NoteContentSettled();
+        return;
+    }
 
     bool isDreamCached = !previousDream->getCachedPath().empty();
     if (!isDreamCached) {
@@ -2494,7 +2507,8 @@ void CPlayer::ReturnToPrevious()
     StartTransition();
     if (PlayClip(previousDream, m_TimelineTime, -1, true))
         MarkPlayEnd("previous");
-    m_nextClip->SetTransitionLength(1.0f, NaturalFadeSeconds(m_nextClip));
+    if (m_nextClip)
+        m_nextClip->SetTransitionLength(1.0f, NaturalFadeSeconds(m_nextClip));
 
     g_Log->Info("User skip to previous, syncing state to server");
     lock.unlock();

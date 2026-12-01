@@ -75,7 +75,7 @@ Windows (see "On Windows").
   an end-of-dream crossfade (`--fractions`), while both pipelines are busy. It prints how far
   each interrupted crossfade had got and whether the outgoing dream ran out before the switch's
   own fade ended (the client logs `Playlist switch interrupted crossfade ...` and
-  `Crossfade to ... cut short ...`), and checks the client settles on the new playlist. About two
+  `Crossfade to ... continues from the last frame ...`), and checks the client settles on the new playlist. About two
   minutes.
 - `slow_link_test.py` checks adaptive playback speed (#770) over a limited link, on the
   `alpha-v1` set's two long Pink Floyd dreams by default: at 0.6x the first dream's rate it

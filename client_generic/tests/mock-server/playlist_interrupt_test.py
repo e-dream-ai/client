@@ -5,15 +5,16 @@ The client has two video pipelines. During a natural crossfade A -> B both are b
 play_playlist can't add a third dream C. It keeps whichever clip is more on screen and
 crossfades from it to C over 1 s: before halfway it drops B (A jumps back to full); from
 halfway it drops A (B jumps to full). It used to always keep A, and A, in its last seconds,
-could run out before the 1 s fade ended, which cut to C. The client logs:
+could run out before the 1 s fade ended, which cut to C (now it freezes on A's last frame
+for the rest of the fade, #890). The client logs:
   "Playlist switch interrupted crossfade A -> B at N%: fading from outgoing|incoming"
-  "Crossfade to C cut short at N%: outgoing clip A finished"
+  "Crossfade to C continues from the last frame at N%: outgoing clip A finished"
 
 Serves 4 dreams d0..d3 with a TRANSITION_TIME s fade (the real default is 5 s). Each trial
 switches to playlist 1 (d0 d1 d2 d3), seeks d1 to a few seconds before its end, waits for
 its fade window to open (crossfade d1 -> d2), and sends play_playlist for playlist 2
 (d3 d2 d1 d0) a fraction of the way into that fade. It reports what happened, and checks the
-client kept the clip more on screen, no fade was cut short, it survives, ends up settled on
+client kept the clip more on screen, no fade ran out of frames, it survives, ends up settled on
 d3 and never went back in a crossfade.
 
 Watch the window while it runs; each switch is announced just before it's sent.
@@ -103,7 +104,7 @@ def trial(run, fraction, fade, d, playlists, rate):
     interrupted = re.search(LOG_TIME + r"Playlist switch interrupted crossfade (\S+) -> (\S+) "
                             r"at (\d+)%: fading from (\w+)", log)
     applied = re.search(LOG_TIME + r"Applying queued playlist change", log)
-    cut = re.search(LOG_TIME + r"Crossfade to (\S+) cut short at (\d+)%: outgoing clip (\S+) "
+    cut = re.search(LOG_TIME + r"Crossfade to (\S+) continues from the last frame at (\d+)%: outgoing clip (\S+) "
                     r"finished", log)
     back = re.findall(r"Crossfade to \S+ went back from \d+% to \d+%", log)
     cancelled = re.findall(r"Cancelling transition[^\n]*", log)
@@ -145,7 +146,7 @@ def scenario(run, fractions, fade):
 
     results = [trial(run, f, fade, d, playlists, rate) for f in fractions]
 
-    print("\n      fraction  switch landed at  faded from  cut short at", flush=True)
+    print("\n      fraction  switch landed at  faded from  ran out at", flush=True)
     for r in results:
         i = r["interrupted"]
         landed = f"{i[2]:>3}% of {names.get(i[0], i[0][:8])}->{names.get(i[1], i[1][:8])}" \
@@ -166,8 +167,8 @@ def scenario(run, fractions, fade):
             all((i[3] == "incoming") == (i[2] >= 50) for i in (r["interrupted"] for r in hits)
                 if abs(i[2] - 50) > 1),  # the log rounds, so 50% itself could go either way
             "; ".join(f"{r['interrupted'][2]}%: {r['interrupted'][3]}" for r in hits))
-    cuts = [f"{r['fraction']:.0%}: cut at {r['cut']}%" for r in results if r["cut"] is not None]
-    h.check("No switch's crossfade was cut short", not cuts, "; ".join(cuts) or "none")
+    cuts = [f"{r['fraction']:.0%}: ran out at {r['cut']}%" for r in results if r["cut"] is not None]
+    h.check("No switch's crossfade ran out of frames", not cuts, "; ".join(cuts) or "none")
     h.check("Every switch ended settled on d3", all(r["settled"].startswith(d[3][:8]) for r in results))
     back = [b for r in results for b in r["back"]]
     h.check("No crossfade went back", not back, "; ".join(back) or "none")

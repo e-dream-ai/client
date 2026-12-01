@@ -177,6 +177,8 @@ class CPlayer : public Base::CSingleton<CPlayer>
     std::weak_ptr<ContentDecoder::CClip> m_FadeTrackedClip;
     double m_FadeMaxProgress = 0.0;
     bool m_FadeHoldLogged = false;
+    bool m_FadeFrozenLogged = false;
+    double m_FadeDrawStart = 0.0;  // timeline time the incoming clip first drew
     std::string m_PreloadingDreamUUID;
 
     Base::CBlockingQueue<std::string> m_NextClipInfoQueue;

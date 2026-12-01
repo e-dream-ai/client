@@ -1119,7 +1119,13 @@ std::shared_ptr<const Cache::Dream> PlaylistManager::getPreviousDream() {
     if (m_playlist.empty()) {
         return nullptr;
     }
-    
+
+    // Restored if the dream we go back to has no record, so a failed "previous" changes
+    // nothing (#914).
+    const size_t savedPosition = m_currentPosition;
+    const auto savedPlayHistory = m_playHistory;
+    const auto savedShownHistory = m_shownHistory;
+
     // Remove current dream from history if it's the last one
     if (!m_playHistory.empty() && m_playHistory.back() == m_currentPosition) {
         removeLastFromHistory();
@@ -1172,12 +1178,19 @@ std::shared_ptr<const Cache::Dream> PlaylistManager::getPreviousDream() {
         }
     }
     
-    {
-        std::lock_guard lock(m_stateMutex);
-        m_currentDreamUUID = m_playlist[m_currentPosition].uuid;
+    auto previous = m_cacheManager.getDream(m_playlist[m_currentPosition].uuid);
+    if (!previous) {
+        g_Log->Warning("getPreviousDream: no record for %s (pos: %zu); staying on %s",
+                       m_playlist[m_currentPosition].uuid.c_str(), m_currentPosition,
+                       m_currentDreamUUID.c_str());
+        m_currentPosition = savedPosition;
+        m_playHistory = savedPlayHistory;
+        m_shownHistory = savedShownHistory;
+        return nullptr;
     }
-    m_currentDream = m_cacheManager.getDream(m_currentDreamUUID);
-    
+    m_currentDreamUUID = m_playlist[m_currentPosition].uuid;
+    m_currentDream = std::move(previous);
+
     g_Log->Info("getPreviousDream : %s (pos: %zu)", m_currentDreamUUID.c_str(), m_currentPosition);
     
     return m_currentDream;
