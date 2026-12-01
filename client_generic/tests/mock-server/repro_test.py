@@ -20,6 +20,19 @@ Cases:
                        one buffers. The new dream must still fade in, not cut in: its crossfade
                        starts and then jumps to the end on the next frame ("Crossfade to
                        ... cut short at 2%: outgoing clip ... finished", #890).
+  launch-metadata-stall
+                       A fresh client resuming a dream at launch, with the server holding the
+                       dream metadata request. The render loop must keep going while it waits:
+                       the playlist used to be parsed, and its metadata fetched, on the render
+                       thread, which on the Mac is the main thread, so the app froze and macOS
+                       killed it (#913).
+  previous-empty-playlist
+                       play_playlist to a playlist whose dreams the server has no records for,
+                       so the client's playlist is empty, then previous. Must not crash:
+                       getPreviousDream returns null for an empty playlist, and ReturnToPrevious
+                       used it without checking (#914).
+  previous-at-launch   previous while the server holds the launch hello, so no playlist has
+                       been loaded yet, on a client with dreams cached from a warm-up run (#914).
 """
 import argparse
 import re
@@ -29,6 +42,7 @@ import time
 from pathlib import Path
 
 import harness as h
+import server
 
 COMMAND_TIMEOUT = 15
 MOVE_ON_TIMEOUT = 20  # for the client to leave a dream after seeking to or past its end
@@ -182,7 +196,131 @@ def switch_as_dream_ends(run):
     wait_for_dream(run, f"the client to settle on {b[:8]}", lambda u: u == b)
 
 
-# name: (dreams served, scenario, extra server options)
+STALL_SECONDS = 10  # how long launch-metadata-stall watches the render loop while the server holds
+MAX_RENDER_GAP = 3.0  # seconds without a heartbeat that count as a frozen render loop
+
+
+def wait_for_event(run, kind, path, timeout):
+    """Waits for the server to log a kind ("stall", ...) event for this API path, and returns it.
+    Only checks the client is still running, not the hang watchdog: a hang is what some cases
+    look for, and they report it themselves."""
+    def logged():
+        if not run.alive():
+            raise h.Failed(f"Client exited with {run.client.returncode}")
+        return next((e for e in run.events(kind) if e["path"].split("?")[0] == path), None)
+    return h.wait_for(f"the server to {kind} {path}", logged, timeout)
+
+
+def render_gaps(run, since, until):
+    """The longest time without a heartbeat between since and until, and when it started."""
+    times = [since] + [b["time"] for b in run.heartbeats() if since < b["time"] < until] + [until]
+    gap, start = max((b - a, a) for a, b in zip(times, times[1:]))
+    return gap, start
+
+
+def launch_metadata_stall(run):
+    """The server holds the metadata request a fresh client makes while setting up its playlist
+    at launch. The render loop (the heartbeat) must keep going; then the server answers and the
+    client must play."""
+    held = wait_for_event(run, "stall", "/api/v1/client/dream", 60)
+    print(f"Server is holding {held['method']} {held['path']}; watching the render loop "
+          f"for {STALL_SECONDS} s", flush=True)
+    time.sleep(STALL_SECONDS)
+    # The watchdog can't see this: the render loop stops before its first heartbeat.
+    stacks = run.sample_stacks("stall")
+    time.sleep(1)  # sample_stacks takes 3 s; the request is still held
+    until = time.time()
+    gap, start = render_gaps(run, held["t"], until)
+    where = ""
+    if stacks and stacks.exists():
+        text = stacks.read_text(errors="replace")
+        main = text.split("Thread_", 2)[1] if text.count("Thread_") >= 2 else text
+        if "FetchDreamsMetadataBatch" in main and "drawInMTKView" in main:
+            where = f"; the main thread is in FetchDreamsMetadataBatch under drawInMTKView ({stacks.name})"
+    h.check("Render loop kept going while the server held the dream metadata", gap < MAX_RENDER_GAP,
+            f"longest gap without a heartbeat {gap:.1f} s, from {start - held['t']:+.1f} s after "
+            f"the request was held{where}")
+    run.release()
+    try:
+        def playing():
+            if not run.alive():
+                raise h.Failed(f"Client exited with {run.client.returncode}")
+            beats = [b for b in run.heartbeats() if b["time"] > until
+                     and b.get("current", "-") != "-" and "frame" in b]
+            return len(beats) >= 3 and beats[-1]["frame"] != beats[-3]["frame"]
+        h.wait_for("the client to play once the server answers", playing, 60)
+        h.check("Client played once the server answered", True)
+    except h.Failed as failure:
+        h.check("Client played once the server answered", False, str(failure))
+
+
+AFTER_PREVIOUS_SECONDS = 5  # how long to watch the client after previous
+
+
+def send_previous_and_watch(run, situation):
+    offset = len(run.log_text())
+    run.send("previous")
+    time.sleep(AFTER_PREVIOUS_SECONDS)
+    survived = run.alive()
+    log = run.log_text()[offset:]
+    if survived:
+        detail = "it did"
+    else:
+        detail = f"client exited with {h.describe_exit(run.client.returncode)}"
+        if "RECEIVED SIGSEGV" in log:
+            detail += " (segfault; the log says RECEIVED SIGSEGV)"
+    h.check(f"Client survived previous {situation}", survived, detail)
+    return survived
+
+
+def previous_empty_playlist(run):
+    """Switches to a playlist whose dreams have no records, so the client keeps none of them,
+    then sends previous."""
+    run.wait_until_ready()
+    run.wait_until_playing()
+    unknown = server.UNKNOWN_PLAYLIST
+    offset = len(run.log_text())
+    run.send("play_playlist", uuid=unknown)
+    h.wait_for("the client to switch to the empty playlist",
+               lambda: run.require_alive() or unknown in run.log_text()[offset:], COMMAND_TIMEOUT)
+    time.sleep(2)  # for the switch to be applied on the player thread
+    send_previous_and_watch(run, "on an empty playlist")
+
+
+def warm_cache(root, app, media_dir, dreams):
+    """Runs a client until it has cached a dream and quits it, and returns its content folder,
+    for a case that needs a client launched with dreams already on disk."""
+    run = h.Run(root, app, media_dir, screenshots=False, server_args=("--dreams", str(dreams)))
+    mp4 = run.data / "content" / "mp4"
+    try:
+        run.start()
+        run.wait_until_ready()
+        h.wait_for("a dream to be cached",
+                   lambda: run.require_alive() or any(mp4.glob("*.mp4")), 120)
+    finally:
+        run.stop()
+    if not run.quit_cleanly or not (run.data / "content" / "diskcached.json").exists():
+        raise h.Failed("The warm-up client didn't quit cleanly with its cache saved")
+    print(f"Warm-up client cached {len(list(mp4.glob('*.mp4')))} dreams", flush=True)
+    return run.data / "content"
+
+
+def previous_at_launch(run):
+    """Sends previous while the server holds the launch hello, before any playlist is loaded,
+    on a client with dreams cached from an earlier run. (With nothing cached the null dream's
+    uuid is never read, so a fresh client survives.)"""
+    def connected():
+        run.require_alive()
+        return any(e["data"].startswith("40/remote-control") for e in run.events("ws_recv"))
+    wait_for_event(run, "stall", "/api/v1/client/hello", 60)
+    h.wait_for("the client's socket to connect", connected, 60)
+    time.sleep(1)  # for the namespace connect to be acknowledged
+    if send_previous_and_watch(run, "before the playlist loaded"):
+        run.release()
+        run.wait_until_playing()
+
+
+# name: (dreams served, scenario, extra server options, settings for a fresh client)
 CASES = {
     "seek-past-end": (3, lambda run: seek(run, -50), ()),
     "seek-near-end": (3, lambda run: seek(run, 10), ()),
@@ -190,6 +328,13 @@ CASES = {
     "previous-two-dreams": (2, lambda run: previous_after_nexts(run, 3), ()),
     # Zero quota, so the background downloader leaves B uncached.
     "switch-as-dream-ends": (3, switch_as_dream_ends, ("--quota", "0")),
+    # Resume, so launch takes SetPlaylistAtDream as in the report; nothing is cached yet, so the
+    # playlist's metadata must be fetched.
+    "launch-metadata-stall": (3, launch_metadata_stall,
+                              ("--stall", "/api/v1/client/dream=0"), "resume"),
+    "previous-empty-playlist": (3, previous_empty_playlist, ("--unknown-playlist",)),
+    "previous-at-launch": (3, previous_at_launch, ("--stall", "/api/v1/client/hello=0"),
+                           "warm-cache"),
 }
 
 
@@ -215,7 +360,7 @@ def main():
     print(f"Run folder: {root}", flush=True)
     before = h.snapshot_real_installs()
     for name in args.case or list(CASES):
-        dreams, body, server_args = CASES[name]
+        dreams, body, server_args, *settings = CASES[name]
         print(f"\n== {name}", flush=True)
         # The previous-* cases count on exactly this many dreams, so the nexts wrap around.
         # --playlist serves the whole playlist instead.
@@ -223,9 +368,20 @@ def main():
             print(f"SKIP  {name}: needs exactly {dreams} dreams, so it can't run with --playlist",
                   flush=True)
             continue
+        content_settings = seed = None
+        if settings == ["warm-cache"]:
+            try:
+                seed = warm_cache(root / f"{name}-warm-up", args.app, args.media_dir, dreams)
+            except h.Failed as failure:
+                h.check(f"{name} warm-up", False, str(failure))
+                continue
+        if settings == ["resume"]:
+            first = h.first_dream(args.media_dir, h.load_dreams(args.media_dir, dreams, 900))
+            content_settings = h.resume_settings(first["uuid"], 0)
         # A stuck frame is what seek-past-end looks for, so give the hang check room.
         run = h.Run(root / name, args.app, args.media_dir, screenshots=False,
-                    max_stuck=MOVE_ON_TIMEOUT + 10, server_args=("--dreams", str(dreams), *server_args))
+                    max_stuck=MOVE_ON_TIMEOUT + 10, server_args=("--dreams", str(dreams), *server_args),
+                    content_settings=content_settings, seed_content=seed)
         try:
             run.start()
             body(run)
