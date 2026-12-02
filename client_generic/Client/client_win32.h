@@ -224,6 +224,12 @@ class CElectricSheep_Win32 : public CElectricSheep
         // WM_SETTINGCHANGE );
     }
 
+    // Started by Windows as the screensaver (/s), or in its settings preview (/p) (#907).
+    std::string ClientMode() const override
+    {
+        return (m_ScrMode == eSaver || m_ScrMode == ePreview) ? "screensaver" : "app";
+    }
+
     //
     virtual bool Startup()
     {

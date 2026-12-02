@@ -785,6 +785,20 @@ def verify_server(run, before, require_download=True):
           f"{len(api_calls)} calls")
     check("Socket connected with the env key",
           bool(socket_opens) and all(e["api_key"] == API_KEY for e in socket_opens))
+    # The install ID (#910) and mode (#907), on every API call and the socket (headers and
+    # query), and the ID is the one saved in settings.json.
+    saved_id = json.loads((run.data / "settings.json").read_text()).get("settings", {}) \
+        .get("app", {}).get("client_id")
+    ids = {e.get("client_id") for e in api_calls + socket_opens} | \
+        {e.get("query_client_id") for e in socket_opens}
+    check("Every API call and the socket sent the saved install ID",
+          bool(saved_id) and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+                                          saved_id) is not None and ids == {saved_id},
+          f"saved {saved_id}, sent {sorted(map(str, ids))}")
+    modes = {e.get("client_mode") for e in api_calls + socket_opens} | \
+        {e.get("query_client_mode") for e in socket_opens}
+    check("Every API call and the socket sent mode app", modes == {"app"},
+          f"sent {sorted(map(str, modes))}")
     check("Stored settings were left alone", all(
         s in (run.data / "settings.json").read_text() for s in (STORED_SESSION, STORED_KEY)))
 

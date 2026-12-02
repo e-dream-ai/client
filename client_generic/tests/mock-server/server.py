@@ -231,7 +231,9 @@ class MockServer:
                  range=request.headers.get("Range"),
                  api_key=request.headers.get("Api-Key"),
                  authorization=request.headers.get("Authorization"),
-                 cookie=request.headers.get("Cookie"))
+                 cookie=request.headers.get("Cookie"),
+                 client_id=request.headers.get("Edream-Client-Id"),
+                 client_mode=request.headers.get("Edream-Client-Mode"))
 
     @web.middleware
     async def stall(self, request, handler):
@@ -351,7 +353,11 @@ class MockServer:
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         self.log("ws_open", query=request.query_string,
-                 api_key=request.headers.get("Api-Key"), cookie=request.headers.get("Cookie"))
+                 api_key=request.headers.get("Api-Key"), cookie=request.headers.get("Cookie"),
+                 client_id=request.headers.get("Edream-Client-Id"),
+                 client_mode=request.headers.get("Edream-Client-Mode"),
+                 query_client_id=request.query.get("Edream-Client-Id"),
+                 query_client_mode=request.query.get("Edream-Client-Mode"))
         await ws.send_str("0" + json.dumps({"sid": "mock-engine", "upgrades": [],
                                             "pingInterval": 25000, "pingTimeout": 60000,
                                             "maxPayload": 1000000}))
