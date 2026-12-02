@@ -32,6 +32,7 @@ Mac only. The client opens a window, and the screen must stay unlocked.
 import argparse
 import getpass
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -188,8 +189,10 @@ def main():
                        prepare=read_only, body=keeps_running, play=False)
         # The save runs as the client stops, so this is checked after the quit.
         log = run.log_text()
-        h.check("read-only-content: logged the failed save of evicted_uuids.json, and quit "
-                "cleanly", "Failed to save" in log and "evicted_uuids.json" in log)
+        # The log names the file and the cause, not only that it failed (#903).
+        h.check("read-only-content: logged the failed save of evicted_uuids.json with its "
+                "cause, and quit cleanly",
+                bool(re.search(r"Couldn't .*evicted_uuids\.json.*: Permission denied", log)))
     finally:
         for folder in reversed(folders):
             folder.chmod(0o755)  # so the run folder can be deleted

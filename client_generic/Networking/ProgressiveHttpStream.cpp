@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -69,13 +70,25 @@ size_t ProgressiveHttpStream_Write(char* ptr, size_t size, size_t nmemb,
     if (!self->m_file || self->ShouldAbortDownload())
         return 0;
 
-    if (fseek(self->m_file, state->writePos, SEEK_SET) != 0)
+    // A failure here ends the transfer with CURLE_WRITE_ERROR, whose message names
+    // neither the file nor the cause; log both, and keep the cause for the
+    // downloader's own message (#903).
+    auto writeFailed = [&](const char* what) -> size_t {
+        self->m_writeError = std::strerror(errno);
+        g_Log->Error("ProgressiveHttpStream: %s %s at byte %lld failed: %s", what,
+                     self->m_cachePath.c_str(), (long long)state->writePos,
+                     self->m_writeError.c_str());
         return 0;
+    };
+    if (fseek(self->m_file, state->writePos, SEEK_SET) != 0)
+        return writeFailed("seeking in");
     const size_t written = fwrite(ptr, 1, nbytes, self->m_file);
     if (written != nbytes)
-        return 0;
-    // Required before another thread fseek/fread on the same FILE*.
-    fflush(self->m_file);
+        return writeFailed("writing");
+    // Required before another thread fseek/fread on the same FILE*. On a full disk
+    // the error can show only here; unchecked, the bytes counted as saved weren't.
+    if (fflush(self->m_file) != 0)
+        return writeFailed("writing");
 
     self->AddFilled(state->writePos,
                     state->writePos + static_cast<int64_t>(written));
@@ -205,8 +218,8 @@ bool ProgressiveHttpStream::Start(const std::string& url,
     FILE* file = fopen(cachePath.c_str(), "wb+");
     if (!file)
     {
-        g_Log->Error("ProgressiveHttpStream: failed to open cache %s",
-                     cachePath.c_str());
+        g_Log->Error("ProgressiveHttpStream: failed to open cache %s: %s",
+                     cachePath.c_str(), std::strerror(errno));
         return false;
     }
 

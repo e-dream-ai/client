@@ -14,6 +14,7 @@
 #include "Log.h"
 #include "JSONUtil.h"
 #include "JSONStorage.h"
+#include "SaveFile.h"
 
 namespace json = boost::json;
 
@@ -325,10 +326,9 @@ bool JSONStorage::Commit()
     std::lock_guard<std::mutex> lock(m_Mutex);
     if (Dirty() && !m_bReadOnly)
     {
-        std::ofstream outFile(m_ConfigPath);
-        JSONUtil::PrettyPrintJSON(outFile, m_JSON);
-        outFile.close();
-        Dirty(false);
+        // Stays dirty if the save failed, so the next Commit tries again.
+        if (SaveFileOrLog(m_ConfigPath, JSONUtil::PrettyPrintJSON(m_JSON)))
+            Dirty(false);
     }
     return true;
 }

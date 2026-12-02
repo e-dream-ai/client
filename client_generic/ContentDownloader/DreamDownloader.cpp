@@ -77,21 +77,22 @@ static int64_t SteadyNowMs() {
                std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-void DreamDownloader::SetDiskState(DiskState state) {
+void DreamDownloader::SetDiskState(DiskState state, const std::string& why) {
     const auto old = static_cast<DiskState>(m_diskState.exchange(static_cast<int>(state)));
     Cache::CacheManager::getInstance().setStorageWritable(state == DiskState::Ok);
     if (old == state)
         return;
+    // The red indicator only says "Disk full" or "Disk"; the log says where and why.
     switch (state) {
     case DiskState::Ok:
         g_Log->Info("Disk state: ok");
         break;
     case DiskState::Full:
-        g_Log->Warning("Disk state: full");
+        g_Log->Warning("Disk state: full (%s)", why.c_str());
         SetDownloadStatus("Not enough disk space");
         break;
     case DiskState::Unwritable:
-        g_Log->Warning("Disk state: can't write to the content folder");
+        g_Log->Warning("Disk state: can't write to the content folder (%s)", why.c_str());
         SetDownloadStatus("Can't write to the content folder");
         break;
     }
@@ -113,12 +114,20 @@ bool DreamDownloader::CheckDiskSpace() {
     const auto freeSpace = Cache::CacheManager::getInstance().getFreeSpace(where);
     // Past a full disk, also wait for room for the dream that didn't fit. A full disk
     // also keeps the folders from being made, so it comes first.
-    if (freeSpace < std::max(MinDiskSpace(), m_spaceNeeded.load())) {
-        SetDiskState(DiskState::Full);
+    const std::uintmax_t needed = std::max(MinDiskSpace(), m_spaceNeeded.load());
+    if (freeSpace < needed) {
+        SetDiskState(DiskState::Full,
+                     where.string() + ": " + std::to_string(freeSpace) + " bytes free, " +
+                         std::to_string(needed) + " needed");
         return false;
     }
-    if (!pathManager.storageReady() || SteadyNowMs() < m_writeBlockedUntilMs.load()) {
-        SetDiskState(DiskState::Unwritable);
+    if (!pathManager.storageReady()) {
+        SetDiskState(DiskState::Unwritable, "folders under " + pathManager.rootPath().string() +
+                                                " couldn't be made or written; see the error above");
+        return false;
+    }
+    if (SteadyNowMs() < m_writeBlockedUntilMs.load()) {
+        SetDiskState(DiskState::Unwritable, "a download couldn't be written; trying again in a minute");
         return false;
     }
     SetDiskState(DiskState::Ok);
@@ -435,16 +444,20 @@ bool DreamDownloader::DownloadDream(const std::string& uuid, const std::string& 
             const auto freeSpace = cm.getFreeSpace(savePath);
             const std::uintmax_t room = missing > 0 ? static_cast<std::uintmax_t>(missing)
                                                     : 1024 * 1024;  // size unknown
+            const std::string error = stream->WriteError();
+            const std::string why = tmpPath.string() + ": " + (error.empty() ? "write failed" : error);
             if (freeSpace < room) {
-                g_Log->Warning("Ran out of disk space downloading dream %s (%lld bytes, %llu free)",
-                               uuid.c_str(), (long long)size, (unsigned long long)freeSpace);
+                g_Log->Warning("Ran out of disk space downloading dream %s to %s (%lld bytes, %llu free): %s",
+                               uuid.c_str(), tmpPath.string().c_str(), (long long)size,
+                               (unsigned long long)freeSpace, error.c_str());
                 m_spaceNeeded.store(size > 0 ? static_cast<std::uintmax_t>(size) : 0);
-                SetDiskState(DiskState::Full);
+                SetDiskState(DiskState::Full, why);
             } else {
-                g_Log->Warning("Couldn't write dream %s with %llu bytes free",
-                               uuid.c_str(), (unsigned long long)freeSpace);
+                g_Log->Warning("Couldn't write dream %s to %s with %llu bytes free: %s",
+                               uuid.c_str(), tmpPath.string().c_str(),
+                               (unsigned long long)freeSpace, error.c_str());
                 m_writeBlockedUntilMs.store(SteadyNowMs() + 60 * 1000);
-                SetDiskState(DiskState::Unwritable);
+                SetDiskState(DiskState::Unwritable, why);
             }
             return false;
         }

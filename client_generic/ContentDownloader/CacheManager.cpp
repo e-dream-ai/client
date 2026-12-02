@@ -15,6 +15,8 @@
 #include <unordered_set>
 
 #include "PathManager.h"
+#include "SaveFile.h"
+#include <sstream>
 #include "EDreamClient.h"
 #include "ContentDownloader.h"
 #include "Settings.h"
@@ -856,15 +858,19 @@ void CacheManager::addHistoryItem(const HistoryItem& item) {
     saveHistoryToJson();
 }
 
-// write_json throws when the file can't be written, e.g. a data folder owned by
-// another macOS user; uncaught, that ended the app (#902). Log it instead, as the
-// loaders do.
+// write_json to a file threw when it couldn't be written, e.g. a data folder owned by
+// another macOS user; uncaught, that ended the app (#902). Its message also left out
+// the system's error, and missed one on the final flush (a full disk). Write it with
+// SaveFileOrLog, which logs the path and the error (#903).
 static void writeJsonOrLog(const fs::path& fileName, const boost::property_tree::ptree& root) {
+    std::ostringstream json;
     try {
-        boost::property_tree::write_json(fileName.string(), root);
+        boost::property_tree::write_json(json, root);
     } catch (const std::exception& e) {
         g_Log->Error("Failed to save %s: %s", fileName.string().c_str(), e.what());
+        return;
     }
+    SaveFileOrLog(fileName.string(), json.str());
 }
 
 void CacheManager::saveDiskCachedToJson() const {

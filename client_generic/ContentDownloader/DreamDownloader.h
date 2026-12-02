@@ -99,7 +99,8 @@ private:
     mutable std::mutex m_statusMutex;
     std::string m_downloadStatus;
     
-    void SetDiskState(DiskState state);
+    // why: where and what went wrong, for the log.
+    void SetDiskState(DiskState state, const std::string& why = "");
     std::atomic<int> m_diskState{static_cast<int>(DiskState::Ok)};
     std::atomic<std::uintmax_t> m_spaceNeeded{0};  // free space a download that hit a full disk needed
     std::atomic<int64_t> m_writeBlockedUntilMs{0};  // after a failed write with room left: wait

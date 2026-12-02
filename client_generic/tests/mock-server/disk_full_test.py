@@ -30,6 +30,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -142,6 +143,13 @@ def check_json_files(name, data):
             "; ".join(broken))
 
 
+def check_no_temp_saves(name, data):
+    """Saves write <file>.N.saving and rename it over the file; a failed one removes it.
+    Checked after the client quits, since a save may be under way while it runs."""
+    left = sorted(str(p.relative_to(data)) for p in data.rglob("*.saving"))
+    h.check(f"{name}: no half-done saves (.saving files) left", not left, ", ".join(left))
+
+
 def check_videos(name, run, media_dir):
     """Every .mp4 in the cache must be a whole video: the client plays any .mp4 it finds."""
     served = {p.stem: p for p in Path(media_dir).glob("*.mp4")}
@@ -173,6 +181,7 @@ def full_at_launch(args, work):
             output = run.client_output.read_text(errors="replace")
             log = output + (run.log_text() if (run.data / "Logs").exists() else "")
             h.check(f"{name}: logged that the disk is full", "Disk state: full" in log)
+            check_disk_log(name, log)
             h.check(f"{name}: not in multiple-instances mode", "busy mode" not in log)
             if run.watcher:
                 # The logo is a small picture on black, so look for its pixels rather
@@ -193,8 +202,24 @@ def full_at_launch(args, work):
             run.stop()
         if run.client:
             h.verify_process(run)
+            check_no_temp_saves(name, run.data)
     finally:
         eject(device)
+
+
+def check_disk_log(name, log):
+    """The red indicator only says "Disk full"; the log must say where and why (#903)."""
+    lines = [line for line in log.splitlines() if "Disk state: full" in line]
+    detail = re.compile(r"Disk state: full \((/\S+: \d+ bytes free, \d+ needed|/\S+\.tmp: .+)\)")
+    h.check(f"{name}: the disk-full log line names the folder and the free space or error",
+            bool(lines) and all(detail.search(line) for line in lines), lines[0] if lines else "none")
+    # A download that hit the full disk logs its file and the system's error.
+    failed = [line for line in log.splitlines()
+              if "Ran out of disk space downloading" in line or "Couldn't write dream" in line]
+    if failed:
+        h.check(f"{name}: a failed download write logs the file and the error",
+                all(".tmp" in line and "No space left on device" in line for line in failed),
+                failed[0])
 
 
 def fills_while_playing(args, work):
@@ -224,6 +249,7 @@ def fills_while_playing(args, work):
             # Once it ran out, it waits for its next check (a minute); it used to start
             # another download every few seconds, refilling the disk each time.
             h.check(f"{name}: logged that the disk is full", "Disk state: full" in run.log_text())
+            check_disk_log(name, run.log_text())
             failures = run.log_text().count("giving up after")
             h.check(f"{name}: stopped downloading once the disk was full", failures <= 2,
                     f"{failures} failed downloads")
@@ -253,6 +279,7 @@ def fills_while_playing(args, work):
             h.verify_process(run)
             check_videos(name, run, args.media_dir)
             check_json_files(name, data)
+            check_no_temp_saves(name, data)
     finally:
         eject(device)
 
@@ -312,6 +339,7 @@ def full_with_cache(args, work, name, resume):
             run.stop()
         if run.client:
             h.verify_process(run)
+            check_no_temp_saves(name, run.data)
     finally:
         eject(device)
 
