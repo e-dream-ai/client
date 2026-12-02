@@ -79,6 +79,7 @@ static int64_t SteadyNowMs() {
 
 void DreamDownloader::SetDiskState(DiskState state) {
     const auto old = static_cast<DiskState>(m_diskState.exchange(static_cast<int>(state)));
+    Cache::CacheManager::getInstance().setStorageWritable(state == DiskState::Ok);
     if (old == state)
         return;
     switch (state) {

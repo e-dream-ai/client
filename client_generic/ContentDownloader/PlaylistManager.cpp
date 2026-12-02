@@ -639,6 +639,9 @@ std::optional<size_t> PlaylistManager::findKeyframeMatch(const PlaylistEntry& cu
 }
 
 std::optional<PlaylistManager::NextDreamDecision> PlaylistManager::preflightNextDream(bool canStream, bool forceNext) const {
+    // Nothing streamed can be saved on a full or unwritable disk: cached dreams only,
+    // whatever the caller allows (#903).
+    canStream = canStream && m_cacheManager.isStorageWritable();
     std::lock_guard lock(m_stateMutex);
     g_Log->Info("Preflight : start (mode: %d, m_started: %d, m_currentPosition: %zu, forceNext: %d)",
                 static_cast<int>(m_playbackMode), m_started, m_currentPosition, forceNext);
@@ -843,16 +846,24 @@ std::optional<PlaylistManager::NextDreamDecision> PlaylistManager::preflightNext
 
     // If we haven't started yet, it would be the first dream
     if (!m_started) {
-        const auto& firstEntry = m_playlist[0];
-        
-        // If canStream is false, check if the first dream is cached
-        /*if (!canStream && !m_cacheManager.hasDiskCachedItem(firstEntry.uuid)) {
-            g_Log->Info("Preflight : first dream not cached and canStream=false");
-            return std::nullopt;
-        }*/
-        
+        // Without streaming (no quota, or a full or unwritable disk), start at the first
+        // cached dream rather than one that can't be opened (#903). If none is cached,
+        // the first it is: the player skips it, and the screen says why.
+        size_t startPosition = 0;
+        if (!canStream && !m_cacheManager.hasDiskCachedItem(m_playlist[0].uuid)) {
+            for (size_t i = 1; i < m_playlist.size(); i++) {
+                if (m_cacheManager.hasDiskCachedItem(m_playlist[i].uuid)) {
+                    startPosition = i;
+                    break;
+                }
+            }
+            g_Log->Info("Preflight : first dream not cached and canStream=false; starting at %zu",
+                        startPosition);
+        }
+        const auto& firstEntry = m_playlist[startPosition];
+
         decision = {
-            0,  // Position
+            startPosition,  // Position
             TransitionType::StandardCrossfade,
             m_cacheManager.getDream(firstEntry.uuid),
             firstEntry.startKeyframe,
@@ -919,7 +930,7 @@ std::optional<PlaylistManager::NextDreamDecision> PlaylistManager::preflightNext
             // streamed). Resetting the history would replay it, over and over, until the
             // downloader catches up. Stream the next unplayed dream instead, if there's quota
             // to stream with (client#835; at quota 0 stay cache-only, #710).
-            if (m_cacheManager.hasQuotaToDownload()) {
+            if (m_cacheManager.canStream()) {
                 for (size_t j = 1; j < m_playlist.size(); j++) {
                     const size_t i = (m_currentPosition + j) % m_playlist.size();
                     if (isDreamPlayed(m_playlist[i].uuid))

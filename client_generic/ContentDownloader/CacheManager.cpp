@@ -168,9 +168,13 @@ void CacheManager::cleanupDiskCache() {
         const auto& path = entry.path();
         if (fs::is_regular_file(path)) {
             if (path.extension() == ".tmp") {
-                // Remove any .tmp file
-                fs::remove(path);
-                g_Log->Info("Removed temporary file: %s", path.string().c_str());
+                // Remove any .tmp file. Not throwing: the folder may be read-only.
+                std::error_code removeError;
+                if (fs::remove(path, removeError))
+                    g_Log->Info("Removed temporary file: %s", path.string().c_str());
+                else if (removeError)
+                    g_Log->Warning("Couldn't remove temporary file %s: %s",
+                                   path.string().c_str(), removeError.message().c_str());
             }
         }
     }
@@ -550,26 +554,35 @@ void CacheManager::decreaseRemainingQuota(long long amount) {
 // MARK: - Metadata
 
 void CacheManager::loadCachedMetadata() {
-    // If the storage directories couldn't be created (e.g. the disk is full),
-    // there is nothing to scan and the directory iterators below would throw an
-    // uncaught exception that aborts the app at launch (issue #664). Skip the
-    // cache load; CheckDiskSpace() will flag the low-disk condition to the user.
-    if (!PathManager::getInstance().storageReady()) {
-        g_Log->Error("Storage not ready (disk full or unwritable); "
-                     "skipping cached metadata load.");
+    // Without the content folders (they couldn't be made, e.g. on a full disk) there's
+    // nothing cached, and the directory iterators below would throw and abort the app
+    // at launch (issue #664).
+    const auto mp4Path = PathManager::getInstance().mp4Path();
+    std::error_code ec;
+    if (!fs::is_directory(mp4Path, ec)) {
+        g_Log->Error("No content folder (%s); nothing cached to load.", mp4Path.string().c_str());
         return;
     }
+
+    // A folder that can't be written (a full disk, another user's folder) still has
+    // its dreams: load them and play them, read-only, and change nothing on disk
+    // (#903). Skipping the load left a full disk with nothing to play.
+    const bool writable = PathManager::getInstance().storageReady();
+    if (!writable)
+        g_Log->Warning("Content folder can't be written; using the cache read-only.");
 
     // Also load our internal Caches here !
     loadDiskCachedFromJson();
     loadHistoryFromJson();
     // Make sure our cache is clean, we start by removing metadata no longer linked to files
     cleanupDiskCache();
-    // Also remove unknown videos
-    removeUnknownVideos();
+    // Deleting videos the index doesn't list, or past the size limit, waits for a disk
+    // that can be written: an index that couldn't be saved may be missing good videos.
+    if (writable)
+        removeUnknownVideos();
 
     // Enforce cache size limit on startup
-    if (!g_Settings()->Get("settings.content.unlimited_cache", false)) {
+    if (writable && !g_Settings()->Get("settings.content.unlimited_cache", false)) {
         std::uintmax_t cacheSize = (std::uintmax_t)g_Settings()->Get("settings.content.cache_size", 10) * 1024 * 1024 * 1024;
         std::uintmax_t usedSpace = getUsedSpace(PathManager::getInstance().mp4Path());
         if (usedSpace > cacheSize) {

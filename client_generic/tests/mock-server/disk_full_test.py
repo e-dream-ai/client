@@ -12,7 +12,13 @@ Cases:
                       It must keep playing what it has (#669), leave no truncated video it
                       would play, keep its JSON files readable, stop downloading until its next
                       check rather than retry every few seconds, and download again once space
-                      is freed. Its Logs folder is linked off the RAM disk, so the harness can
+                      is freed.
+  full-with-cache     full at launch with two of three dreams cached but not the playlist's
+                      first: it must play a cached one, not try to stream (it can't save
+                      anything) and sit on the buffering moon.
+  full-resuming-uncached  the same, with the client last playing the uncached dream.
+
+In fills-while-playing and the two cached cases the Logs folder is linked off the RAM disk, so the harness can
                       still read its heartbeats while the disk is full.
 
     venv/bin/python disk_full_test.py --app ".../infinidream.app/Contents/MacOS/infinidream"
@@ -24,6 +30,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -250,7 +257,69 @@ def fills_while_playing(args, work):
         eject(device)
 
 
-CASES = {"full-at-launch": full_at_launch, "fills-while-playing": fills_while_playing}
+def warm_cache(args, work, dreams):
+    """A content folder with all `dreams` cached, from a client run to fill it."""
+    run = h.Run(work / "warm-up", args.app, args.media_dir, screenshots=False,
+                server_args=("--dreams", str(dreams)))
+    mp4 = run.data / "content" / "mp4"
+    try:
+        run.start()
+        run.wait_until_ready()
+        h.wait_for(f"{dreams} dreams to be cached",
+                   lambda: run.require_alive() or len(list(mp4.glob("*.mp4"))) >= dreams, 180)
+    finally:
+        run.stop()
+    if not run.quit_cleanly:
+        raise h.Failed("The warm-up client didn't quit cleanly")
+    return run.data / "content"
+
+
+def full_with_cache(args, work, name, resume):
+    """Full at launch with two of three dreams cached, the playlist's first one not: it
+    must play a cached one, not try to stream the first and sit on the buffering moon.
+    With resume, the client was last playing the uncached one."""
+    dreams = 3
+    content = warm_cache(args, work / name, dreams)
+    first = h.first_dream(args.media_dir, h.load_dreams(args.media_dir, dreams, 900))["uuid"]
+    (content / "mp4" / f"{first}.mp4").unlink()  # still listed in diskcached.json, as for real
+    cached = {p.stem for p in (content / "mp4").glob("*.mp4")}
+    device, volume = create_ram_disk(f"idream-{name}-{os.getpid()}", 128 * MB)
+    try:
+        data = volume / "data"
+        data.mkdir()
+        shutil.copytree(content, data / "content")
+        logs = work / name / "logs"  # off the full disk, so heartbeats can be read
+        logs.mkdir()
+        (data / "Logs").symlink_to(logs)
+        fill(volume, 256 * 1024)  # room for the harness's settings.json, then nothing
+        run = h.Run(work / name / "run", args.app, args.media_dir, screenshots=False,
+                    data_dir=data, server_args=("--dreams", str(dreams)),
+                    content_settings=h.resume_settings(first, 0) if resume else None)
+        try:
+            run.start()
+            fill(volume, 0)
+            run.wait_until_ready()
+            beat = run.wait_until_playing(timeout=60)
+            playing = beat.get("current", "")
+            h.check(f"{name}: plays a cached dream", playing in cached,
+                    f"{playing[:8]}; cached: {', '.join(sorted(u[:8] for u in cached))}")
+            log = run.log_text()
+            h.check(f"{name}: didn't try to stream the uncached dream",
+                    f"Opening remote decoder asynchronously for {first}" not in log)
+        except h.Failed as failure:
+            h.check(f"{name} scenario", False, str(failure))
+        finally:
+            run.stop()
+        if run.client:
+            h.verify_process(run)
+    finally:
+        eject(device)
+
+
+CASES = {"full-at-launch": full_at_launch, "fills-while-playing": fills_while_playing,
+         "full-with-cache": lambda args, work: full_with_cache(args, work, "full-with-cache", False),
+         "full-resuming-uncached": lambda args, work: full_with_cache(args, work,
+                                                                      "full-resuming-uncached", True)}
 
 
 def main():

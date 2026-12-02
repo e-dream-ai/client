@@ -446,6 +446,9 @@ class CPlayer : public Base::CSingleton<CPlayer>
     // After a natural-transition preflight finds nothing cached, wait before
     // retrying instead of preflighting (and logging) on every frame.
     std::chrono::steady_clock::time_point m_nextTransitionPreflight{};
+    // When to next try skipping a dream that couldn't be opened (#903).
+    std::chrono::steady_clock::time_point m_nextUnplayableSkip{};
+    std::string m_unplayableLogged;  // last dream logged as having nothing to skip to
     
     // Length of a natural (not user-initiated) crossfade: the playlist's
     // transitionTime, or the default when unset, clamped to fit the clip.
