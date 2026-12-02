@@ -95,6 +95,7 @@ private:
     
     // Disk space warning flag
     std::atomic<bool> m_diskSpaceLow{false};
+    std::atomic<std::uintmax_t> m_spaceNeeded{0};  // free space a download that hit a full disk needed
 
     // Idle wait between searches, which Wake() ends early.
     void WaitForWork();

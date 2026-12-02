@@ -269,6 +269,7 @@ class CStatsConsole : public CConsole
     // m_Alpha follows it, so a hidden console keeps rendering until it has
     // faded out.
     float m_Alpha = 0.f;
+    bool m_RenderBeforePlayerStarts = false;
     double m_LastFadeTime = -1;
 
     void DisableTexts()
@@ -362,6 +363,10 @@ class CStatsConsole : public CConsole
 
     bool NeedsRender() const override { return Visible() || m_Alpha > 0.f; }
 
+    // Normally nothing shows until the player has started; this lets one console show
+    // before that, for messages about why it hasn't.
+    void RenderBeforePlayerStarts(bool render) { m_RenderBeforePlayerStarts = render; }
+
     // Set _text to _full, truncating with a trailing ellipsis if it would be
     // wider than _maxWidth (normalized [0,1] screen width). _maxWidth <= 0 means
     // "no limit". Truncation respects UTF-8 codepoint boundaries so multi-byte
@@ -424,7 +429,7 @@ class CStatsConsole : public CConsole
             return true;
         }
 
-        if (m_Stats.empty() || !g_Player().HasStarted())
+        if (m_Stats.empty() || (!m_RenderBeforePlayerStarts && !g_Player().HasStarted()))
             return true; // Skip rendering but keep entry alive (false = remove from HudManager)
 
         // Lazily initialize font/text now that we have a renderer.

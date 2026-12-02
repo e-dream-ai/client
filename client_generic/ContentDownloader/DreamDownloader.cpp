@@ -6,6 +6,8 @@
 //
 
 #include "DreamDownloader.h"
+#include <algorithm>
+#include <cstdlib>
 #include "CacheManager.h"
 #include "PlatformUtils.h"
 #include "PathManager.h"
@@ -20,7 +22,17 @@
 namespace ContentDownloader
 {
 
-std::uintmax_t minDiskSpace = (std::uintmax_t)1024 * 1024 * 1024 * 5;
+// Free space below which nothing more is downloaded: 5 GB. A test run can lower it with
+// INFINIDREAM_MIN_FREE_BYTES, so a small volume can fill up while downloading (#903).
+static std::uintmax_t MinDiskSpace() {
+    static const std::uintmax_t bytes = [] {
+        const char* value = std::getenv("INFINIDREAM_MIN_FREE_BYTES");
+        if (value && *value && !PlatformUtils::GetDataDirOverride().empty())
+            return static_cast<std::uintmax_t>(std::strtoull(value, nullptr, 10));
+        return (std::uintmax_t)1024 * 1024 * 1024 * 5;
+    }();
+    return bytes;
+}
 
 void DreamDownloader::FindDreamsToDownload() {
     
@@ -74,7 +86,7 @@ void DreamDownloader::CheckDiskSpace() {
 
     // Treat a failed storage init (couldn't create the content directories)
     // the same as low disk space: it almost always means the disk is full.
-    if (!pathManager.storageReady() || freeSpace < minDiskSpace) {
+    if (!pathManager.storageReady() || freeSpace < MinDiskSpace()) {
         g_Log->Info("Not enough disk space at startup");
         SetDiskSpaceLow(true);
         SetDownloadStatus("Not enough disk space");
@@ -179,13 +191,17 @@ void DreamDownloader::FindDreamsThread() {
             // Preflight checks - only clean cache if we have something to download
             
             // Do we even have some disk space available ?
-            if (cm.getFreeSpace(Cache::PathManager::getInstance().mp4Path()) < minDiskSpace) {
-                g_Log->Info("Not enough disk space %ll", cm.getFreeSpace(Cache::PathManager::getInstance().mp4Path()));
+            // Past a full disk, also wait for room for the dream that didn't fit.
+            if (cm.getFreeSpace(Cache::PathManager::getInstance().mp4Path()) <
+                std::max(MinDiskSpace(), m_spaceNeeded.load())) {
+                g_Log->Info("Not enough disk space: %llu bytes free",
+                            (unsigned long long)cm.getFreeSpace(Cache::PathManager::getInstance().mp4Path()));
                 SetDownloadStatus("Not enough disk space");
                 SetDiskSpaceLow(true);
                 break;
             } else {
                 SetDiskSpaceLow(false);
+                m_spaceNeeded.store(0);
             }
 
             // Is our cache full ? Keep evicting until we have enough space
@@ -233,6 +249,8 @@ void DreamDownloader::FindDreamsThread() {
                     // of requests per second (especially after shutdown aborts I/O).
                     if (!isRunning.load())
                         break;
+                    if (IsDiskSpaceLow())
+                        break;  // the disk filled up: wait for the next check
                     boost::this_thread::sleep(boost::get_system_time() +
                                               boost::posix_time::seconds(1));
                 }
@@ -386,6 +404,18 @@ bool DreamDownloader::DownloadDream(const std::string& uuid, const std::string& 
     }
 
     if (!stream->Finished()) {
+        // Couldn't write it: the disk is full. Mark it low, and don't try again until
+        // there's room for the whole dream, or the loop downloads and drops a dream
+        // every few seconds, refilling the disk each time (#903).
+        if (stream->WriteFailed()) {
+            const int64_t size = stream->Size();
+            g_Log->Warning("Ran out of disk space downloading dream %s (%lld bytes)",
+                           uuid.c_str(), (long long)size);
+            m_spaceNeeded.store(size > 0 ? static_cast<std::uintmax_t>(size) : 0);
+            SetDownloadStatus("Not enough disk space");
+            SetDiskSpaceLow(true);
+            return false;
+        }
         SetDownloadStatus("Download failed for " + dream->name);
         g_Log->Error("Failed to download dream %s", uuid.c_str());
         return false;

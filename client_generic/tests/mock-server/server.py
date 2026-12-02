@@ -33,6 +33,7 @@ to the dreams served. /control/health lists them.
 """
 import argparse
 import asyncio
+import getpass
 import hashlib
 import json
 import os
@@ -51,7 +52,10 @@ if sys.platform == "win32":
 elif sys.platform.startswith("linux"):
     REAL_INSTALLS = [Path.home() / ".config" / "infinidream", Path.home() / ".config" / "infinidream-stage"]
 else:
-    REAL_INSTALLS = [Path("/Users/Shared/infinidream.ai"), Path("/Users/Shared/infinidream.ai-stage")]
+    # The first user's folders, then this user's own if another user had the first (#902).
+    REAL_INSTALLS = [Path("/Users/Shared/infinidream.ai"), Path("/Users/Shared/infinidream.ai-stage"),
+                     Path(f"/Users/Shared/infinidream.ai-{getpass.getuser()}"),
+                     Path(f"/Users/Shared/infinidream.ai-stage-{getpass.getuser()}")]
 CLIENT_CACHE = str(REAL_INSTALLS[0] / "content" / "mp4")  # The alpha client's videos.
 
 PLAYLIST_UUID = "00000000-0000-4000-8000-000000000001"  # The default playlist.

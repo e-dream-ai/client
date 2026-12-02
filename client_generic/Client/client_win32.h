@@ -438,8 +438,8 @@ class CElectricSheep_Win32 : public CElectricSheep
         }
 
         // Full screensaver (.scr /S): busy mode only when another instance holds
-        // the global mutex (see CMonoInstance block above), matching macOS
-        // .instance-lock behavior — solo saver runs auth/WebSocket; do not force
+        // the global mutex (see CMonoInstance block above), matching the macOS
+        // lock file — solo saver runs auth/WebSocket; do not force
         // ForceMultipleInstancesMode here.
 
         if (InitStorage(m_MultipleInstancesMode) == false)

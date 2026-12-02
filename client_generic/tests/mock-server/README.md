@@ -104,6 +104,17 @@ Windows (see "On Windows").
 - `zero_quota_test.py` serves with `--quota 0`, so nothing is downloaded in the background, and
   starts a client set to resume its first dream at its last frame. It checks the streamed dream
   is cached and played again when it ends, without busy-looping (#666, #725). A few seconds.
+- `data_root_test.py` (Mac only) points the client at a scratch folder in place of
+  /Users/Shared (`INFINIDREAM_SHARED_DIR`) and checks which data folder it picks: the common
+  `infinidream.ai/` for the first user, `infinidream.ai-<username>/` for any other. Also that it
+  makes the folder private, takes its lock in `lock`, and survives a read-only content folder
+  (#902). About two minutes.
+- `disk_full_test.py` (Mac only) puts the data folder on a small RAM disk. Full at launch: the
+  client must keep running, connect, and show the logo with a disk-space message (#664).
+  Filling up while playing: it must keep playing (#669), leave no truncated video or broken
+  JSON, stop downloading until its next check, and download again once space is freed (#903).
+  `INFINIDREAM_MIN_FREE_BYTES` lowers the 5 GB free-space floor so a small disk can fill up.
+  About four minutes.
 - `run_all.py` runs every test above in turn and prints a summary (see "Running the tests").
 - `fixtures.py` makes and checks fixture sets (see "Videos").
 - `screens.py` takes about one screenshot of the client's window a second, to catch a black

@@ -93,14 +93,14 @@ cmake --build build-stage -j$(nproc)
 ## Runtime Logs
 
 Runtime logs are written to one file per day (`YYYY_MM_DD.log`) in:
-- **macOS:** `/Users/Shared/infinidream.ai/Logs/`
+- **macOS:** `/Users/Shared/infinidream.ai/Logs/` (for a second user on the same Mac, `/Users/Shared/infinidream.ai-<username>/Logs/`; see below)
 - **Windows:** `%LOCALAPPDATA%\Infinidream\Logs\` (e.g., `C:\Users\<user>\AppData\Local\Infinidream\Logs\`; stage build uses `Infinidream-stage`)
 - **Linux:** `~/.config/infinidream/Logs/` (stage: `~/.config/infinidream-stage/Logs/`)
 
 ## Clean Install (testing)
 
 To simulate a fresh first-run ("clean the install"), quit the app and delete the per-user data root. Logs live inside it on every platform. Stage builds use a parallel folder so prod and stage state don't collide.
-- **macOS:** `/Users/Shared/infinidream.ai/` (stage: `/Users/Shared/infinidream.ai-stage/`)
+- **macOS:** `/Users/Shared/infinidream.ai/` (stage: `/Users/Shared/infinidream.ai-stage/`). The first user on a Mac gets this folder; any other user gets `/Users/Shared/infinidream.ai-<username>/` (stage: `infinidream.ai-stage-<username>/`), since only its owner can use a data folder (#902). The log's `Data folder:` line shows which one is in use.
 - **Windows:** `%LOCALAPPDATA%\Infinidream\` (stage: `Infinidream-stage`)
 - **Linux:** `~/.config/infinidream/` (stage: `~/.config/infinidream-stage/`)
 

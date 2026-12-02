@@ -835,6 +835,17 @@ void CacheManager::addHistoryItem(const HistoryItem& item) {
     saveHistoryToJson();
 }
 
+// write_json throws when the file can't be written, e.g. a data folder owned by
+// another macOS user; uncaught, that ended the app (#902). Log it instead, as the
+// loaders do.
+static void writeJsonOrLog(const fs::path& fileName, const boost::property_tree::ptree& root) {
+    try {
+        boost::property_tree::write_json(fileName.string(), root);
+    } catch (const std::exception& e) {
+        g_Log->Error("Failed to save %s: %s", fileName.string().c_str(), e.what());
+    }
+}
+
 void CacheManager::saveDiskCachedToJson() const {
     boost::property_tree::ptree root;
     boost::property_tree::ptree items;
@@ -846,8 +857,8 @@ void CacheManager::saveDiskCachedToJson() const {
     root.add_child("diskCached", items);
     
     fs::path fileName = PathManager::getInstance().rootPath() / "diskcached.json";
-    
-    boost::property_tree::write_json(fileName.string(), root);
+
+    writeJsonOrLog(fileName, root);
 }
 
 void CacheManager::saveHistoryToJson() const {
@@ -862,7 +873,7 @@ void CacheManager::saveHistoryToJson() const {
     
     fs::path fileName = PathManager::getInstance().rootPath() / "history.json";
 
-    boost::property_tree::write_json(fileName.string(), root);
+    writeJsonOrLog(fileName, root);
 }
 
 void CacheManager::loadDiskCachedFromJson() {
@@ -981,8 +992,8 @@ void CacheManager::saveEvictedUUIDsToJson() const {
     root.add_child("evictedUUIDs", serializeEvictedUUIDs());
     
     fs::path fileName = PathManager::getInstance().rootPath() / "evicted_uuids.json";
-    
-    boost::property_tree::write_json(fileName.string(), root);
+
+    writeJsonOrLog(fileName, root);
 }
 
 void CacheManager::loadEvictedUUIDsFromJson() {

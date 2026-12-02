@@ -808,7 +808,12 @@ class CElectricSheep
         Hud::spCStatsConsole spStats = std::dynamic_pointer_cast<Hud::CStatsConsole>(
             m_HudManager->Get("progress"));
         if (spStats)
+        {
             spStats->Add(new Hud::CStringStat("downloadprogress", "", ""));
+            // Its messages explain an empty screen, such as a full disk (#664), so they
+            // must show even when the player never starts.
+            spStats->RenderBeforePlayerStarts(true);
+        }
     }
     
     void SetupFramerate()
@@ -1545,7 +1550,15 @@ class CElectricSheep
                 if (pTmp)
                 {
                     std::string serverStatus = g_NetworkManager->Status();
-                    if (drawNoSheepIntro)
+                    if (drawNoSheepIntro && m_RuntimeDiagnostics.diskSpaceLow && !IsPreview())
+                    {
+                        // Nothing to play and no room to download: say why, under the
+                        // logo, rather than leave it there unexplained (#664). Signing
+                        // in wouldn't help, so this comes first.
+                        pTmp->SetSample("Not enough disk space to download dreams.");
+                        pTmp->Visible(true);
+                    }
+                    else if (drawNoSheepIntro)
                     {
                         // While the initial auth refresh attempt is still running,
                         // do not show any "please log in" messaging yet.

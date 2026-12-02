@@ -42,6 +42,8 @@ TESTS = [
     ("resume_past_end", []),
     ("bad_setting", []),
     ("zero_quota", []),
+    ("data_root", []),  # Mac only
+    ("disk_full", []),  # Mac only
 ]
 
 

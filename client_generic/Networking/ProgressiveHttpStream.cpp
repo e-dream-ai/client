@@ -511,6 +511,7 @@ bool ProgressiveHttpStream::RunTransfer(int64_t startOffset)
     if (rc == CURLE_ABORTED_BY_CALLBACK)
         return true;
 
+    m_writeFailed.store(rc == CURLE_WRITE_ERROR);
     if (rc != CURLE_OK)
     {
         g_Log->Warning("ProgressiveHttpStream: curl %s (%s)",
@@ -581,7 +582,14 @@ void ProgressiveHttpStream::WorkerMain()
                 "ProgressiveHttpStream: transfer failed, retry %d/%d from offset %lld",
                 consecutiveFailures, kMaxTransferRetries,
                 static_cast<long long>(retryFrom));
-            std::this_thread::sleep_for(std::chrono::seconds(1));
+            {
+                // Wakes on Stop(): a plain sleep held up shutdown past the exit watchdog,
+                // which ended the process before the partial file was removed (#903).
+                std::unique_lock<std::mutex> lock(m_mutex);
+                m_cv.wait_for(lock, std::chrono::seconds(1), [this] { return m_stop.load(); });
+            }
+            if (m_stop.load())
+                break;
             continue;
         }
 
