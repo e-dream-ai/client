@@ -23,6 +23,7 @@
 #ifndef _CONTENTDECODER_H
 #define _CONTENTDECODER_H
 
+#include <functional>
 #include <future>
 #include <queue>
 #include <string>
@@ -70,6 +71,9 @@ struct sClipMetadata
     std::string path;
     double decodeFps = 0.0;
     Cache::Dream dreamData;
+    // With no path, fetches it (a streaming link) on the decoder thread just before the
+    // open, so the request never blocks the render thread (#913). Empty means it failed.
+    std::function<std::string()> resolvePath;
 };
 
 struct sOpenVideoInfo

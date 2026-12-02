@@ -1442,6 +1442,24 @@ void CContentDecoder::OpenAndReadFramesThread()
             return;
         }
 
+        if (m_CurrentVideoInfo->m_Path.empty() && m_Metadata.resolvePath)
+        {
+            m_CurrentVideoInfo->m_Path = m_Metadata.resolvePath();
+            if (m_CurrentVideoInfo->m_Path.empty())
+            {
+                m_OpenFailed.store(true);
+                m_HasEnded.store(true);
+                g_Log->Error("No streaming link for %s; can't open it",
+                             m_Metadata.dreamData.uuid.c_str());
+                return;
+            }
+            if (m_bStop.load() || m_isShuttingDown.load())
+            {
+                m_HasEnded.store(true);
+                return;
+            }
+        }
+
         if (!Open())
         {
             m_OpenFailed.store(true);
@@ -1745,11 +1763,15 @@ bool CContentDecoder::Start(const sClipMetadata& metadata, int64_t _seekFrame,
     // preloads ask for it here too. Other local opens stay synchronous, so those
     // callers still get immediate failures for missing or corrupt cache entries.
     const bool remote = IsURL(metadata.path);
-    m_OpenOnDecoderThread = remote || _asyncOpen;
+    const bool resolveFirst = metadata.path.empty() && metadata.resolvePath;
+    m_OpenOnDecoderThread = remote || _asyncOpen || resolveFirst;
     if (m_OpenOnDecoderThread)
     {
         if (remote)
             g_Log->Info("Opening remote decoder asynchronously for %s",
+                        metadata.dreamData.uuid.c_str());
+        else if (resolveFirst)
+            g_Log->Info("Fetching the streaming link for %s on the decoder thread",
                         metadata.dreamData.uuid.c_str());
         m_pDecoderThread =
             new thread(bind(&CContentDecoder::OpenAndReadFramesThread, this));
