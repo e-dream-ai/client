@@ -3178,8 +3178,15 @@ void EDreamClient::ConnectRemoteControlSocket()
     const std::string clientType = PlatformUtils::GetPlatformName();
     const std::string clientVersion = PlatformUtils::GetAppVersion();
 
+    const std::string clientId = ClientIdentity::Id();
+    const std::string clientMode = ClientIdentity::Mode();
+
     query["Edream-Client-Type"] = clientType;
     query["Edream-Client-Version"] = clientVersion;
+    if (!clientId.empty())
+        query["Edream-Client-Id"] = clientId;
+    if (!clientMode.empty())
+        query["Edream-Client-Mode"] = clientMode;
 
     if (!sealedSession.empty())
         headers["Cookie"] = string_format("wos-session=%s", sealedSession.c_str());
@@ -3188,6 +3195,10 @@ void EDreamClient::ConnectRemoteControlSocket()
 
     headers["Edream-Client-Type"] = clientType;
     headers["Edream-Client-Version"] = clientVersion;
+    if (!clientId.empty())
+        headers["Edream-Client-Id"] = clientId;
+    if (!clientMode.empty())
+        headers["Edream-Client-Mode"] = clientMode;
 
     g_Log->Info("Connecting to WebSocket server: %s", 
                 ServerConfig::ServerConfigManager::getInstance().getWebsocketServer().c_str());

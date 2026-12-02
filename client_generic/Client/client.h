@@ -41,6 +41,7 @@
 #include "Timer.h"
 #include "StringFormat.h"
 #include "RenderThread.h"
+#include "ClientIdentity.h"
 
 #if defined(WIN32)
 #include "FirstTimeSetupWin32.h"
@@ -379,6 +380,10 @@ class CElectricSheep
     }
 
     virtual ~CElectricSheep() {}
+
+    // How the client is running, sent as Edream-Client-Mode (#907): "app",
+    // "screensaver" or "wallpaper". Platforms that can run as more than the app override it.
+    virtual std::string ClientMode() const { return "app"; }
 
     Hud::spCHudManager GetHudManager() const { return m_HudManager; }
     
@@ -839,6 +844,21 @@ class CElectricSheep
 
         // Ensure storage is read-only when in busy mode (e.g. Mac preview forced after constructor)
         InitStorage(m_MultipleInstancesMode);
+
+        // Before the network starts, so every request carries them (#907, #910).
+        // The install ID is made on first run. Only the instance holding the lock writes
+        // settings, so a read-only instance that finds none uses a new one for this run.
+        ClientIdentity::SetMode(ClientMode());
+        std::string clientId = g_Settings()->Get("settings.app.client_id", std::string(""));
+        if (!ClientIdentity::IsUuid(clientId))
+        {
+            clientId = ClientIdentity::NewUuid();
+            g_Settings()->Set("settings.app.client_id", clientId);
+            g_Settings()->Storage()->Commit();
+            g_Log->Info("Created client id %s", clientId.c_str());
+        }
+        ClientIdentity::SetId(clientId);
+        g_Log->Info("Client id %s, mode %s", clientId.c_str(), ClientIdentity::Mode().c_str());
 
         m_CpuUsageThreshold =
             g_Settings()->Get("settings.player.cpuusagethreshold", 50);

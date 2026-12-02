@@ -179,6 +179,16 @@ class CElectricSheep_Mac : public CElectricSheep
 
     virtual ~CElectricSheep_Mac() {}
 
+    // The screensaver bundle is built with SCREEN_SAVER; the app without (#907).
+    std::string ClientMode() const override
+    {
+#ifdef SCREEN_SAVER
+        return "screensaver";
+#else
+        return "app";
+#endif
+    }
+
   private:
     // Try to take the exclusive instance lock; true if we now hold it.
     bool TakeInstanceLock()
