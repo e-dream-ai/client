@@ -105,7 +105,7 @@ std::string PlatformUtils::GetPlatformName() {
     static const std::string name = [] {
         NSOperatingSystemVersion v =
             [[NSProcessInfo processInfo] operatingSystemVersion];
-        return std::string("native macOS ") + GetHardwareArch() + " " +
+        return std::string("macOS ") + GetHardwareArch() + " " +
                std::to_string(v.majorVersion) + "." +
                std::to_string(v.minorVersion);
     }();
