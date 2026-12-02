@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
+#include <pwd.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <ApplicationServices/ApplicationServices.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -48,6 +50,7 @@ class CElectricSheep_Mac : public CElectricSheep
     Boolean m_proxyEnabled;
     std::string m_verStr;
     int m_lckFile;
+    std::string m_LockUnavailable;  // why there's no lock file, for the log; empty if there is
     bool m_InstanceClaimed = false;
     bool m_LockReleasedByShutdown = false;
 
@@ -80,9 +83,9 @@ class CElectricSheep_Mac : public CElectricSheep
                                                      sizeof(path) - 1))
                 {
 #ifdef STAGE
-                    m_AppData = "/Users/Shared/infinidream.ai-stage/";
+                    m_AppData = ChooseDataRoot("infinidream.ai-stage");
 #else
-                    m_AppData = "/Users/Shared/infinidream.ai/";
+                    m_AppData = ChooseDataRoot("infinidream.ai");
 #endif
 
 
@@ -132,6 +135,16 @@ class CElectricSheep_Mac : public CElectricSheep
         }
 
         ApplyDataDirOverride();
+        // Tests of the folder choice (#902) set INFINIDREAM_SHARED_DIR, and still set
+        // INFINIDREAM_DATA_DIR for its other test-run effects; the choice wins.
+        if (const char* shared = std::getenv("INFINIDREAM_SHARED_DIR"); shared && *shared)
+        {
+#ifdef STAGE
+            m_AppData = ChooseDataRoot("infinidream.ai-stage");
+#else
+            m_AppData = ChooseDataRoot("infinidream.ai");
+#endif
+        }
 
 #ifdef SCREEN_SAVER
         // The saver bundle is loaded by processes that never draw (System
@@ -161,11 +174,10 @@ class CElectricSheep_Mac : public CElectricSheep
         // later becomes the primary instance alongside us).
         std::error_code ec;
         std::filesystem::create_directories(m_AppData, ec);
+        MakeDataRootPrivate();
 
         if (std::filesystem::exists(m_AppData)) {
             // check the exclusive file lock to see if we are running alone...
-            std::string lockfile = m_AppData + ".instance-lock";
-
             m_MultipleInstancesMode = !TakeInstanceLock();
         } else {
             m_MultipleInstancesMode = false;
@@ -175,6 +187,9 @@ class CElectricSheep_Mac : public CElectricSheep
         InitStorage(m_MultipleInstancesMode);
 
         AttachLog();
+        g_Log->Info("Data folder: %s", m_AppData.c_str());
+        if (!m_LockUnavailable.empty())
+            g_Log->Warning("%s", m_LockUnavailable.c_str());
     }
 
     virtual ~CElectricSheep_Mac() {}
@@ -193,14 +208,71 @@ class CElectricSheep_Mac : public CElectricSheep
     // Try to take the exclusive instance lock; true if we now hold it.
     bool TakeInstanceLock()
     {
-        const std::string lockfile = m_AppData + ".instance-lock";
+        const std::string lockfile = m_AppData + "lock";
         m_lckFile =
             open(lockfile.c_str(), O_WRONLY + O_EXLOCK + O_NONBLOCK + O_CREAT,
                  S_IWUSR + S_IWGRP + S_IWOTH);
-        if (m_lckFile < 0)
-            return false;
+        if (m_lckFile < 0) {
+            if (errno == EWOULDBLOCK || errno == EAGAIN)
+                return false;  // another instance holds it
+            // The file couldn't be made at all: a full disk or a read-only folder.
+            // Then nobody else can hold it either, so run as the only instance
+            // rather than as an offline second one, which also left the client deaf
+            // to the server, e.g. to quit (#903). Its writes fail and are logged.
+            fprintf(stderr, "Can't create the instance lock %s (%s); running without it\n",
+                    lockfile.c_str(), strerror(errno));
+            m_LockUnavailable = std::string("Can't create the instance lock ") + lockfile +
+                                " (" + strerror(errno) + "); running without it";
+            return true;
+        }
         WriteInstanceOwner();
+        // Older clients called it .instance-lock; nothing uses that file now.
+        unlink((m_AppData + ".instance-lock").c_str());
         return true;
+    }
+
+    // The data folder under /Users/Shared (#902). The first user keeps
+    // <base>/; any other user gets <base>-<username>/, a sibling, since nobody
+    // else can create anything inside a folder its owner made. In order:
+    //   1. <base>-<me>/ if it exists, so a second user stays put even if the
+    //      first one's folder goes away;
+    //   2. <base>/ if it doesn't exist or is mine;
+    //   3. <base>-<me>/ otherwise.
+    // The app and the screensaver run as the same user, so they agree.
+    // INFINIDREAM_SHARED_DIR replaces /Users/Shared, for tests.
+    static std::string ChooseDataRoot(const std::string& base)
+    {
+        const char* sharedOverride = std::getenv("INFINIDREAM_SHARED_DIR");
+        std::string shared = (sharedOverride && *sharedOverride) ? sharedOverride : "/Users/Shared";
+        if (shared.back() != '/')
+            shared += '/';
+
+        const uid_t me = getuid();
+        std::string user;
+        if (const passwd* pw = getpwuid(me))
+            user = pw->pw_name;
+        // A user named "stage..." would land on the stage folders; use the uid.
+        if (user.empty() || user.rfind("stage", 0) == 0)
+            user = std::to_string(me);
+
+        const std::string common = shared + base;
+        const std::string mine = common + "-" + user;
+        struct stat info;
+        if (stat(mine.c_str(), &info) == 0 && S_ISDIR(info.st_mode))
+            return mine + "/";
+        if (stat(common.c_str(), &info) != 0 || info.st_uid == me)
+            return common + "/";
+        return mine + "/";
+    }
+
+    // Only its owner can read the data folder: it holds the signed-in session.
+    // Folders made before #902 are 755, so this tightens them at launch too.
+    void MakeDataRootPrivate()
+    {
+        struct stat info;
+        if (stat(m_AppData.c_str(), &info) == 0 && info.st_uid == getuid() &&
+            (info.st_mode & 0777) != 0700)
+            chmod(m_AppData.c_str(), 0700);
     }
 
     // Record our PID and kind next to the lock so a secondary screensaver can
@@ -277,7 +349,7 @@ class CElectricSheep_Mac : public CElectricSheep
 
     void SetUpConfig() { InitStorage(); }
     
-    // Who holds .instance-lock, as recorded in .instance-owner by the holder.
+    // Who holds the lock, as recorded in .instance-owner by the holder.
     // Gone: the recorded holder has exited (we lost a race with its exit).
     enum class InstanceOwner { Unknown, App, Screensaver, Gone };
 

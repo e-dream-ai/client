@@ -66,6 +66,14 @@ class ProgressiveHttpStream
     bool Finished() const { return m_finished.load(); }
     // The worker has exited: finished, failed, or aborted.
     bool Done() const { return m_done.load(); }
+    // The last transfer failed because the file couldn't be written: usually a full disk.
+    bool WriteFailed() const { return m_writeFailed.load(); }
+    // The system's error for the last failed write, e.g. "No space left on device".
+    std::string WriteError() const
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return m_writeError;
+    }
 
     // Clips reading a shared download (counted by DownloadRegistry::Attach).
     void AddReader() { ++m_readers; }
@@ -109,6 +117,7 @@ class ProgressiveHttpStream
     mutable std::mutex m_mutex;
     std::condition_variable m_cv;
     FILE* m_file = nullptr;
+    std::string m_writeError; // see WriteError()
     std::map<int64_t, int64_t> m_filled; // [start, end) merged intervals
     int64_t m_contentLength = -1;
     int64_t m_bytesDownloaded = 0;
@@ -117,6 +126,7 @@ class ProgressiveHttpStream
 
     std::atomic<bool> m_stop{false};
     std::atomic<bool> m_failed{false};
+    std::atomic<bool> m_writeFailed{false};
     std::atomic<bool> m_finished{false};
     std::atomic<bool> m_restart{false};
     std::atomic<bool> m_done{false};

@@ -8,6 +8,7 @@
 #ifndef CACHE_MANAGER_H
 #define CACHE_MANAGER_H
 
+#include <atomic>
 #include <deque>
 #include <fstream>
 #include <memory>
@@ -99,6 +100,16 @@ public:
     bool hasQuotaToDownload() const {
         return remainingQuota >= kMinQuotaToDownload;
     }
+
+    // Whether a download can be saved: false on a full disk or a content folder that
+    // can't be written. The downloader keeps it up to date (#903).
+    void setStorageWritable(bool writable) { m_storageWritable.store(writable); }
+    bool isStorageWritable() const { return m_storageWritable.load(); }
+
+    // Whether an uncached dream may be streamed. Streaming saves the dream as it
+    // plays, so it needs both quota and a disk it can write to; without them the
+    // player sticks to cached dreams, as in busy mode (#903).
+    bool canStream() const { return hasQuotaToDownload() && isStorageWritable(); }
     
     // Quota expiration getter/setter
     std::chrono::system_clock::time_point getQuotaExpiresAt() const {
@@ -191,6 +202,7 @@ private:
     // owning handle that outlives any concurrent mutation of the map.
     mutable std::shared_mutex dreamsMutex;
     static long long remainingQuota;
+    std::atomic<bool> m_storageWritable{true};
     std::chrono::system_clock::time_point quotaExpiresAt;
     
     // diskCachedItem/historyItem

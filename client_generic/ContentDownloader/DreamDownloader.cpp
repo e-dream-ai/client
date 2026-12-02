@@ -6,6 +6,9 @@
 //
 
 #include "DreamDownloader.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
 #include "CacheManager.h"
 #include "PlatformUtils.h"
 #include "PathManager.h"
@@ -20,7 +23,17 @@
 namespace ContentDownloader
 {
 
-std::uintmax_t minDiskSpace = (std::uintmax_t)1024 * 1024 * 1024 * 5;
+// Free space below which nothing more is downloaded: 5 GB. A test run can lower it with
+// INFINIDREAM_MIN_FREE_BYTES, so a small volume can fill up while downloading (#903).
+static std::uintmax_t MinDiskSpace() {
+    static const std::uintmax_t bytes = [] {
+        const char* value = std::getenv("INFINIDREAM_MIN_FREE_BYTES");
+        if (value && *value && !PlatformUtils::GetDataDirOverride().empty())
+            return static_cast<std::uintmax_t>(std::strtoull(value, nullptr, 10));
+        return (std::uintmax_t)1024 * 1024 * 1024 * 5;
+    }();
+    return bytes;
+}
 
 void DreamDownloader::FindDreamsToDownload() {
     
@@ -59,28 +72,67 @@ std::string DreamDownloader::GetDownloadStatus() const {
     return m_downloadStatus;
 }
 
-void DreamDownloader::SetDiskSpaceLow(bool low) {
-    m_diskSpaceLow.store(low);
+static int64_t SteadyNowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-bool DreamDownloader::IsDiskSpaceLow() const {
-    return m_diskSpaceLow.load();
-}
-
-void DreamDownloader::CheckDiskSpace() {
-    auto& pathManager = Cache::PathManager::getInstance();
-    auto freeSpace = Cache::CacheManager::getInstance().getFreeSpace(pathManager.mp4Path());
-    g_Log->Info("Disk space check at startup: %llu bytes free", (unsigned long long)freeSpace);
-
-    // Treat a failed storage init (couldn't create the content directories)
-    // the same as low disk space: it almost always means the disk is full.
-    if (!pathManager.storageReady() || freeSpace < minDiskSpace) {
-        g_Log->Info("Not enough disk space at startup");
-        SetDiskSpaceLow(true);
+void DreamDownloader::SetDiskState(DiskState state, const std::string& why) {
+    const auto old = static_cast<DiskState>(m_diskState.exchange(static_cast<int>(state)));
+    Cache::CacheManager::getInstance().setStorageWritable(state == DiskState::Ok);
+    if (old == state)
+        return;
+    // The red indicator only says "Disk full" or "Disk"; the log says where and why.
+    switch (state) {
+    case DiskState::Ok:
+        g_Log->Info("Disk state: ok");
+        break;
+    case DiskState::Full:
+        g_Log->Warning("Disk state: full (%s)", why.c_str());
         SetDownloadStatus("Not enough disk space");
-    } else {
-        SetDiskSpaceLow(false);
+        break;
+    case DiskState::Unwritable:
+        g_Log->Warning("Disk state: can't write to the content folder (%s)", why.c_str());
+        SetDownloadStatus("Can't write to the content folder");
+        break;
     }
+}
+
+std::string DreamDownloader::DiskIndicatorText() const {
+    switch (GetDiskState()) {
+    case DiskState::Full: return "Disk full";
+    case DiskState::Unwritable: return "Disk";
+    default: return "";
+    }
+}
+
+bool DreamDownloader::CheckDiskSpace() {
+    auto& pathManager = Cache::PathManager::getInstance();
+    // Without its folders there's no mp4 folder to ask about; the data folder is on the
+    // same disk.
+    const auto& where = pathManager.storageReady() ? pathManager.mp4Path() : pathManager.rootPath();
+    const auto freeSpace = Cache::CacheManager::getInstance().getFreeSpace(where);
+    // Past a full disk, also wait for room for the dream that didn't fit. A full disk
+    // also keeps the folders from being made, so it comes first.
+    const std::uintmax_t needed = std::max(MinDiskSpace(), m_spaceNeeded.load());
+    if (freeSpace < needed) {
+        SetDiskState(DiskState::Full,
+                     where.string() + ": " + std::to_string(freeSpace) + " bytes free, " +
+                         std::to_string(needed) + " needed");
+        return false;
+    }
+    if (!pathManager.storageReady()) {
+        SetDiskState(DiskState::Unwritable, "folders under " + pathManager.rootPath().string() +
+                                                " couldn't be made or written; see the error above");
+        return false;
+    }
+    if (SteadyNowMs() < m_writeBlockedUntilMs.load()) {
+        SetDiskState(DiskState::Unwritable, "a download couldn't be written; trying again in a minute");
+        return false;
+    }
+    SetDiskState(DiskState::Ok);
+    m_spaceNeeded.store(0);
+    return true;
 }
 
 void DreamDownloader::Wake() {
@@ -178,15 +230,9 @@ void DreamDownloader::FindDreamsThread() {
             
             // Preflight checks - only clean cache if we have something to download
             
-            // Do we even have some disk space available ?
-            if (cm.getFreeSpace(Cache::PathManager::getInstance().mp4Path()) < minDiskSpace) {
-                g_Log->Info("Not enough disk space %ll", cm.getFreeSpace(Cache::PathManager::getInstance().mp4Path()));
-                SetDownloadStatus("Not enough disk space");
-                SetDiskSpaceLow(true);
+            // Can a download be saved? (Full disk, or a folder that can't be written.)
+            if (!CheckDiskSpace())
                 break;
-            } else {
-                SetDiskSpaceLow(false);
-            }
 
             // Is our cache full ? Keep evicting until we have enough space
             bool cacheFull = false;
@@ -233,6 +279,8 @@ void DreamDownloader::FindDreamsThread() {
                     // of requests per second (especially after shutdown aborts I/O).
                     if (!isRunning.load())
                         break;
+                    if (IsDiskSpaceLow())
+                        break;  // the disk filled up: wait for the next check
                     boost::this_thread::sleep(boost::get_system_time() +
                                               boost::posix_time::seconds(1));
                 }
@@ -386,6 +434,33 @@ bool DreamDownloader::DownloadDream(const std::string& uuid, const std::string& 
     }
 
     if (!stream->Finished()) {
+        // Couldn't write it. Out of room: don't try again until there's room for the
+        // whole dream. Otherwise (permissions, a failing disk): wait a minute. Either
+        // way, not at once, or the loop downloads and drops a dream every few seconds
+        // (#903). Checked before Cleanup drops the partial file.
+        if (stream->WriteFailed()) {
+            const int64_t size = stream->Size();
+            const int64_t missing = size > 0 ? size - stream->BytesDownloaded() : 0;
+            const auto freeSpace = cm.getFreeSpace(savePath);
+            const std::uintmax_t room = missing > 0 ? static_cast<std::uintmax_t>(missing)
+                                                    : 1024 * 1024;  // size unknown
+            const std::string error = stream->WriteError();
+            const std::string why = tmpPath.string() + ": " + (error.empty() ? "write failed" : error);
+            if (freeSpace < room) {
+                g_Log->Warning("Ran out of disk space downloading dream %s to %s (%lld bytes, %llu free): %s",
+                               uuid.c_str(), tmpPath.string().c_str(), (long long)size,
+                               (unsigned long long)freeSpace, error.c_str());
+                m_spaceNeeded.store(size > 0 ? static_cast<std::uintmax_t>(size) : 0);
+                SetDiskState(DiskState::Full, why);
+            } else {
+                g_Log->Warning("Couldn't write dream %s to %s with %llu bytes free: %s",
+                               uuid.c_str(), tmpPath.string().c_str(),
+                               (unsigned long long)freeSpace, error.c_str());
+                m_writeBlockedUntilMs.store(SteadyNowMs() + 60 * 1000);
+                SetDiskState(DiskState::Unwritable, why);
+            }
+            return false;
+        }
         SetDownloadStatus("Download failed for " + dream->name);
         g_Log->Error("Failed to download dream %s", uuid.c_str());
         return false;

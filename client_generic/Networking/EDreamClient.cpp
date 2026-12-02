@@ -25,6 +25,7 @@
 #include "ServerConfig.h"
 #include "NetworkConfig.h"
 #include "PathManager.h"
+#include "SaveFile.h"
 #include "client.h"
 #include "Hud.h"
 #include "clientversion.h"
@@ -2429,14 +2430,8 @@ bool EDreamClient::FetchDreamsMetadataBatch(const std::vector<std::string>& uuid
             
             // Save to file
             auto filename = jsonPath / (uuid + ".json");
-            std::ofstream file(filename);
-            if (file.is_open()) {
-                file << boost::json::serialize(individual_response);
-                file.close();
+            if (SaveFileOrLog(filename.string(), boost::json::serialize(individual_response)))
                 g_Log->Info("Saved metadata for dream: %s", uuid.c_str());
-            } else {
-                g_Log->Error("Unable to save metadata file for %s", uuid.c_str());
-            }
         }
     } catch (const boost::system::system_error& e) {
         JSONUtil::LogException(e, spDownload->Data());

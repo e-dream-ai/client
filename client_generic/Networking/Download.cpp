@@ -6,6 +6,7 @@
 
 #include "Log.h"
 #include "Networking.h"
+#include "SaveFile.h"
 
 namespace Network
 {
@@ -136,15 +137,8 @@ size_t CFileDownloader::headerCallback(char* buffer, size_t size, size_t nitems,
 */
 bool CFileDownloader::Save(const std::string& _output)
 {
-    std::ofstream out(_output.c_str(), std::ios::out | std::ios::binary);
-    if (out.bad())
-    {
-        g_Log->Info("Failed to open output file.");
+    if (!SaveFileOrLog(_output, m_Data))
         return false;
-    }
-
-    out << m_Data;
-    out.close();
 
     g_Log->Info("%s saved.", _output.c_str());
     return true;

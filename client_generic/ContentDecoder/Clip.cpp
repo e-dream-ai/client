@@ -449,10 +449,11 @@ bool CClip::Update(double _timelineTime, bool isPaused)
             m_BufferingState = BufferingState::NotBuffering;
         }
         else if (decoderEnded && queueLength == 0) {
-            // Decoder ended and no frames available - clip is finished
-            g_Log->Info("Decoder ended with no frames available for %s, marking as finished",
-                        m_ClipMetadata.dreamData.uuid.c_str());
-            m_HasFinished.exchange(true);
+            // Decoder ended and no frames available - clip is finished. Logged once:
+            // this runs every frame until the player moves on.
+            if (!m_HasFinished.exchange(true))
+                g_Log->Info("Decoder ended with no frames available for %s, marking as finished",
+                            m_ClipMetadata.dreamData.uuid.c_str());
             return false;
         }
         else {

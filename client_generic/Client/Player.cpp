@@ -1130,6 +1130,33 @@ bool CPlayer::Update(uint32_t displayUnit)
             Base::CStepTimer timer("player current clip Update");
             m_currentClip->Update(m_TimelineTime, freezePlayback);
         }
+
+        // A dream that ended without showing a frame couldn't be opened (no streaming
+        // link, no room to stream it, a bad file). It never leaves the buffering state
+        // and has no length, so nothing below would ever move on from it: the player
+        // sat on the buffering moon for good (#903). Skip to the next dream instead,
+        // trying at most once a second in case none of them opens.
+        if (m_currentClip->HasFinished() && !m_currentClip->HasStartedPlaying() &&
+            !m_isTransitioning && std::chrono::steady_clock::now() >= m_nextUnplayableSkip) {
+            m_nextUnplayableSkip = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+            const std::string failed = m_currentClip->GetClipMetadata().dreamData.uuid;
+            auto decision = m_playlistManager->preflightNextDream(
+                Cache::CacheManager::getInstance().canStream(), /*forceNext=*/true);
+            if (decision && decision->dream && decision->dream->uuid != failed) {
+                g_Log->Warning("Couldn't play %s; moving on to %s", failed.c_str(),
+                               decision->dream->uuid.c_str());
+                m_unplayableLogged.clear();
+                m_nextDreamDecision = std::nullopt;
+                if (PlayClip(decision->dream, m_TimelineTime, -1, /*isTransition=*/false)) {
+                    m_playlistManager->moveToNextDream(*decision);
+                    const float fade = NaturalFadeSeconds(m_currentClip);
+                    m_currentClip->SetTransitionLength(fade, fade);
+                }
+            } else if (m_unplayableLogged != failed) {
+                m_unplayableLogged = failed;
+                g_Log->Warning("Couldn't play %s, and there's no other dream to play", failed.c_str());
+            }
+        }
         
         // Only check for transition if we're not buffering anything
         if (!freezePlayback && !IsAnyClipBuffering()) {
@@ -1898,6 +1925,17 @@ bool CPlayer::SetPlaylistAtDream(const std::string& playlistUUID, const std::str
 
     // Now, try to position the playlist at the specified dream
     auto optionalDream = m_playlistManager->getDreamByUUID(dreamUUID);
+    // An uncached dream can't be resumed on a full or unwritable disk, where nothing
+    // streamed can be saved: start with a cached one instead. Resuming it anyway left
+    // the player waiting on a dream it could never open (#903). (Out of quota, the
+    // resumed dream is still streamed, as before: #666, #725.)
+    if (optionalDream && optionalDream->dream &&
+        optionalDream->dream->getCachedPath().empty() &&
+        !Cache::CacheManager::getInstance().isStorageWritable()) {
+        g_Log->Warning("Can't resume %s: it isn't cached and the disk can't be written; starting with a cached dream",
+                       dreamUUID.c_str());
+        optionalDream.reset();
+    }
     if (!optionalDream) {
         g_Log->Error("Dream with UUID %s not found in playlist %s defaulting to the first dream", dreamUUID.c_str(), playlistUUID.c_str());
         
@@ -2332,12 +2370,12 @@ void CPlayer::SkipToNext(std::string_view endReason)
 {
     g_Log->Info("Next");
 
-    // Check quota first - below the download minimum, don't allow streaming
+    // Below the download minimum, or with a disk that can't be written, don't stream
     Cache::CacheManager& cm = Cache::CacheManager::getInstance();
-    bool canStream = cm.hasQuotaToDownload();
+    bool canStream = cm.canStream();
 
     if (!canStream) {
-        g_Log->Info("Quota too low, using cache-only mode for Next");
+        g_Log->Info("Can't stream (quota too low or disk can't be written), using cache-only mode for Next");
     }
 
     // Get the next dream decision - use forceNext=true to advance even in repeat mode
@@ -2462,8 +2500,8 @@ void CPlayer::ReturnToPrevious()
     if (!isDreamCached) {
         // Check quota before allowing streaming
         Cache::CacheManager& cm = Cache::CacheManager::getInstance();
-        if (!cm.hasQuotaToDownload()) {
-            g_Log->Warning("Previous dream is not cached and quota is too low, cannot stream");
+        if (!cm.canStream()) {
+            g_Log->Warning("Previous dream is not cached, and it can't be streamed (quota or disk)");
             NoteContentSettled();
             return;
         }
@@ -2647,8 +2685,8 @@ void CPlayer::SkipForward(float _seconds)
                 bool isDreamCached = !targetDream->getCachedPath().empty();
                 if (!isDreamCached) {
                     Cache::CacheManager& cm = Cache::CacheManager::getInstance();
-                    if (!cm.hasQuotaToDownload()) {
-                        g_Log->Warning("Target dream is not cached and quota is too low, cannot stream");
+                    if (!cm.canStream()) {
+                        g_Log->Warning("Target dream is not cached, and it can't be streamed (quota or disk)");
                         // Fall back to crossfade seek to start of current dream
                         const Cache::Dream* currentDream = &referenceClip->GetClipMetadata().dreamData;
                         startSeekCrossfade(currentDream, 0, "backward");
@@ -2703,13 +2741,13 @@ void CPlayer::SkipForward(float _seconds)
             
             // Get the next dream decision
             Cache::CacheManager& cm = Cache::CacheManager::getInstance();
-            bool canStream = cm.hasQuotaToDownload();
+            bool canStream = cm.canStream();
             auto nextDecision = m_playlistManager->preflightNextDream(canStream, true);
             
             if (nextDecision && nextDecision->dream) {
                 bool isDreamCached = !nextDecision->dream->getCachedPath().empty();
                 if (!isDreamCached && !canStream) {
-                    g_Log->Warning("Next dream is not cached and quota is too low, cannot stream");
+                    g_Log->Warning("Next dream is not cached, and it can't be streamed (quota or disk)");
                     // Crossfade to end of current clip
                     const Cache::Dream* currentDream = &targetClip->GetClipMetadata().dreamData;
                     int64_t nearEndFrame = toMetadata.maxFrameIdx - static_cast<int64_t>(0.5 * toFps);

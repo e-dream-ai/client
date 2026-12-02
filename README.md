@@ -58,6 +58,10 @@ screensaver. The staging targets have their own directory
 /Users/Shared/infinidream.ai-stage that can coexist with the normal one
 /Users/Shared/infinidream.ai
 
+Those folders belong to the first user who runs the client on the Mac.
+Any other user gets their own, /Users/Shared/infinidream.ai-<username>
+(and infinidream.ai-stage-<username>) (#902).
+
 ## Timing diagnostics
 
 These environment variables add timing detail to the log, on every platform.

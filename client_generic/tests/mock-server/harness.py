@@ -274,14 +274,20 @@ class Watchdog(threading.Thread):
 class Run:
     def __init__(self, work, app, media_dir, server_args=(), screenshots=True,
                  max_gap=MAX_HEARTBEAT_GAP, max_stuck=MAX_STUCK_SECONDS, content_settings=None,
-                 player_settings=None, seed_content=None):
+                 player_settings=None, seed_content=None, shared_dir=None, data_dir=None):
         self.work = Path(work)
+        # data_dir puts the data folder somewhere other than work/data, such as a small
+        # volume (#903). With shared_dir, the Mac client chooses its data folder under
+        # shared_dir as it would under /Users/Shared (#902), and data_dir is the folder it
+        # should choose.
+        self.shared_dir = shared_dir
         # A content folder (videos, metadata, diskcached.json) from an earlier run, copied in
         # before launch, as for a client that already has dreams cached.
         self.seed_content = seed_content
         self.content_settings = content_settings or {}  # Extra settings.content values.
         self.player_settings = player_settings or {}  # settings.player values, e.g. perceptual_fps.
-        self.data = self.work / "data"
+        self.data = Path(data_dir) if data_dir else self.work / "data"
+        self.data_dir_given = bool(data_dir)
         self.event_path = self.work / "events.jsonl"
         self.client_output = self.work / "client-output.log"
         self.app = app
@@ -367,7 +373,8 @@ class Run:
     # Starting and stopping.
 
     def start(self):
-        self.data.mkdir(parents=True)
+        self.work.mkdir(parents=True, exist_ok=True)
+        self.data.mkdir(parents=True, exist_ok=self.data_dir_given)
         if self.seed_content:
             shutil.copytree(self.seed_content, self.data / "content")
         # Stored credentials that must be ignored, because the server is plain http.
@@ -397,6 +404,11 @@ class Run:
         env = {**os.environ, "INFINIDREAM_DATA_DIR": str(self.data),
                "INFINIDREAM_API_KEY": API_KEY, "INFINIDREAM_HEARTBEAT_SECONDS": "1",
                **SANITIZER_OPTIONS.get(self.sanitizer, {})}
+        if self.shared_dir:
+            # INFINIDREAM_DATA_DIR stays set, for its other test-run effects; the client
+            # ignores it as a folder when INFINIDREAM_SHARED_DIR is set.
+            env["INFINIDREAM_DATA_DIR"] = str(self.work / "unused-data-dir")
+            env["INFINIDREAM_SHARED_DIR"] = str(self.shared_dir)
         if self.sanitizer:
             for variable, path in SUPPRESSIONS[self.sanitizer]:
                 if path.exists():

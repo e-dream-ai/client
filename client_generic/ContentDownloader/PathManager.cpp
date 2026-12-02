@@ -8,6 +8,9 @@
 #include "PathManager.h"
 #include "Settings.h"
 #include "Log.h"
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
 #include <stdexcept>
 #include <system_error>
 
@@ -71,6 +74,22 @@ void PathManager::initializePaths() {
             m_storageReady = false;
             g_Log->Error("Failed to create directory %s: %s",
                          dir->string().c_str(), ec.message().c_str());
+        }
+    }
+
+    // Existing directories aren't necessarily writable, e.g. a data folder another
+    // macOS user created (#902). Check by creating a file, so a read-only tree
+    // disables content I/O rather than failing at the first write.
+    if (m_storageReady) {
+        const std::filesystem::path probe = m_rootPath / ".write-test";
+        if (FILE* file = std::fopen(probe.string().c_str(), "wb")) {
+            std::fclose(file);
+            std::error_code ec;
+            std::filesystem::remove(probe, ec);
+        } else {
+            m_storageReady = false;
+            g_Log->Error("Content folder %s isn't writable: %s",
+                         m_rootPath.string().c_str(), std::strerror(errno));
         }
     }
 
