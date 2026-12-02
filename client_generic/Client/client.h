@@ -208,6 +208,7 @@ class CElectricSheep
         bool internetConnected = true;
         bool websocketConnected = false;
         bool diskSpaceLow = false;
+        std::string diskIndicatorText;  // "Disk full" or "Disk" when diskSpaceLow
         bool updateAvailable = false;
         int cpuUsageTotal = -1;
         int cpuUsageES = -1;
@@ -589,6 +590,9 @@ class CElectricSheep
                                               Base::Math::CRect(1, 1),
                                               m_HudFontName, kHudFontSize);
         m_HudManager->Add("network-indicator", networkConsole);
+        // A full disk can keep the player from ever starting (#664); the indicators
+        // must still say why.
+        networkConsole->RenderBeforePlayerStarts(true);
         m_HudManager->Hide("network-indicator");
 
         // Add rows to match credits console structure for same vertical positioning
@@ -708,6 +712,8 @@ class CElectricSheep
         RefreshConnectivityState(now, force);
         m_RuntimeDiagnostics.diskSpaceLow =
             g_ContentDownloader().m_gDownloader.IsDiskSpaceLow();
+        m_RuntimeDiagnostics.diskIndicatorText =
+            g_ContentDownloader().m_gDownloader.DiskIndicatorText();
         m_RuntimeDiagnostics.updateAvailable = ESScreensaver_IsUpdateAvailable();
         m_RuntimeDiagnostics.nextSlowUpdateTime = now + 2.0;
     }
@@ -808,12 +814,7 @@ class CElectricSheep
         Hud::spCStatsConsole spStats = std::dynamic_pointer_cast<Hud::CStatsConsole>(
             m_HudManager->Get("progress"));
         if (spStats)
-        {
             spStats->Add(new Hud::CStringStat("downloadprogress", "", ""));
-            // Its messages explain an empty screen, such as a full disk (#664), so they
-            // must show even when the player never starts.
-            spStats->RenderBeforePlayerStarts(true);
-        }
     }
     
     void SetupFramerate()
@@ -1550,15 +1551,7 @@ class CElectricSheep
                 if (pTmp)
                 {
                     std::string serverStatus = g_NetworkManager->Status();
-                    if (drawNoSheepIntro && m_RuntimeDiagnostics.diskSpaceLow && !IsPreview())
-                    {
-                        // Nothing to play and no room to download: say why, under the
-                        // logo, rather than leave it there unexplained (#664). Signing
-                        // in wouldn't help, so this comes first.
-                        pTmp->SetSample("Not enough disk space to download dreams.");
-                        pTmp->Visible(true);
-                    }
-                    else if (drawNoSheepIntro)
+                    if (drawNoSheepIntro)
                     {
                         // While the initial auth refresh attempt is still running,
                         // do not show any "please log in" messaging yet.
@@ -1884,7 +1877,9 @@ class CElectricSheep
 
                 // Show standalone indicator HUD only when credits overlay is hidden
                 // and any indicator timer is active (hide all in preview mode)
-                bool showDisk = m_DiskIndicatorEndTime > 0.0 && !IsPreview();
+                // 30 s when it starts, or for as long as it lasts if nothing can play.
+                bool showDisk = (m_DiskIndicatorEndTime > 0.0 ||
+                                 (diskSpaceLow && !g_Player().HasStarted())) && !IsPreview();
                 bool showBusy = m_BusyIndicatorEndTime > 0.0 && !IsPreview();
                 bool showNet = m_NetworkIndicatorEndTime > 0.0 && !IsPreview();
                 bool showRemote = m_RemoteIndicatorEndTime > 0.0 && !IsPreview() && !inInitialAuthWindow;
@@ -1928,7 +1923,7 @@ class CElectricSheep
                         // Disk indicator - show when timer is active
                         if (showDisk) {
                             ((Hud::CStringStat*)spNetIndicator->Get("net-indicator-dsk"))
-                                ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Disk" +
+                                ->SetSample(std::string(HudIndicatorBulletUtf8()) + " " + m_RuntimeDiagnostics.diskIndicatorText +
                                     std::string(spacesForDiskIndicator, ' '));
                             spNetIndicator->SetColor("net-indicator-dsk", Base::Math::CVector4(1, 0, 0, 1));  // Red
                         } else {
@@ -2057,7 +2052,7 @@ class CElectricSheep
                     if (showDisk) {
                         // Disk indicator with spacing (Update indicator may follow)
                         ((Hud::CStringStat*)spStats->Get("credits-dsk"))
-                            ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Disk" +
+                            ->SetSample(std::string(HudIndicatorBulletUtf8()) + " " + m_RuntimeDiagnostics.diskIndicatorText +
                                     std::string(spacesForDiskIndicator, ' '));
                         spStats->SetColor("credits-dsk", Base::Math::CVector4(1, 0, 0, 1));  // Red when low
                     } else {

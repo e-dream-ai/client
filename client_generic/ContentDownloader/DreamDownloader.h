@@ -9,6 +9,7 @@
 #define DreamDownloader_h
 
 #include <stdio.h>
+#include <cstdint>
 #include <vector>
 #include <string>
 #include <set>
@@ -57,10 +58,15 @@ public:
     // Check if a dream is currently being downloaded, by us or by the player
     bool IsDreamBeingDownloaded(const std::string& uuid) const; 
     
-    // Disk space warning
-    void SetDiskSpaceLow(bool low);
-    bool IsDiskSpaceLow() const;
-    void CheckDiskSpace();  // Check disk space immediately (call at startup)
+    // Whether downloads can be saved, for the red Disk indicator (#903).
+    enum class DiskState { Ok, Full, Unwritable };
+    DiskState GetDiskState() const { return static_cast<DiskState>(m_diskState.load()); }
+    bool IsDiskSpaceLow() const { return GetDiskState() != DiskState::Ok; }
+    // The indicator's label: "Disk full" when out of space, "Disk" when the folder can't be
+    // written for another reason; empty when all is well.
+    std::string DiskIndicatorText() const;
+    // Looks at the disk now and sets the state; true if a download can be saved.
+    bool CheckDiskSpace();
     
     std::future<bool> DownloadImmediately(const std::string& uuid, std::function<void(bool, const std::string&)> callback = nullptr);
 
@@ -93,9 +99,10 @@ private:
     mutable std::mutex m_statusMutex;
     std::string m_downloadStatus;
     
-    // Disk space warning flag
-    std::atomic<bool> m_diskSpaceLow{false};
+    void SetDiskState(DiskState state);
+    std::atomic<int> m_diskState{static_cast<int>(DiskState::Ok)};
     std::atomic<std::uintmax_t> m_spaceNeeded{0};  // free space a download that hit a full disk needed
+    std::atomic<int64_t> m_writeBlockedUntilMs{0};  // after a failed write with room left: wait
 
     // Idle wait between searches, which Wake() ends early.
     void WaitForWork();

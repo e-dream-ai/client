@@ -710,6 +710,14 @@ std::uintmax_t CacheManager::getFreeSpace(const fs::path& path) const {
         }
         
         fs::space_info space = fs::space(path);
+        // A volume that has just run out can report a garbage figure, such as
+        // uintmax_t(-1), which reads as endless room (#903). Nothing can be more
+        // than the volume holds; take it as full.
+        if (space.available > space.capacity) {
+            g_Log->Warning("Free space on %s reported as %ju of %ju; taking it as none",
+                           path.string().c_str(), space.available, space.capacity);
+            return 0;
+        }
         return space.available;
     } catch (const fs::filesystem_error& e) {
         g_Log->Error("Filesystem error in getFreeSpace: %s", e.what());

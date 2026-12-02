@@ -110,7 +110,7 @@ Windows (see "On Windows").
   makes the folder private, takes its lock in `lock`, and survives a read-only content folder
   (#902). About two minutes.
 - `disk_full_test.py` (Mac only) puts the data folder on a small RAM disk. Full at launch: the
-  client must keep running, connect, and show the logo with a disk-space message (#664).
+  client must keep running, connect, and show the logo with the red "Disk full" indicator (#664).
   Filling up while playing: it must keep playing (#669), leave no truncated video or broken
   JSON, stop downloading until its next check, and download again once space is freed (#903).
   `INFINIDREAM_MIN_FREE_BYTES` lowers the 5 GB free-space floor so a small disk can fill up.

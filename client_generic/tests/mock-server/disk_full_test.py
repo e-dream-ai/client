@@ -5,8 +5,8 @@ Each case puts the client's data folder on a small RAM disk (INFINIDREAM_DATA_DI
 real disk and install are never touched, and fills the disk with a filler file.
 
 Cases:
-  full-at-launch      the disk is full when the client starts. It must keep running, say so,
-                      and answer the server (it used to take the failed lock file for another
+  full-at-launch      the disk is full when the client starts. It must keep running, show the
+                      logo and the red "Disk full" indicator, and answer the server (it used to take the failed lock file for another
                       copy running and go offline), not crash (#664) or sit on a black window.
   fills-while-playing the client starts with some room and downloads until the disk is full.
                       It must keep playing what it has (#669), leave no truncated video it
@@ -111,6 +111,16 @@ def lit_fraction(path):
     return sum(histogram[64:]) / max(1, sum(histogram))
 
 
+def red_lower_right(path):
+    """True if the lower-right quarter of a screenshot has red text in it."""
+    from PIL import Image
+    image = Image.open(path).convert("RGB")
+    width, height = image.size
+    corner = image.crop((width // 2, height // 2, width, height))
+    # Clearly red rather than an exact colour: the thumbnails are small JPEGs.
+    return sum(1 for r, g, b in corner.getdata() if r > 150 and r > g + 80 and r > b + 80) >= 10
+
+
 def check_json_files(name, data):
     files = [data / "settings.json"] + [data / "content" / f for f in
                                         ("diskcached.json", "history.json", "evicted_uuids.json")]
@@ -155,8 +165,7 @@ def full_at_launch(args, work):
             h.check(f"{name}: kept running for {LAUNCH_SECONDS} s", True)
             output = run.client_output.read_text(errors="replace")
             log = output + (run.log_text() if (run.data / "Logs").exists() else "")
-            h.check(f"{name}: logged that the disk is full", "not enough disk space" in log.lower(),
-                    "" if "not enough disk space" in log.lower() else "not in the log or output")
+            h.check(f"{name}: logged that the disk is full", "Disk state: full" in log)
             h.check(f"{name}: not in multiple-instances mode", "busy mode" not in log)
             if run.watcher:
                 # The logo is a small picture on black, so look for its pixels rather
@@ -167,6 +176,10 @@ def full_at_launch(args, work):
                 h.check(f"{name}: the window shows something (the logo), not just black",
                         late and not blank, f"{len(blank)} of {len(late)} screenshots blank"
                         if late else "no screenshots")
+                # The red "Disk full" indicator, lower right, stays while nothing plays.
+                red = [p.name for p in late if red_lower_right(p)]
+                h.check(f"{name}: the red disk indicator shows in the lower right",
+                        late and len(red) == len(late), f"in {len(red)} of {len(late)} screenshots")
         except h.Failed as failure:
             h.check(f"{name} scenario", False, str(failure))
         finally:
@@ -203,6 +216,7 @@ def fills_while_playing(args, work):
                     frames_advance(run, PLAY_ON_SECONDS))
             # Once it ran out, it waits for its next check (a minute); it used to start
             # another download every few seconds, refilling the disk each time.
+            h.check(f"{name}: logged that the disk is full", "Disk state: full" in run.log_text())
             failures = run.log_text().count("giving up after")
             h.check(f"{name}: stopped downloading once the disk was full", failures <= 2,
                     f"{failures} failed downloads")
@@ -219,6 +233,10 @@ def fills_while_playing(args, work):
             got = h.wait_for("a download to complete after space was freed", new_video,
                              RESUME_TIMEOUT)
             h.check(f"{name}: downloads again once space is freed", True, ", ".join(sorted(got)))
+            # The downloader looks again within a minute and clears the indicator.
+            h.wait_for("the disk state to clear", lambda: run.require_alive() or
+                       "Disk state: ok" in run.log_text(), RESUME_TIMEOUT)
+            h.check(f"{name}: the disk indicator clears once space is freed", True)
         except h.Failed as failure:
             h.check(f"{name} scenario", False, str(failure))
         finally:

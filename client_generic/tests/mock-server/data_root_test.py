@@ -180,6 +180,9 @@ def main():
         h.check("read-only-content: still running after the hello", True)
         h.check("read-only-content: found at launch that the content folder isn't writable",
                 "isn't writable" in run.log_text())
+        # Not full, just unwritable: the indicator says "Disk", not "Disk full".
+        h.check("read-only-content: the disk state is \"can't write\", not full",
+                "Disk state: can't write" in run.log_text() and "Disk state: full" not in run.log_text())
     try:
         run = full_run("read-only-content", args, work, shared, shared / BASE,
                        prepare=read_only, body=keeps_running, play=False)
