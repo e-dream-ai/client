@@ -76,9 +76,16 @@ static void SaveSettings()
     g_Settings()->Set("settings.app.log", g_debugLog);
     g_Settings()->Set("settings.content.server", std::string(g_serverBuf));
 
+    const bool keptScreensaverEnabled =
+        g_Settings()->Get("settings.app.keep_screensaver_enabled", true);
     g_Settings()->Set("settings.app.keep_screensaver_enabled", g_keepScreensaverEnabled);
     g_Settings()->Set("settings.generator.nickname", std::string(g_nicknameBuf));
     g_Settings()->Storage()->Commit();
+
+    // Turning it on takes effect now, not at the next app start (#892). Turning it off
+    // leaves the system screensaver as it is: the app just stops reasserting it.
+    if (g_keepScreensaverEnabled && !keptScreensaverEnabled && g_onKeepScreensaverEnabled)
+        g_onKeepScreensaverEnabled();
 
     g_contentDirBaseline = g_contentDirBuf;
     RememberSavedValues();

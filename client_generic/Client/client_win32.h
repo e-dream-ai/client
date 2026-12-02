@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <iostream>
 #include <sddl.h>
 #include <shellapi.h>
@@ -64,6 +65,8 @@ class CElectricSheep_Win32 : public CElectricSheep
 
     //	Mode deduced from cmdline parsing.
     eScrMode m_ScrMode;
+    //	Settings making the app the system screensaver (#892); waited for on destruction.
+    std::future<void> m_screensaverTask;
     ComPtr<ID3D11Device> m_pD3D11;
 
     //	Previous mouse pos, for movement calcs.
@@ -256,6 +259,15 @@ class CElectricSheep_Win32 : public CElectricSheep
     std::string ClientMode() const override
     {
         return (m_ScrMode == eSaver || m_ScrMode == ePreview) ? "screensaver" : "app";
+    }
+
+    // Whether this process may make the app the system screensaver: only the desktop app,
+    // and never an isolated test run, which must not touch the real install.
+    bool CanSetSystemScreensaver() const
+    {
+        return PlatformUtils::GetDataDirOverride().empty() &&
+               (m_ScrMode == eWindowed || m_ScrMode == eWindowed_AllowMultipleInstances ||
+                m_ScrMode == eFullScreenStandalone);
     }
 
     //
@@ -493,12 +505,21 @@ class CElectricSheep_Win32 : public CElectricSheep
         // the elevated installer's admin token. Skipped for screensaver/preview
         // modes — only the desktop app should be writing this preference.
         // Also skipped for isolated test runs, which must not touch the real install.
-        if (PlatformUtils::GetDataDirOverride().empty() &&
-            (m_ScrMode == eWindowed ||
-             m_ScrMode == eWindowed_AllowMultipleInstances ||
-             m_ScrMode == eFullScreenStandalone))
+        if (CanSetSystemScreensaver())
         {
             ScreensaverInstallerWin32::EnsureScreensaverActive(m_WorkingDir);
+            // And when Settings turns the preference on, without waiting for a restart (#892).
+            // On a task: Settings saves on the render thread, and the WM_SETTINGCHANGE
+            // broadcast can wait up to a second for each slow window.
+            SettingsDialogWin32_SetOnKeepScreensaverEnabled(
+                [this] {
+                    if (m_screensaverTask.valid() &&
+                        m_screensaverTask.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                        return;
+                    m_screensaverTask = std::async(std::launch::async, [workingDir = m_WorkingDir] {
+                        ScreensaverInstallerWin32::EnsureScreensaverActive(workingDir);
+                    });
+                });
         }
 
         if (m_ScrMode == eConfig)
