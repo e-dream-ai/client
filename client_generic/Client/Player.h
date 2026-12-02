@@ -406,6 +406,9 @@ class CPlayer : public Base::CSingleton<CPlayer>
                   int64_t _seekFrame = -1, bool fastFade = false);*/
     //bool PlayClip(const Cache::Dream& dream, double _startTime, int64_t _seekFrame = -1, bool fastFade = false);
     bool PlayClip(const std::shared_ptr<const Cache::Dream>& dream, double _startTime, int64_t _seekFrame = -1, bool isTransition = false);
+    // The clip's metadata; with an empty path, it fetches the streaming link on the decoder thread.
+    ContentDecoder::sClipMetadata ClipMetadataFor(const std::shared_ptr<const Cache::Dream>& dream,
+                                                  const std::string& path) const;
     
     void SetMultiDisplayMode(MultiDisplayMode mode)
     {

@@ -1419,6 +1419,17 @@ bool CPlayer::RenderFrame(DisplayOutput::spCRenderer renderer) {
     return false;
 }
 
+ContentDecoder::sClipMetadata CPlayer::ClipMetadataFor(const std::shared_ptr<const Cache::Dream>& dream,
+                                                      const std::string& path) const
+{
+    ContentDecoder::sClipMetadata metadata{path, m_PerceptualFPS / dream->activityLevel, *dream};
+    // No file and no prefetched link: the decoder fetches the link on its own thread
+    // before opening. Fetching it here blocked the render thread (#913).
+    if (path.empty())
+        metadata.resolvePath = [uuid = dream->uuid] { return EDreamClient::GetDreamDownloadLink(uuid); };
+    return metadata;
+}
+
 bool CPlayer::PlayClip(const std::shared_ptr<const Cache::Dream>& dream, double _startTime, int64_t _seekFrame, bool isTransition)
 {
     if (!dream) {
@@ -1435,22 +1446,14 @@ bool CPlayer::PlayClip(const std::shared_ptr<const Cache::Dream>& dream, double 
         // Try streamingUrl that's been prefetched
         path = dream->getStreamingUrl();
 
-        if (path.empty()) {
-            // Last resort blocking call this should never get called ideally
-            // but keeping it for resiliancy
-            g_Log->Warning("Last resort blocking call to get streaming link (Player:PlayClip)");
-            path = EDreamClient::GetDreamDownloadLink(dream->uuid);
-        }
+        if (path.empty())
+            g_Log->Warning("No cached file or streaming link for %s (Player:PlayClip)",
+                           dream->uuid.c_str());
     }
 
-    if (path.empty()) {
-        g_Log->Error("Failed to get path for dream: %s", dream->uuid.c_str());
-        return false;
-    }
-    
     Base::CStepTimer newClipTimer("player PlayClip new CClip");
     auto newClip = std::make_shared<ContentDecoder::CClip>(
-        ContentDecoder::sClipMetadata{path, m_PerceptualFPS / dream->activityLevel, *dream},
+        ClipMetadataFor(dream, path),
         du->spRenderer, displayMode, du->spDisplay->Width(),
         du->spDisplay->Height());
     newClipTimer.Stop();
@@ -2964,21 +2967,14 @@ bool CPlayer::PreloadClip(const std::shared_ptr<const Cache::Dream>& dream) {
     if (path.empty()) {
         // Try streamingUrl that's been prefetched
         path = dream->getStreamingUrl();
-        if (path.empty()) {
-            // Last resort blocking call
-            g_Log->Warning("Last resort blocking call (Player:Preload clip)");
-            path = EDreamClient::GetDreamDownloadLink(dream->uuid);
-        }
+        if (path.empty())
+            g_Log->Warning("No cached file or streaming link for %s (Player:PreloadClip)",
+                           dream->uuid.c_str());
     }
-    
-    if (path.empty()) {
-        g_Log->Error("Failed to get path for dream: %s", dream->uuid.c_str());
-        return false;
-    }
-    
+
     Base::CStepTimer newClipTimer("player PreloadClip new CClip");
     auto newClip = std::make_shared<ContentDecoder::CClip>(
-        ContentDecoder::sClipMetadata{path, m_PerceptualFPS / dream->activityLevel, *dream},
+        ClipMetadataFor(dream, path),
         du->spRenderer, displayMode, du->spDisplay->Width(),
         du->spDisplay->Height());
     newClipTimer.Stop();
