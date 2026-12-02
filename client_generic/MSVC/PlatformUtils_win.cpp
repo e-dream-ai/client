@@ -263,7 +263,7 @@ static std::string GetOSVersion()
 
 std::string PlatformUtils::GetPlatformName()
 {
-    static const std::string name = std::string("native W64 ") +
+    static const std::string name = std::string("W64 ") +
                                     GetHardwareArch() + " " + GetOSVersion();
     return name;
 }
