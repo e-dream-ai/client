@@ -494,12 +494,12 @@ Options:
 | `-v`, `--version` | Version for the installer and file name. Defaults to the version `build.py` compiled in; a different value is an error. |
 | `--configuration` | MSVC folder to package (default **Release**). |
 | `--output-dir DIR` | Where to write artifacts. |
-| `--sign` | Authenticode-sign the exe, scr, uninstaller and setup exe (see [Signing](#signing)). |
+| `--sign` | Authenticode-sign the exe, scr, unsigned DLLs, uninstaller and setup exe (see [Signing](#signing)). |
 | `-g`, `--github-release` | Upload the setup exe with `gh` to the release whose tag is the version (e.g. `0.16.2`). |
 
 #### Signing
 
-`--sign` signs with **Azure Artifact Signing** (formerly Trusted Signing): account `infinidream-signing`, certificate profile `infinidream-public`, configured in [`artifact-signing.json`](client_generic/WinBuild/artifact-signing.json). It signs `infinidream.exe` and `infinidream.scr` in the output folder before packaging, the uninstaller while `makensis` builds it (`!uninstfinalize`), then the setup exe, and checks each signature with `signtool verify /pa`. One-time setup on the release machine:
+`--sign` signs with **Azure Artifact Signing** (formerly Trusted Signing): account `infinidream-signing`, certificate profile `infinidream-public`, configured in [`artifact-signing.json`](client_generic/WinBuild/artifact-signing.json). It signs `infinidream.exe`, `infinidream.scr` and every DLL there that isn't already signed (FFmpeg, Boost, OpenSSL, curl...; the Microsoft runtime DLLs keep their own signatures) in the output folder before packaging, since Smart App Control refuses to load an unsigned DLL ("Bad Image", 0xc0e90002, #930), the uninstaller while `makensis` builds it (`!uninstfinalize`), then the setup exe, and checks each signature with `signtool verify /pa`. One-time setup on the release machine:
 
 ```bat
 winget install -e --id Microsoft.AzureCLI
