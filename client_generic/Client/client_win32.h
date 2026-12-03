@@ -513,6 +513,7 @@ class CElectricSheep_Win32 : public CElectricSheep
             // broadcast can wait up to a second for each slow window.
             SettingsDialogWin32_SetOnKeepScreensaverEnabled(
                 [this] {
+                    g_Log->Info("Settings turned on Keep screensaver enabled: setting the system screensaver");
                     if (m_screensaverTask.valid() &&
                         m_screensaverTask.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
                         return;
