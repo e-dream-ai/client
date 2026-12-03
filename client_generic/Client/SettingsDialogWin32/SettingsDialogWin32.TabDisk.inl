@@ -1,5 +1,9 @@
 const float contentWidth = ImGui::GetContentRegionAvail().x;
-const float groupHeight = S(72.f); // header + single input/button row
+// Two rows: the header with Use Default at its right, then the input with Choose...
+const float groupTop = S(6.f);
+const float stackedButtonGap = S(4.f);
+const float fieldRowY = groupTop + ImGui::GetFrameHeight() + stackedButtonGap;
+const float groupHeight = fieldRowY + ImGui::GetFrameHeight() + S(12.f);
 const float chooseButtonWidth = S(98.f);
 const float horizontalInset = S(14.f);
 const float bottomBorderReserve = S(10.f);
@@ -94,30 +98,27 @@ ImGui::EndChild();
 
 ImGui::BeginChild("disk_content_folder_group", ImVec2(contentWidth, groupHeight), true,
                   ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-ImGui::SetCursorPos(ImVec2(horizontalInset, S(6.f)));
+// The header, centred on the Use Default button beside it.
+ImGui::SetCursorPos(ImVec2(horizontalInset, groupTop));
 if (g_boldUiFont)
     ImGui::PushFont(g_boldUiFont);
+ImGui::AlignTextToFramePadding();
 ImGui::TextUnformatted("Content Folder");
 if (g_boldUiFont)
     ImGui::PopFont();
 
-// Single row: input field on the left, Choose... and Use Default buttons on the right.
+// The input field, as wide as it can be, with Choose... on its right.
 const float fieldRowGap = S(8.f);
-ImGui::SetCursorPos(ImVec2(horizontalInset, S(30.f)));
-ImGui::PushItemWidth(contentWidth - (horizontalInset * 2.f) - chooseButtonWidth * 2.f -
-                     fieldRowGap * 2.f);
+const float buttonX = contentWidth - horizontalInset - chooseButtonWidth;
+ImGui::SetCursorPos(ImVec2(horizontalInset, fieldRowY));
+ImGui::PushItemWidth(buttonX - fieldRowGap - horizontalInset);
 ImGui::InputText("##content_folder", g_contentDirBuf, sizeof g_contentDirBuf);
 DrawFocusedInputDecoration(ImGui::IsItemActive() || ImGui::IsItemFocused());
 ImGui::PopItemWidth();
-ImGui::SameLine(0.f, fieldRowGap);
-if (ImGui::Button("Choose...", ImVec2(chooseButtonWidth, 0.f)))
-{
-    if (ChooseContentFolder(g_contentDirBuf, sizeof g_contentDirBuf))
-        SetStatus("Content folder updated.");
-}
-// Back to the folder in the data folder that infinidream uses when none is chosen. OK
-// then moves the dreams back, or not, as for any other folder.
-ImGui::SameLine(0.f, fieldRowGap);
+
+// Above Choose...: back to the folder in the data folder that infinidream uses when
+// none is chosen. OK then moves the dreams back, or not, as for any other folder.
+ImGui::SetCursorPos(ImVec2(buttonX, groupTop));
 const std::filesystem::path defaultFolder = Cache::PathManager::defaultRootPath();
 const bool isDefaultFolder = g_contentDirBuf[0] != '\0' &&
                              Cache::PathManager::sameFolder(ChosenContentFolder(), defaultFolder);
@@ -133,4 +134,11 @@ if (ImGui::Button("Use Default", ImVec2(chooseButtonWidth, 0.f)))
     SetStatus("Content folder set to the default.");
 }
 ImGui::EndDisabled();
+
+ImGui::SetCursorPos(ImVec2(buttonX, fieldRowY));
+if (ImGui::Button("Choose...", ImVec2(chooseButtonWidth, 0.f)))
+{
+    if (ChooseContentFolder(g_contentDirBuf, sizeof g_contentDirBuf))
+        SetStatus("Content folder updated.");
+}
 ImGui::EndChild();
