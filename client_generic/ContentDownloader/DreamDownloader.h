@@ -65,6 +65,8 @@ public:
     // The indicator's label: "Disk full" when out of space, "Disk" when the folder can't be
     // written for another reason; empty when all is well.
     std::string DiskIndicatorText() const;
+    // The disk problem in a sentence for the settings, or empty if there's none (#603).
+    std::string DiskErrorText() const;
     // Looks at the disk now and sets the state; true if a download can be saved.
     bool CheckDiskSpace();
     

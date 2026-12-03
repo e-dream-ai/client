@@ -863,6 +863,12 @@ void CacheManager::addHistoryItem(const HistoryItem& item) {
 // the system's error, and missed one on the final flush (a full disk). Write it with
 // SaveFileOrLog, which logs the path and the error (#903).
 static void writeJsonOrLog(const fs::path& fileName, const boost::property_tree::ptree& root) {
+    // The content is moving to a new folder, where the app restarts: a write now would
+    // leave a stale index behind in the old folder (#603).
+    if (PathManager::getInstance().contentMoving()) {
+        g_Log->Info("Not saving %s: the content folder is moving", fileName.string().c_str());
+        return;
+    }
     std::ostringstream json;
     try {
         boost::property_tree::write_json(json, root);
@@ -1142,6 +1148,34 @@ void CacheManager::resizeCache(std::uintmax_t targetSize) {
     }
 
     g_Log->Info("Cache resized. Current size: %llu bytes", currentSize);
+}
+
+CacheManager::EvictionEstimate CacheManager::estimateEviction(std::uintmax_t limitBytes) const {
+    EvictionEstimate estimate;
+    const std::uintmax_t used = getUsedSpace(PathManager::getInstance().mp4Path());
+    if (used <= limitBytes)
+        return estimate;
+
+    std::vector<DiskCachedItem> items;
+    {
+        std::shared_lock<std::shared_mutex> lock(diskCachedMutex);
+        items = diskCached;
+    }
+    // resizeCache spares the playlist's dreams while it can, so which dreams go may
+    // differ, but about as many go.
+    std::sort(items.begin(), items.end(), [](const DiskCachedItem& a, const DiskCachedItem& b) {
+        return a.downloadDate < b.downloadDate;
+    });
+    for (const auto& item : items) {
+        const std::uintmax_t size = getVideoFileSize(item.uuid);
+        if (size == 0)
+            continue;
+        estimate.bytes += size;
+        estimate.dreams++;
+        if (used - estimate.bytes <= limitBytes)
+            break;
+    }
+    return estimate;
 }
 
 std::uintmax_t CacheManager::getVideoFileSize(const std::string& uuid) const {

@@ -9,6 +9,12 @@
 #include "ServerConfig.h"
 #include "PlatformUtils.h"
 #include "CacheManager.h"
+#include "ContentDownloader.h"
+#include "PathManager.h"
+#include "Settings.h"
+
+#include <atomic>
+#include <memory>
 
 #include "MagicLinkAuthAlertsApple.inl"
 
@@ -17,6 +23,9 @@
 @interface ESConfiguration () <NSTextFieldDelegate>
 {
     id m_escapeMonitor;
+    id m_textChangeObserver;
+    NSArray* m_savedValues;  // the settings as loaded or saved: OK is on when they differ
+    void (^m_cancelMove)(void);  // the Cancel button of a content folder move
 }
 @end
 
@@ -26,20 +35,409 @@
 {
     if (!okButton.isEnabled)
         return;
-    if (m_checkingLogin)
+    if (m_checkingLogin || m_confirming)
         return;
 
-    [self saveSettings];
+    // Ask before a lower storage limit deletes dreams, then before changing the content
+    // folder (#603). Either can be cancelled, which leaves the settings open.
+    m_confirming = YES;
+    __weak ESConfiguration* weakSelf = self;
+    [self confirmStorageLimitThen:^{
+        [weakSelf confirmContentFolderThen:^{
+            [weakSelf closeSavingSettings];
+        }];
+    }];
+}
 
+- (void)closeSavingSettings
+{
+    m_confirming = NO;
+    [self saveSettings];
     [NSApp endSheet:self.window returnCode:m_loginWasSuccessful];
 }
 
-// @TODO : deprecated
+// MARK: Disk tab (#603)
+
+// The limit can only be typed when Unlimited isn't selected.
+- (void)cacheTypeChanged:(id)__unused sender
+{
+    cacheSizeField.enabled = (cacheTypeMatrix.selectedCell.tag != 0);
+    [self updateOKButton];
+}
+
+static NSString* FormatBytes(std::uintmax_t bytes)
+{
+    return [NSByteCountFormatter stringFromByteCount:(long long)bytes
+                                          countStyle:NSByteCountFormatterCountStyleFile];
+}
+
+static std::filesystem::path PathFromField(NSTextField* field)
+{
+    NSString* path = field.stringValue.stringByStandardizingPath;
+    return path.length ? std::filesystem::path(path.UTF8String) : std::filesystem::path();
+}
+
+static NSString* StoredContentFolder()
+{
+    return ((__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting(
+                "settings.content.sheepdir", ""))
+        .stringByStandardizingPath;
+}
+
+- (void)setRedText:(NSTextField*)field to:(const std::string&)text
+{
+    field.stringValue = [NSString stringWithUTF8String:text.c_str()];
+    field.hidden = text.empty();
+}
+
+// The red lines: a disk problem the downloader found, and a problem with the content
+// folder, either the one in use or the one just chosen.
+- (void)updateDiskErrors
+{
+    // PathManager reads its folder once: not before the settings storage is up, or it
+    // would keep a wrong one. (Root() is "?" until then.)
+    if (g_Settings()->Root() == "?")
+        return;
+
+    std::string diskError = g_ContentDownloader().m_gDownloader.DiskErrorText();
+
+    std::string folderError;
+    const std::filesystem::path chosen = PathFromField(contentFldr);
+    NSString* stored = StoredContentFolder();
+    if (!chosen.empty() && ![contentFldr.stringValue.stringByStandardizingPath isEqualToString:stored])
+        folderError = Cache::PathManager::checkFolder(chosen);
+    else
+        folderError = Cache::PathManager::getInstance().folderError();
+
+    // A folder that can't be written is the reason the downloader gives up too: say it once.
+    if (!folderError.empty() &&
+        g_ContentDownloader().m_gDownloader.GetDiskState() ==
+            ContentDownloader::DreamDownloader::DiskState::Unwritable)
+        diskError.clear();
+
+    [self setRedText:diskErrorText to:diskError];
+    [self setRedText:contentFolderErrorText to:folderError];
+}
+
+// A lower storage limit deletes the oldest dreams when saved: ask first.
+- (void)confirmStorageLimitThen:(void (^)(void))next
+{
+    const bool unlimited = (cacheTypeMatrix.selectedCell.tag == 0);
+    const int newLimitGB = cacheSizeField.intValue;
+    const bool wasUnlimited =
+        ESScreensaver_GetBoolSetting("settings.content.unlimited_cache", false) ||
+        ESScreensaver_GetIntSetting("settings.content.cache_size", 10) <= 0;
+    const int oldLimitGB = ESScreensaver_GetIntSetting("settings.content.cache_size", 10);
+
+    // A limit of 0 means unlimited, and only a lower limit deletes anything.
+    if (unlimited || newLimitGB <= 0 || (!wasUnlimited && newLimitGB >= oldLimitGB))
+    {
+        next();
+        return;
+    }
+
+    const std::uintmax_t limitBytes = (std::uintmax_t)newLimitGB * 1024 * 1024 * 1024;
+    const auto estimate = Cache::CacheManager::getInstance().estimateEviction(limitBytes);
+    if (estimate.dreams == 0)
+    {
+        next();
+        return;
+    }
+
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleWarning;
+    alert.messageText = @"Delete downloaded dreams?";
+    alert.informativeText = [NSString
+        stringWithFormat:@"A storage limit of %d GB deletes about %zu %@ (%@), oldest first. "
+                          "They download again when they next play.",
+                         newLimitGB, estimate.dreams, estimate.dreams == 1 ? @"dream" : @"dreams",
+                         FormatBytes(estimate.bytes)];
+    NSButton* deleteButton = [alert addButtonWithTitle:@"Delete Dreams"];
+    deleteButton.hasDestructiveAction = YES;
+    [alert addButtonWithTitle:@"Cancel"];
+
+    [alert beginSheetModalForWindow:self.window
+                  completionHandler:^(NSModalResponse response) {
+        if (response == NSAlertFirstButtonReturn)
+            next();
+        else
+            self->m_confirming = NO;
+    }];
+}
+
+- (void)showContentFolderError:(NSString*)message
+{
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleWarning;
+    alert.messageText = @"Can't use that content folder";
+    alert.informativeText = message;
+    [alert addButtonWithTitle:@"OK"];
+    [alert beginSheetModalForWindow:self.window completionHandler:nil];
+}
+
+- (void)revertContentFolder
+{
+    contentFldr.stringValue = StoredContentFolder().stringByAbbreviatingWithTildeInPath;
+    [self fixFlockSize];
+    [self updateDiskErrors];
+    [self updateOKButton];
+    m_confirming = NO;
+}
+
+// A new content folder takes effect on a restart, after its dreams are moved there or
+// not, as the user chooses.
+- (void)confirmContentFolderThen:(void (^)(void))next
+{
+    NSString* chosenString = contentFldr.stringValue.stringByStandardizingPath;
+    if (chosenString.length == 0 || [chosenString isEqualToString:StoredContentFolder()])
+    {
+        next();
+        return;
+    }
+
+    const std::filesystem::path to = PathFromField(contentFldr);
+    const std::filesystem::path from = Cache::PathManager::getInstance().rootPath();
+
+    // The folder in use (the default one, when the chosen one went missing): nothing to
+    // move, and no restart needed.
+    if (Cache::PathManager::sameFolder(from, to))
+    {
+        next();
+        return;
+    }
+
+    if (const std::string error = Cache::PathManager::checkFolder(to); !error.empty())
+    {
+        [self showContentFolderError:[NSString stringWithUTF8String:error.c_str()]];
+        m_confirming = NO;
+        return;
+    }
+
+    NSString* toName = chosenString.stringByAbbreviatingWithTildeInPath;
+    NSString* fromName =
+        [NSString stringWithUTF8String:from.string().c_str()].stringByAbbreviatingWithTildeInPath;
+
+    NSAlert* alert = [[NSAlert alloc] init];
+    if (Cache::PathManager::hasContent(to))
+    {
+        // Dreams can't be merged into another collection, so it's that folder as it is.
+        alert.messageText = @"Switch to a folder that already has dreams?";
+        alert.informativeText = [NSString
+            stringWithFormat:@"%@ already has infinidream dreams in it. infinidream will "
+                              "restart and use them. The dreams in %@ stay there.",
+                             toName, fromName];
+        [alert addButtonWithTitle:@"Switch and Restart"];
+        [alert addButtonWithTitle:@"Cancel"];
+        [alert beginSheetModalForWindow:self.window
+                      completionHandler:^(NSModalResponse response) {
+            if (response == NSAlertFirstButtonReturn)
+                [self saveAndRestart];
+            else
+                [self revertContentFolder];
+        }];
+        return;
+    }
+
+    if (const std::string error = Cache::PathManager::checkMoveDestination(from, to); !error.empty())
+    {
+        [self showContentFolderError:[NSString stringWithUTF8String:error.c_str()]];
+        m_confirming = NO;
+        return;
+    }
+
+    const std::uintmax_t size = Cache::PathManager::contentSize(from);
+    alert.messageText = @"Move your dreams to the new folder?";
+    alert.informativeText = [NSString
+        stringWithFormat:@"“Move” takes your downloaded dreams (%@) to %@.\n\n"
+                          "“Use As Is” starts there with no dreams and leaves them in %@.\n\n"
+                          "Either way, infinidream restarts to use the new folder.",
+                         FormatBytes(size), toName, fromName];
+    [alert addButtonWithTitle:@"Move"];
+    [alert addButtonWithTitle:@"Use As Is"];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert beginSheetModalForWindow:self.window
+                  completionHandler:^(NSModalResponse response) {
+        if (response == NSAlertFirstButtonReturn)
+            [self moveContentFrom:from to:to];
+        else if (response == NSAlertSecondButtonReturn)
+            [self saveAndRestart];
+        else
+            [self revertContentFolder];
+    }];
+}
+
+// Moves the dreams on a background thread behind a progress sheet; on success saves the
+// settings and restarts, otherwise says why and leaves everything as it was.
+- (void)moveContentFrom:(std::filesystem::path)from to:(std::filesystem::path)to
+{
+    // Nothing may write to the folder while it moves. The player is already paused for
+    // the settings.
+    auto& downloader = g_ContentDownloader().m_gDownloader;
+    const bool wasDownloading = downloader.IsRunning();
+    downloader.StopFindingDreams();
+    Cache::PathManager::getInstance().setContentMoving(true);
+
+    NSPanel* panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 400, 110)
+                                                styleMask:NSWindowStyleMaskTitled
+                                                  backing:NSBackingStoreBuffered
+                                                    defer:NO];
+    NSTextField* label = [NSTextField labelWithString:@"Moving dreams…"];
+    label.frame = NSMakeRect(20, 72, 360, 18);
+    NSProgressIndicator* bar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(20, 48, 360, 20)];
+    bar.style = NSProgressIndicatorStyleBar;
+    bar.indeterminate = YES;
+    bar.minValue = 0;
+    bar.maxValue = 1;
+    [bar startAnimation:nil];
+    NSButton* cancel = [NSButton buttonWithTitle:@"Cancel" target:nil action:nil];
+    cancel.frame = NSMakeRect(290, 10, 96, 32);
+    auto cancelled = std::make_shared<std::atomic<bool>>(false);
+    cancel.target = self;
+    cancel.action = @selector(cancelContentMove:);
+    m_cancelMove = ^{
+        cancelled->store(true);
+        label.stringValue = @"Cancelling…";
+        cancel.enabled = NO;
+    };
+    [panel.contentView addSubview:label];
+    [panel.contentView addSubview:bar];
+    [panel.contentView addSubview:cancel];
+    [self.window beginSheet:panel completionHandler:nil];
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        const auto result = Cache::PathManager::moveContent(
+            from, to, [cancelled, bar, label](std::uintmax_t done, std::uintmax_t total) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (cancelled->load())
+                        return;
+                    bar.indeterminate = NO;
+                    bar.doubleValue = total ? (double)done / (double)total : 1.0;
+                    label.stringValue = [NSString
+                        stringWithFormat:@"Moving dreams… %@ of %@", FormatBytes(done),
+                                         FormatBytes(total)];
+                });
+                return !cancelled->load();
+            });
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->m_cancelMove = nil;
+            [self.window endSheet:panel];
+            [panel orderOut:nil];
+            if (result.ok)
+            {
+                [self saveAndRestart];
+                return;
+            }
+            Cache::PathManager::getInstance().setContentMoving(false);
+            if (wasDownloading)
+                g_ContentDownloader().m_gDownloader.FindDreamsToDownload();
+            self->m_confirming = NO;
+            if (!result.cancelled)
+                [self showContentFolderError:[NSString stringWithUTF8String:result.error.c_str()]];
+        });
+    });
+}
+
+- (void)cancelContentMove:(id)__unused sender
+{
+    if (m_cancelMove)
+        m_cancelMove();
+}
+
+// Saves the settings, the new content folder among them, and restarts to use it. The
+// content folder is only read at startup.
+- (void)saveAndRestart
+{
+    [self saveSettings];
+    g_Settings()->Storage()->Commit();
+    g_Log->Info("Content folder changed; restarting");
+
+#ifdef SCREEN_SAVER
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = @"The screensaver will restart";
+    alert.informativeText = @"It restarts to use the new content folder.";
+    [alert addButtonWithTitle:@"OK"];
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            exit(0);
+        });
+    }];
+#else
+    // Open the app again once this copy has quit and let go of its instance lock.
+    NSString* appPath = NSBundle.mainBundle.bundlePath;
+    NSString* pid = [NSString stringWithFormat:@"%d", NSProcessInfo.processInfo.processIdentifier];
+    NSTask* task = [[NSTask alloc] init];
+    task.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];
+    task.arguments = @[ @"-c", @"while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"",
+                        @"sh", pid, appPath ];
+    NSError* error = nil;
+    if (![task launchAndReturnError:&error])
+        g_Log->Error("Couldn't arrange the restart: %s", error.localizedDescription.UTF8String);
+
+    m_confirming = NO;
+    [NSApp endSheet:self.window returnCode:m_loginWasSuccessful];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSApp terminate:nil];
+    });
+#endif
+}
+
+// Closes without saving. The dialog reloads the saved settings when it opens again.
 - (IBAction)cancel:(id)__unused sender
 {
-    if (!cancelButton.isEnabled)
+    if (!cancelButton.isEnabled || m_confirming)
         return;
     [NSApp endSheet:self.window returnCode:m_loginWasSuccessful];
+}
+
+// MARK: OK only when something changed
+
+// Every value OK saves, except the email, which signing in saves itself.
+- (NSArray*)editableValues
+{
+    return @[
+        @(playerFPS.doubleValue), @(synchronizeVBL.state), @(preserveAR.state),
+        @(rotatePortrait.state), @(syphonOutput.state), @(blackoutMonitors.state),
+        @(useProxy.state), proxyHost.stringValue, proxyLogin.stringValue,
+        proxyPassword.stringValue, contentFldr.stringValue.stringByStandardizingPath,
+        @(cacheTypeMatrix.selectedCell.tag), @(cacheSizeField.intValue), @(debugLog.state),
+        serverField.stringValue, @(installAndUpdateScreensaverButton.state),
+        @(keepScreensaverEnabledButton.state),
+    ];
+}
+
+- (void)rememberSavedValues
+{
+    m_savedValues = [self editableValues];
+    [self updateOKButton];
+}
+
+- (void)updateOKButton
+{
+    okButton.enabled = m_savedValues && ![[self editableValues] isEqualToArray:m_savedValues];
+}
+
+- (IBAction)settingChanged:(id)__unused sender
+{
+    [self updateOKButton];
+}
+
+// Checkboxes with no action of their own report changes to settingChanged:.
+- (void)watchCheckboxesIn:(NSView*)view
+{
+    for (NSView* subview in view.subviews)
+    {
+        if ([subview isKindOfClass:NSButton.class])
+        {
+            NSButton* button = (NSButton*)subview;
+            if (!button.action)
+            {
+                button.target = self;
+                button.action = @selector(settingChanged:);
+            }
+        }
+        [self watchCheckboxesIn:subview];
+    }
 }
 
 - (IBAction)installAndUpdateScreensaver:(id)sender {
@@ -48,9 +446,11 @@
         [[ScreensaverInstaller sharedInstaller] installScreensaverIfNeeded];
     }
 #endif
+    [self updateOKButton];
 }
 
 - (IBAction)keepScreensaverEnabled:(id)sender {
+    [self updateOKButton];
 }
 
 // Helper to show a message box
@@ -64,8 +464,8 @@
 
 - (void)awakeFromNib // was - (NSWindow *)window
 {
-    // Escape closes the window, like standard macOS settings windows (#850).
-    // The Close button's key equivalent is Return once signed in, and
+    // Escape cancels, closing the window without saving (#850, #603).
+    // The OK button's key equivalent is Return once signed in, and
     // cancelOperation: alone isn't enough: a focused text field's editor
     // swallows Escape, and with the tab view focused nothing sends it.
     // So catch Escape before it is dispatched, but only for our own window,
@@ -80,7 +480,7 @@
                 if (strongSelf && event.window == strongSelf.window &&
                     event.keyCode == 53 /* kVK_Escape */)
                 {
-                    [strongSelf ok:nil];
+                    [strongSelf cancel:nil];
                     return nil;
                 }
                 return event;
@@ -107,6 +507,25 @@
     // Filter the verification code field to digits-only, max 6 chars
     // (mirrors CodeStepViewController on first startup).
     digitCodeTextField.delegate = self;
+
+    // OK is on only when a setting differs from the saved one: watch the checkboxes
+    // and typing in every field (the tab view keeps all tabs' views, so this finds them).
+    for (NSTabViewItem* item in tabView.tabViewItems)
+        [self watchCheckboxesIn:item.view];
+    if (!m_textChangeObserver)
+    {
+        __weak ESConfiguration* weakSelf = self;
+        m_textChangeObserver = [NSNotificationCenter.defaultCenter
+            addObserverForName:NSControlTextDidChangeNotification
+                        object:nil
+                         queue:nil
+                    usingBlock:^(NSNotification* note) {
+                ESConfiguration* strongSelf = weakSelf;
+                if (strongSelf && [note.object isKindOfClass:NSView.class] &&
+                    ((NSView*)note.object).window == strongSelf.window)
+                    [strongSelf updateOKButton];
+            }];
+    }
 
     // We initially load the settings here, this avoid flickering of the ui
     [self loadSettings];
@@ -216,8 +635,8 @@
         }
     }
 
-    // Return goes to the default (blue) button: Close once signed in,
-    // otherwise Send code / Validate. Escape closes via the monitor in awakeFromNib.
+    // Return goes to the default (blue) button: OK once signed in, otherwise Send
+    // code / Validate. Escape cancels via the monitor in awakeFromNib.
     BOOL signedIn = EDreamClient::IsLoggedIn();
     okButton.keyEquivalent = signedIn ? @"\r" : @"";
     signInButton.keyEquivalent = signedIn ? @"" : @"\r";
@@ -225,7 +644,7 @@
 
 - (void)cancelOperation:(id)sender
 {
-    [self ok:sender];
+    [self cancel:sender];
 }
 
 - (void)connection:(NSURLConnection*)__unused connection
@@ -373,8 +792,11 @@
     }
 
     [cacheTypeMatrix selectCellWithTag:(unlimited_cache ? 0 : 1)];
+    cacheTypeMatrix.target = self;
+    cacheTypeMatrix.action = @selector(cacheTypeChanged:);
+    [self cacheTypeChanged:nil];
 
-    cacheSizeFormCell.intValue = cache_size;
+    cacheSizeField.intValue = cache_size;
 
     debugLog.state = ESScreensaver_GetBoolSetting("settings.app.log", false);
     serverField.stringValue = (__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting("settings.content.server", ServerConfig::DEFAULT_DREAM_SERVER);
@@ -393,6 +815,7 @@
 
     
     [self fixFlockSize];
+    [self updateDiskErrors];
     
     installAndUpdateScreensaverButton.state = 
         ESScreensaver_GetBoolSetting("settings.app.auto_install_screensaver", false);
@@ -400,6 +823,7 @@
         ESScreensaver_GetBoolSetting("settings.app.keep_screensaver_enabled", false);
 
     [self updateAuthUI];
+    [self rememberSavedValues];
 }
 
 - (void)saveSettings
@@ -452,11 +876,12 @@
     ESScreensaver_SetBoolSetting("settings.content.unlimited_cache",
                                  unlimited_cache);
 
-    SInt32 cache_size = cacheSizeFormCell.intValue;
+    SInt32 cache_size = cacheSizeField.intValue;
 
     ESScreensaver_SetIntSetting("settings.content.cache_size", cache_size);
 
-    if (!unlimited_cache) {
+    // A limit of 0 reads back as unlimited: don't delete everything for it.
+    if (!unlimited_cache && cache_size > 0) {
         std::uintmax_t cacheSize = (std::uintmax_t)cache_size * 1024 * 1024 * 1024;
 
         Cache::CacheManager& cm = Cache::CacheManager::getInstance();
@@ -470,6 +895,7 @@
     
     ESScreensaver_SetBoolSetting("settings.app.auto_install_screensaver", installAndUpdateScreensaverButton.state);
     ESScreensaver_SetBoolSetting("settings.app.keep_screensaver_enabled", keepScreensaverEnabledButton.state);
+    [self rememberSavedValues];
 }
 
 - (IBAction)openSyphonSite:(id)__unused sender
@@ -511,19 +937,26 @@
         [openPanel setCanChooseDirectories:YES];
         [openPanel setCanCreateDirectories:YES];
         [openPanel setAllowsMultipleSelection:NO];
+        // Open on the folder that holds the content folder, where a new one would go
+        // (#603).
+        NSString* container = path.stringByStandardizingPath.stringByDeletingLastPathComponent;
         openPanel.directoryURL =
-            [NSURL fileURLWithPath:path.stringByStandardizingPath
+            [NSURL fileURLWithPath:(container.length ? container : path.stringByStandardizingPath)
                        isDirectory:YES];
 
         result = [openPanel runModal];
-        if (result == NSOKButton)
+        // URL is the folder chosen; directoryURL is only the one the panel was showing,
+        // which, opened on the parent, is the folder above the one picked (#603).
+        if (result == NSOKButton && openPanel.URL)
         {
             field.objectValue =
-                openPanel.directoryURL.path.stringByAbbreviatingWithTildeInPath;
+                openPanel.URL.path.stringByAbbreviatingWithTildeInPath;
         }
     }
 
     [self fixFlockSize];
+    [self updateDiskErrors];
+    [self updateOKButton];
 }
 
 - (IBAction)restartLogin:(id)__unused sender
@@ -680,6 +1113,8 @@
 {
     if (m_escapeMonitor)
         [NSEvent removeMonitor:m_escapeMonitor];
+    if (m_textChangeObserver)
+        [NSNotificationCenter.defaultCenter removeObserver:m_textChangeObserver];
     [emailTextField setDelegate:nil];
     [digitCodeTextField setDelegate:nil];
 }

@@ -115,6 +115,11 @@ Windows (see "On Windows").
   JSON, stop downloading until its next check, and download again once space is freed (#903).
   `INFINIDREAM_MIN_FREE_BYTES` lowers the 5 GB free-space floor so a small disk can fill up.
   About four minutes.
+- `content_folder_test.py` (Mac only) sets the content folder (`settings.content.sheepdir`).
+  An existing folder must get the dreams. A missing one, like a folder on an unplugged drive,
+  must not be created; the client logs it, plays anyway, and keeps dreams in the default folder
+  until it's back (#603, #925). Moving the content is tested by `../content-folder/run.py`.
+  About a minute.
 - `run_all.py` runs every test above in turn and prints a summary (see "Running the tests").
 - `fixtures.py` makes and checks fixture sets (see "Videos").
 - `screens.py` takes about one screenshot of the client's window a second, to catch a black

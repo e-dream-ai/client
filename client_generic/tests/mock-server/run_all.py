@@ -44,6 +44,7 @@ TESTS = [
     ("zero_quota", []),
     ("data_root", []),  # Mac only
     ("disk_full", []),  # Mac only
+    ("content_folder", []),  # Mac only
 ]
 
 
