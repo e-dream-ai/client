@@ -156,8 +156,27 @@ struct ContentMove
 };
 static ContentMove g_move;
 
+// The storage limit the form will save, in bytes; 0 for unlimited.
+static std::uintmax_t FormStorageLimitBytes()
+{
+    if (g_unlimitedCache || g_cacheSizeGb <= 0)
+        return 0;
+    return static_cast<std::uintmax_t>(g_cacheSizeGb) * 1024ull * 1024ull * 1024ull;
+}
+
+// What the move will take: the content, less what a lower storage limit deletes first.
+static std::uintmax_t ContentSizeToMove(const std::filesystem::path& from)
+{
+    const std::uintmax_t size = Cache::PathManager::contentSize(from);
+    const std::uintmax_t limit = FormStorageLimitBytes();
+    const std::uintmax_t evicted =
+        limit ? Cache::CacheManager::getInstance().estimateEviction(limit).bytes : 0;
+    return size > evicted ? size - evicted : 0;
+}
+
 static void StartContentMove(std::filesystem::path from, std::filesystem::path to)
 {
+    const std::uintmax_t limit = FormStorageLimitBytes();
     if (g_move.thread.joinable())
         g_move.thread.join();
     g_move.cancel = false;
@@ -167,7 +186,7 @@ static void StartContentMove(std::filesystem::path from, std::filesystem::path t
     g_move.result = {};
     AskUser(Ask::Moving, "Moving dreams", "");
 
-    g_move.thread = std::thread([from = std::move(from), to = std::move(to)] {
+    g_move.thread = std::thread([from = std::move(from), to = std::move(to), limit] {
         // Nothing may write to the folder, or hold a file open in it, while it moves:
         // Windows can't rename or delete an open file.
         auto& downloader = g_ContentDownloader().m_gDownloader;
@@ -175,6 +194,11 @@ static void StartContentMove(std::filesystem::path from, std::filesystem::path t
         downloader.StopFindingDreams();
         Cache::PathManager::getInstance().setContentMoving(true);
         g_move.playing = g_Player().ReleaseClips();
+        // A lower storage limit, which OK already asked about, deletes dreams before the
+        // move rather than after it, so the move takes only what's kept: otherwise it
+        // may not fit in the new folder when the dreams to keep would.
+        if (limit)
+            Cache::CacheManager::getInstance().resizeCache(limit);
         g_move.result = Cache::PathManager::moveContent(
             from, to, [](std::uintmax_t done, std::uintmax_t total) {
                 g_move.done = done;
@@ -305,7 +329,7 @@ static void ConfirmContentFolderThenClose()
     }
     AskUser(Ask::Move, "Move your dreams?",
             {{"\"Move\" takes your downloaded dreams (" +
-                  FormatBytes(Cache::PathManager::contentSize(from)) + ") to:",
+                  FormatBytes(ContentSizeToMove(from)) + ") to:",
               PathText(to)},
              {"\"Use As Is\" starts fresh there and leaves your current dreams in:", PathText(from)},
              {"Either way, infinidream restarts to use the new folder.", ""}});

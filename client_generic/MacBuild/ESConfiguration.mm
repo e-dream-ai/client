@@ -245,7 +245,10 @@ static NSString* StoredContentFolder()
         return;
     }
 
-    const std::uintmax_t size = Cache::PathManager::contentSize(from);
+    // What the move takes: a lower storage limit deletes dreams first.
+    std::uintmax_t size = Cache::PathManager::contentSize(from);
+    if (const std::uintmax_t limit = [self formStorageLimitBytes])
+        size -= std::min(size, Cache::CacheManager::getInstance().estimateEviction(limit).bytes);
     alert.messageText = @"Move your dreams to the new folder?";
     alert.informativeText = [NSString
         stringWithFormat:@"“Move” takes your downloaded dreams (%@) to %@.\n\n"
@@ -266,10 +269,20 @@ static NSString* StoredContentFolder()
     }];
 }
 
+// The storage limit the form will save, in bytes; 0 for unlimited.
+- (std::uintmax_t)formStorageLimitBytes
+{
+    const int gb = cacheSizeField.intValue;
+    if (cacheTypeMatrix.selectedCell.tag == 0 || gb <= 0)
+        return 0;
+    return (std::uintmax_t)gb * 1024 * 1024 * 1024;
+}
+
 // Moves the dreams on a background thread behind a progress sheet; on success saves the
 // settings and restarts, otherwise says why and leaves everything as it was.
 - (void)moveContentFrom:(std::filesystem::path)from to:(std::filesystem::path)to
 {
+    const std::uintmax_t limit = [self formStorageLimitBytes];
     // Nothing may write to the folder while it moves. The player is already paused for
     // the settings.
     auto& downloader = g_ContentDownloader().m_gDownloader;
@@ -305,6 +318,11 @@ static NSString* StoredContentFolder()
     [self.window beginSheet:panel completionHandler:nil];
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        // A lower storage limit, which OK already asked about, deletes dreams before the
+        // move rather than after it, so the move takes only what's kept: otherwise it may
+        // not fit in the new folder when the dreams to keep would.
+        if (limit)
+            Cache::CacheManager::getInstance().resizeCache(limit);
         const auto result = Cache::PathManager::moveContent(
             from, to, [cancelled, bar, label](std::uintmax_t done, std::uintmax_t total) {
                 dispatch_async(dispatch_get_main_queue(), ^{
