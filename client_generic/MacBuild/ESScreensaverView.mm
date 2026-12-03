@@ -1081,6 +1081,11 @@ static void ESLogExitTiming(void)
         m_config =
             [[ESConfiguration alloc] initWithWindowNibName:@"SettingsDialog"];
     }
+    else if (m_config.isWindowLoaded)
+    {
+        // Show the saved settings, not what was left in the fields after Cancel.
+        [m_config loadSettings];
+    }
 
     return m_config.window;
 }

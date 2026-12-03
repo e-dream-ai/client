@@ -39,10 +39,13 @@
     
     
     __weak IBOutlet NSMatrix *cacheTypeMatrix;
-    __weak IBOutlet NSFormCell *cacheSizeFormCell;
+    __weak IBOutlet NSTextField *cacheSizeField;
     
     
     IBOutlet NSTextField* contentFldr;
+    // Red lines on the Disk tab: a disk problem, and a content folder problem (#603).
+    IBOutlet NSTextField* diskErrorText;
+    IBOutlet NSTextField* contentFolderErrorText;
     IBOutlet NSButton* debugLog;
 
     IBOutlet NSTextField* membershipText;
@@ -84,10 +87,13 @@
     BOOL m_loginWasSuccessful;
     
     BOOL m_sentCode;
+
+    // A confirmation or a content folder move is under way: OK waits for it.
+    BOOL m_confirming;
 }
 
 - (IBAction)ok:(id)sender;
-//- (IBAction)cancel:(id)sender;
+- (IBAction)cancel:(id)sender;
 - (IBAction)goToCreateAccountPage:(id)sender;
 - (IBAction)goToLearnMorePage:(id)sender;
 - (IBAction)goToHelpPage:(id)sender;

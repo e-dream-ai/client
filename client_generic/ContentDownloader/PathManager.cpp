@@ -11,10 +11,98 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <stdexcept>
 #include <system_error>
+#include <vector>
+
+namespace fs = std::filesystem;
 
 namespace Cache {
+
+namespace {
+
+// What a content folder holds. A move takes these and nothing else, so a folder the
+// user also keeps other files in isn't emptied.
+const char* const kContentEntries[] = {
+    "mp4", "json", "diskcached.json", "history.json", "evicted_uuids.json",
+};
+
+// Room left on the destination disk after a copy, so the move doesn't fill it.
+constexpr std::uintmax_t kMoveMarginBytes = 200ull * 1024 * 1024;
+
+std::string FormatBytes(std::uintmax_t bytes) {
+    char buf[32];
+    const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
+    if (mb < 1024.0)
+        std::snprintf(buf, sizeof buf, "%.0f MB", mb);
+    else
+        std::snprintf(buf, sizeof buf, "%.1f GB", mb / 1024.0);
+    return buf;
+}
+
+fs::path Normalized(const fs::path& p) {
+    std::error_code ec;
+    fs::path result = fs::weakly_canonical(p, ec);
+    if (ec)
+        result = p.lexically_normal();
+    // "a/b/" and "a/b" are the same folder.
+    if (!result.has_filename() && result.has_parent_path() && result != result.root_path())
+        result = result.parent_path();
+    return result;
+}
+
+bool SameFolder(const fs::path& a, const fs::path& b) {
+    std::error_code ec;
+    // equivalent() also knows case-insensitive disks and links, but needs both to exist.
+    if (fs::exists(a, ec) && fs::exists(b, ec)) {
+        const bool same = fs::equivalent(a, b, ec);
+        if (!ec)
+            return same;
+    }
+    return Normalized(a) == Normalized(b);
+}
+
+// Whether `child` is inside `parent` (and not `parent` itself).
+bool IsInside(const fs::path& child, const fs::path& parent) {
+    const fs::path rel = Normalized(child).lexically_relative(Normalized(parent));
+    return !rel.empty() && rel != "." && *rel.begin() != "..";
+}
+
+bool IsEmptyDirectory(const fs::path& p) {
+    std::error_code ec;
+    return fs::is_directory(p, ec) && fs::is_empty(p, ec) && !ec;
+}
+
+std::uintmax_t EntrySize(const fs::path& p) {
+    std::error_code ec;
+    if (fs::is_regular_file(p, ec)) {
+        const auto size = fs::file_size(p, ec);
+        return ec ? 0 : size;
+    }
+    std::uintmax_t total = 0;
+    if (!fs::is_directory(p, ec))
+        return 0;
+    for (fs::recursive_directory_iterator it(p, fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec)) {
+        std::error_code sizeEc;
+        if (it->is_regular_file(sizeEc)) {
+            const auto size = it->file_size(sizeEc);
+            if (!sizeEc)
+                total += size;
+        }
+    }
+    return total;
+}
+
+void RemoveAll(const fs::path& p) {
+    std::error_code ec;
+    fs::remove_all(p, ec);
+    if (ec)
+        g_Log->Error("Couldn't remove %s: %s", p.string().c_str(), ec.message().c_str());
+}
+
+} // namespace
 
 PathManager& PathManager::getInstance() {
     static PathManager instance;
@@ -45,13 +133,72 @@ bool PathManager::storageReady() const {
     return m_storageReady;
 }
 
+std::string PathManager::folderError() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_folderError;
+}
+
+fs::path PathManager::defaultRootPath() {
+    return fs::path(g_Settings()->Root() + "content").make_preferred();
+}
+
 void PathManager::initializePaths() {
     std::lock_guard<std::mutex> lock(m_mutex);
 
-    std::string root = g_Settings()->Get("settings.content.sheepdir",
-                                         g_Settings()->Root() + "content");
+    const fs::path defaultRoot = defaultRootPath();
+    const std::string configured =
+        g_Settings()->Get("settings.content.sheepdir", defaultRoot.string());
+    m_rootPath = configured.empty() ? defaultRoot : fs::path(configured).make_preferred();
 
-    m_rootPath = std::filesystem::path(root).make_preferred();
+    // A folder chosen in the settings is never created here. When it's missing, its
+    // drive is most likely not connected, and creating it would put the dreams on the
+    // boot disk, e.g. in an empty /Volumes/<drive> (#925). Use the default folder until
+    // it's back, and keep the setting.
+    if (!SameFolder(m_rootPath, defaultRoot)) {
+        std::error_code ec;
+        const bool exists = fs::exists(m_rootPath, ec);
+        if (!fs::is_directory(m_rootPath, ec)) {
+            g_Log->Error("Content folder %s %s; using %s for now", m_rootPath.string().c_str(),
+                         exists ? "isn't a folder" : "can't be found",
+                         defaultRoot.string().c_str());
+            m_folderError = exists
+                ? "The content folder " + m_rootPath.string() + " isn't a folder. "
+                : "The content folder " + m_rootPath.string() +
+                      " can't be found. If it's on a drive, connect the drive and restart "
+                      "infinidream. ";
+            m_folderError += "Until then, dreams are kept in " + defaultRoot.string() + ".";
+            m_rootPath = defaultRoot;
+        }
+    }
+
+    m_storageReady = prepareFolders();
+
+    // A chosen folder that can't be written and has no dreams to play would leave
+    // nothing to play at all: nothing cached, and no streaming without a place to save.
+    // Use the default folder instead, as for a missing one. One with dreams (say a full
+    // drive) is used read-only, as a full disk is (#903).
+    if (!m_storageReady && !SameFolder(m_rootPath, defaultRoot) && !hasContent(m_rootPath)) {
+        g_Log->Error("Content folder %s can't be written and has no dreams; using %s for now",
+                     m_rootPath.string().c_str(), defaultRoot.string().c_str());
+        m_folderError = "Can't write to the content folder " + m_rootPath.string() +
+                        ". Until it can be written, dreams are kept in " +
+                        defaultRoot.string() + ".";
+        m_rootPath = defaultRoot;
+        m_storageReady = prepareFolders();
+    }
+
+    if (!m_storageReady) {
+        g_Log->Error("Storage initialization failed (disk full or unwritable). "
+                     "Content downloads will be disabled.");
+        if (m_folderError.empty())
+            m_folderError = "Can't write to the content folder " + m_rootPath.string() +
+                            ", so no new dreams can be downloaded.";
+    }
+}
+
+// Sets the paths under m_rootPath and makes the folders; false if they can't be made
+// or written.
+bool PathManager::prepareFolders() {
     m_mp4Path = m_rootPath / "mp4";
     m_jsonDreamPath = m_rootPath / "json" / "dream";
     m_jsonPlaylistPath = m_rootPath / "json" / "playlist";
@@ -60,18 +207,18 @@ void PathManager::initializePaths() {
     // unwritable disk create_directories would otherwise throw an uncaught
     // filesystem_error and abort the app at launch (issue #664). Instead we
     // record the failure so callers can disable content I/O and report it.
-    const std::filesystem::path* dirs[] = {
+    const fs::path* dirs[] = {
         &m_rootPath, &m_mp4Path, &m_jsonDreamPath, &m_jsonPlaylistPath
     };
 
-    m_storageReady = true;
+    bool ready = true;
     for (const auto* dir : dirs) {
         std::error_code ec;
-        std::filesystem::create_directories(*dir, ec);
+        fs::create_directories(*dir, ec);
         // create_directories returns false (no error) when the directory
         // already exists; only a non-empty error_code is an actual failure.
         if (ec) {
-            m_storageReady = false;
+            ready = false;
             g_Log->Error("Failed to create directory %s: %s",
                          dir->string().c_str(), ec.message().c_str());
         }
@@ -80,23 +227,224 @@ void PathManager::initializePaths() {
     // Existing directories aren't necessarily writable, e.g. a data folder another
     // macOS user created (#902). Check by creating a file, so a read-only tree
     // disables content I/O rather than failing at the first write.
-    if (m_storageReady) {
-        const std::filesystem::path probe = m_rootPath / ".write-test";
+    if (ready) {
+        const fs::path probe = m_rootPath / ".write-test";
         if (FILE* file = std::fopen(probe.string().c_str(), "wb")) {
             std::fclose(file);
             std::error_code ec;
-            std::filesystem::remove(probe, ec);
+            fs::remove(probe, ec);
         } else {
-            m_storageReady = false;
+            ready = false;
             g_Log->Error("Content folder %s isn't writable: %s",
                          m_rootPath.string().c_str(), std::strerror(errno));
         }
     }
+    return ready;
+}
 
-    if (!m_storageReady) {
-        g_Log->Error("Storage initialization failed (disk full or unwritable). "
-                     "Content downloads will be disabled.");
+// MARK: - Changing the content folder (#603)
+
+bool PathManager::sameFolder(const fs::path& a, const fs::path& b) {
+    return SameFolder(a, b);
+}
+
+std::string PathManager::checkFolder(const fs::path& folder) {
+    if (folder.empty())
+        return "No folder was chosen.";
+    std::error_code ec;
+    if (!fs::is_directory(folder, ec))
+        return folder.string() + " can't be found.";
+    // The data folder holds the settings and logs: keep the content apart from them.
+    const fs::path dataFolder = g_Settings()->Root();
+    if (!dataFolder.empty() && SameFolder(folder, dataFolder))
+        return folder.string() + " is infinidream's data folder. Choose a folder inside it, "
+                                 "such as content, or somewhere else.";
+
+    const fs::path probe = folder / ".infinidream-write-test";
+    {
+        std::ofstream out(probe, std::ios::binary);
+        if (!out)
+            return "Can't write to " + folder.string() + ".";
     }
+    fs::remove(probe, ec);
+    return "";
+}
+
+bool PathManager::hasContent(const fs::path& folder) {
+    std::error_code ec;
+    if (fs::exists(folder / "diskcached.json", ec))
+        return true;
+    const fs::path mp4 = folder / "mp4";
+    return fs::is_directory(mp4, ec) && !fs::is_empty(mp4, ec);
+}
+
+std::uintmax_t PathManager::contentSize(const fs::path& folder) {
+    std::uintmax_t total = 0;
+    for (const char* entry : kContentEntries)
+        total += EntrySize(folder / entry);
+    return total;
+}
+
+std::string PathManager::checkMoveDestination(const fs::path& from, const fs::path& to) {
+    if (SameFolder(from, to))
+        return "That's already the content folder.";
+    // A new folder inside the current one is fine, but not inside what moves.
+    for (const char* entry : kContentEntries)
+        if (SameFolder(to, from / entry) || IsInside(to, from / entry))
+            return "Choose a folder outside the current content folder's " +
+                   std::string(entry) + " folder.";
+    if (auto error = checkFolder(to); !error.empty())
+        return error;
+    std::error_code ec;
+    for (const char* entry : kContentEntries) {
+        const fs::path target = to / entry;
+        if (fs::exists(target, ec) && !IsEmptyDirectory(target))
+            return to.string() + " already has infinidream content in it.";
+    }
+    return "";
+}
+
+PathManager::MoveResult PathManager::moveContent(const fs::path& from, const fs::path& to,
+                                                 const MoveProgress& progress) {
+    MoveResult result;
+    if (auto error = checkMoveDestination(from, to); !error.empty()) {
+        result.error = error;
+        return result;
+    }
+    g_Log->Info("Moving content from %s to %s", from.string().c_str(), to.string().c_str());
+
+    std::error_code ec;
+    std::vector<std::string> entries;
+    for (const char* entry : kContentEntries) {
+        if (fs::exists(from / entry, ec))
+            entries.emplace_back(entry);
+        // Empty folders left at the destination, e.g. by an earlier run there, would
+        // stop a rename; nothing is lost by removing them.
+        if (IsEmptyDirectory(to / entry))
+            fs::remove(to / entry, ec);
+    }
+
+    // On the same disk, rename. Only the first rename tells whether the disks differ;
+    // a later failure undoes the renames done so far.
+    std::vector<std::string> renamed;
+    bool copy = false;
+    for (const auto& entry : entries) {
+        fs::rename(from / entry, to / entry, ec);
+        if (!ec) {
+            renamed.push_back(entry);
+            continue;
+        }
+        if (renamed.empty()) {
+            g_Log->Info("Can't rename %s to %s (%s); copying instead", (from / entry).string().c_str(),
+                        (to / entry).string().c_str(), ec.message().c_str());
+            copy = true;
+            break;
+        }
+        g_Log->Error("Moving %s failed: %s; putting it back", (from / entry).string().c_str(),
+                     ec.message().c_str());
+        result.error = "Couldn't move " + (from / entry).string() + ": " + ec.message() + ".";
+        for (const auto& done : renamed) {
+            std::error_code backEc;
+            fs::rename(to / done, from / done, backEc);
+            if (backEc)
+                g_Log->Error("Couldn't put %s back: %s", done.c_str(), backEc.message().c_str());
+        }
+        return result;
+    }
+    if (!copy) {
+        g_Log->Info("Content moved by renaming");
+        result.ok = true;
+        return result;
+    }
+
+    // Another disk: check for room, copy, then delete the originals.
+    const std::uintmax_t total = contentSize(from);
+    const fs::space_info space = fs::space(to, ec);
+    if (!ec && space.available < total + kMoveMarginBytes) {
+        result.error = "There isn't enough room in " + to.string() + ". Moving the dreams (" +
+                       FormatBytes(total) + ") needs " + FormatBytes(total + kMoveMarginBytes) +
+                       " free, to leave some to spare, and only " +
+                       FormatBytes(space.available) + " is free.";
+        g_Log->Error("Move: %s", result.error.c_str());
+        return result;
+    }
+
+    // Undo: the destination had none of these (checkMoveDestination), so remove them.
+    auto undo = [&]() {
+        for (const auto& entry : entries)
+            RemoveAll(to / entry);
+    };
+
+    std::uintmax_t done = 0;
+    auto copyFile = [&](const fs::path& src, const fs::path& dst) -> bool {
+        std::error_code copyEc;
+        fs::copy_file(src, dst, fs::copy_options::none, copyEc);
+        if (copyEc) {
+            if (copyEc == std::errc::no_space_on_device)
+                result.error = to.string() + " ran out of space while copying. Nothing was moved.";
+            else
+                result.error = "Couldn't copy " + src.string() + " to " + to.string() + ": " +
+                               copyEc.message() + ". Nothing was moved.";
+            g_Log->Error("Move: copying %s failed: %s", src.string().c_str(),
+                         copyEc.message().c_str());
+            return false;
+        }
+        done += EntrySize(dst);
+        if (progress && !progress(done, total)) {
+            result.cancelled = true;
+            result.error = "The move was cancelled. Nothing was moved.";
+            g_Log->Info("Move cancelled");
+            return false;
+        }
+        return true;
+    };
+
+    for (const auto& entry : entries) {
+        const fs::path src = from / entry;
+        const fs::path dst = to / entry;
+        bool ok = true;
+        if (fs::is_directory(src, ec)) {
+            fs::create_directories(dst, ec);
+            if (ec) {
+                result.error = "Couldn't create " + dst.string() + ": " + ec.message() + ".";
+                ok = false;
+            }
+            for (fs::recursive_directory_iterator it(src, ec), end; ok && !ec && it != end;
+                 it.increment(ec)) {
+                const fs::path target = dst / it->path().lexically_relative(src);
+                std::error_code entryEc;
+                if (it->is_directory(entryEc)) {
+                    fs::create_directories(target, entryEc);
+                    if (entryEc) {
+                        result.error = "Couldn't create " + target.string() + ": " +
+                                       entryEc.message() + ".";
+                        ok = false;
+                    }
+                } else if (it->is_regular_file(entryEc)) {
+                    ok = copyFile(it->path(), target);
+                }
+            }
+            if (ok && ec) {
+                result.error = "Couldn't read " + src.string() + ": " + ec.message() + ".";
+                ok = false;
+            }
+        } else {
+            ok = copyFile(src, dst);
+        }
+        if (!ok) {
+            undo();
+            return result;
+        }
+    }
+
+    // Everything is at the destination: a failure to delete an original now leaves a
+    // copy behind, but loses nothing.
+    for (const auto& entry : entries)
+        RemoveAll(from / entry);
+
+    g_Log->Info("Content copied (%s) and originals removed", FormatBytes(total).c_str());
+    result.ok = true;
+    return result;
 }
 
 } // namespace Cache

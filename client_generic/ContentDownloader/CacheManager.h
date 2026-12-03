@@ -189,6 +189,14 @@ public:
     bool removeOldestVideo(bool respectPlaylist = true);
     void resizeCache(std::uintmax_t targetSize);
 
+    // What lowering the storage limit to limitBytes would delete, oldest first, so the
+    // settings can ask first (#603). Zero when the cache already fits.
+    struct EvictionEstimate {
+        size_t dreams = 0;
+        std::uintmax_t bytes = 0;
+    };
+    EvictionEstimate estimateEviction(std::uintmax_t limitBytes) const;
+
 private:
     // Private constructor
     CacheManager() = default;

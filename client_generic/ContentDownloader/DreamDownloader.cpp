@@ -8,6 +8,7 @@
 #include "DreamDownloader.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include "CacheManager.h"
 #include "PlatformUtils.h"
@@ -102,6 +103,23 @@ std::string DreamDownloader::DiskIndicatorText() const {
     switch (GetDiskState()) {
     case DiskState::Full: return "Disk full";
     case DiskState::Unwritable: return "Disk";
+    default: return "";
+    }
+}
+
+std::string DreamDownloader::DiskErrorText() const {
+    switch (GetDiskState()) {
+    case DiskState::Full: {
+        // What CheckDiskSpace waits for: the floor, or room for a dream that didn't fit.
+        const double gb = static_cast<double>(std::max(MinDiskSpace(), m_spaceNeeded.load())) /
+                          (1024.0 * 1024.0 * 1024.0);
+        char needed[32];
+        std::snprintf(needed, sizeof needed, gb >= 10 || gb == static_cast<int>(gb) ? "%.0f GB" : "%.1f GB", gb);
+        return std::string("The disk is full. New dreams download only with ") + needed +
+               " or more free space.";
+    }
+    case DiskState::Unwritable:
+        return "Can't write to the content folder, so new dreams won't download.";
     default: return "";
     }
 }
@@ -429,8 +447,9 @@ bool DreamDownloader::DownloadDream(const std::string& uuid, const std::string& 
         g_NetworkManager->UpdateProgress(progressName, "Active",
                                          size > 0 ? 100.0 * got / size : 0.0,
                                          static_cast<double>(got));
+        // How often the F2 overlay's download progress moves.
         boost::this_thread::sleep(boost::get_system_time() +
-                                  boost::posix_time::milliseconds(250));
+                                  boost::posix_time::milliseconds(100));
     }
 
     if (!stream->Finished()) {
