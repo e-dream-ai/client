@@ -73,9 +73,14 @@ static DiskErrors CurrentDiskErrors()
         return errors;
     auto& downloader = g_ContentDownloader().m_gDownloader;
     errors.disk = downloader.DiskErrorText();
-    errors.folder = ContentFolderChanged()
-                        ? Cache::PathManager::checkFolder(ChosenContentFolder())
-                        : Cache::PathManager::getInstance().folderError();
+    if (ContentFolderChanged())
+        errors.folder = Cache::PathManager::checkFolder(ChosenContentFolder());
+    else if (!Cache::PathManager::sameFolder(ChosenContentFolder(),
+                                             Cache::PathManager::getInstance().rootPath()))
+        // The problem found at startup, while the setting still names that folder. Once
+        // it names the folder in use (e.g. after Use Default), there's nothing wrong. A
+        // folder in use that can't be written still shows, as the downloader's line.
+        errors.folder = Cache::PathManager::getInstance().folderError();
     // A folder that can't be written is the reason the downloader gives up too: say it once.
     if (!errors.folder.empty() &&
         downloader.GetDiskState() == ContentDownloader::DreamDownloader::DiskState::Unwritable)
