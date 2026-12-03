@@ -158,6 +158,7 @@ bool g_debugLog = false;
 char g_serverBuf[512] = {};
 
 bool g_keepScreensaverEnabled = true;
+std::function<void()> g_onKeepScreensaverEnabled;
 
 bool g_sentCode = false;
 char g_statusBuf[256] = {};
@@ -779,6 +780,11 @@ void SettingsDialogWin32_HandleDeferredSnap()
 void SettingsDialogWin32_Register()
 {
     ESSetShowPreferencesCallback(OnShowPreferencesRequested);
+}
+
+void SettingsDialogWin32_SetOnKeepScreensaverEnabled(std::function<void()> callback)
+{
+    g_onKeepScreensaverEnabled = std::move(callback);
 }
 
 void SettingsDialogWin32_SetOverlayAllowed(bool allow)

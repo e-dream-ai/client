@@ -1040,7 +1040,15 @@ static NSArray<NSArray<NSString*>*>* MoveErrorParagraphs(const Cache::PathManage
     ESScreensaver_SetStringSetting("settings.content.server", serverField.stringValue.UTF8String);
     
     ESScreensaver_SetBoolSetting("settings.app.auto_install_screensaver", installAndUpdateScreensaverButton.state);
+    const bool keptScreensaverEnabled =
+        ESScreensaver_GetBoolSetting("settings.app.keep_screensaver_enabled", false);
     ESScreensaver_SetBoolSetting("settings.app.keep_screensaver_enabled", keepScreensaverEnabledButton.state);
+#ifndef SCREEN_SAVER
+    // Turning it on takes effect now, not at the next app start (#892). Turning it off
+    // leaves the system screensaver as it is: the app just stops reasserting it.
+    if (keepScreensaverEnabledButton.state == NSControlStateValueOn && !keptScreensaverEnabled)
+        [[ScreensaverInstaller sharedInstaller] enableScreensaverIfNeeded];
+#endif
     [self rememberSavedValues];
 }
 
