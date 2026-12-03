@@ -101,10 +101,11 @@ ImGui::TextUnformatted("Content Folder");
 if (g_boldUiFont)
     ImGui::PopFont();
 
-// Single row: input field on the left, Choose... button on the right.
+// Single row: input field on the left, Choose... and Use Default buttons on the right.
 const float fieldRowGap = S(8.f);
 ImGui::SetCursorPos(ImVec2(horizontalInset, S(30.f)));
-ImGui::PushItemWidth(contentWidth - (horizontalInset * 2.f) - chooseButtonWidth - fieldRowGap);
+ImGui::PushItemWidth(contentWidth - (horizontalInset * 2.f) - chooseButtonWidth * 2.f -
+                     fieldRowGap * 2.f);
 ImGui::InputText("##content_folder", g_contentDirBuf, sizeof g_contentDirBuf);
 DrawFocusedInputDecoration(ImGui::IsItemActive() || ImGui::IsItemFocused());
 ImGui::PopItemWidth();
@@ -114,4 +115,22 @@ if (ImGui::Button("Choose...", ImVec2(chooseButtonWidth, 0.f)))
     if (ChooseContentFolder(g_contentDirBuf, sizeof g_contentDirBuf))
         SetStatus("Content folder updated.");
 }
+// Back to the folder in the data folder that infinidream uses when none is chosen. OK
+// then moves the dreams back, or not, as for any other folder.
+ImGui::SameLine(0.f, fieldRowGap);
+const std::filesystem::path defaultFolder = Cache::PathManager::defaultRootPath();
+const bool isDefaultFolder = g_contentDirBuf[0] != '\0' &&
+                             Cache::PathManager::sameFolder(ChosenContentFolder(), defaultFolder);
+ImGui::BeginDisabled(isDefaultFolder || g_Settings()->Root() == "?");
+if (ImGui::Button("Use Default", ImVec2(chooseButtonWidth, 0.f)))
+{
+    // It may not exist, e.g. on a new install that chose another folder from the start.
+    std::error_code ec;
+    std::filesystem::create_directories(defaultFolder, ec);
+    const std::string text = PathText(defaultFolder);
+    std::strncpy(g_contentDirBuf, text.c_str(), sizeof g_contentDirBuf - 1);
+    g_contentDirBuf[sizeof g_contentDirBuf - 1] = '\0';
+    SetStatus("Content folder set to the default.");
+}
+ImGui::EndDisabled();
 ImGui::EndChild();
