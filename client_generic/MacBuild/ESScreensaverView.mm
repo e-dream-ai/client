@@ -503,6 +503,8 @@ static NSScreen* ESScreenForWindow(NSWindow* window)
         {
             g_Log->Error("No Metal device found: can't render");
 #ifdef SCREEN_SAVER
+            // Don't keep the lock while black: the app would show Busy (#934).
+            ESScreensaver_ReleaseInstance();
             return;
 #else
             NSAlert* alert = [[NSAlert alloc] init];

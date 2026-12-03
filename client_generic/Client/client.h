@@ -179,13 +179,13 @@ class CElectricSheep
     bool m_PrevNetworkUp = true;      // Previous network state for transition detection
     bool m_PrevWebsocketUp = true;    // Previous websocket state for transition detection
     double m_NetworkIndicatorEndTime = 0.0;  // When to hide the Net indicator (0 = hidden)
-    double m_RemoteIndicatorEndTime = 0.0;   // When to hide the Remote indicator (0 = hidden)
-    double m_RemoteIndicatorGraceEndTime = 0.0; // Suppress Remote indicator during initial auth (seconds since startup)
+    double m_ServerIndicatorEndTime = 0.0;   // When to hide the Server indicator (0 = hidden)
+    double m_ServerIndicatorGraceEndTime = 0.0; // Server stays hidden until the websocket first connects or this time passes (#934)
     bool m_NetworkIndicatorShowGreen = false; // True when showing recovery (green) indicator
     bool m_NetworkWasDown = false;    // True if network has been down since startup (for green recovery)
-    bool m_RemoteWasDown = false;     // True if remote has been down since startup (for green recovery)
-    bool m_RemoteFirstConnected = false;     // True after first successful websocket connection
-    bool m_RemoteInitialIndicatorShown = false;  // True after showing initial connection failure indicator
+    bool m_ServerWasDown = false;     // True if server has been down since startup (for green recovery)
+    bool m_ServerFirstConnected = false;     // True after first successful websocket connection
+    bool m_ServerInitialIndicatorShown = false;  // True after showing initial connection failure indicator
 
     // Update indicator state tracking
     bool m_PrevUpdateAvailable = false;      // Previous update available state for transition detection
@@ -575,10 +575,10 @@ class CElectricSheep
         creditsConsole->Add(new Hud::CStringStat("credits-track", "", ""), true, Hud::TextColor(), "credits-title");
         creditsConsole->Add(new Hud::CStringStat("credits-time", "", ""), true, Hud::TextColor(), "credits-artist");
         creditsConsole->Add(new Hud::CStringStat("credits-fps", "", ""), true, Hud::TextColor(), "credits-playlist");
-        // Indicator order (left to right): Busy, Net, Remote, Disk, Update
+        // Indicator order (left to right): Busy, Net, Server, Disk, Update
         creditsConsole->Add(new Hud::CStringStat("credits-busy", "", ""), true, Base::Math::CVector4(1, 0, 0, 1), "credits-mode");  // Red busy indicator
         creditsConsole->Add(new Hud::CStringStat("credits-net", "", ""), true, Hud::TextColor(), "credits-mode");
-        creditsConsole->Add(new Hud::CStringStat("credits-ws", "", ""), true, Hud::TextColor(), "credits-mode");
+        creditsConsole->Add(new Hud::CStringStat("credits-server", "", ""), true, Hud::TextColor(), "credits-mode");
         creditsConsole->Add(new Hud::CStringStat("credits-dsk", "", ""), true, Hud::TextColor(), "credits-mode");
         creditsConsole->Add(new Hud::CStringStat("credits-upd", "", ""), true, Base::Math::CVector4(1, 1, 0, 1), "credits-mode");  // Yellow update indicator
     }
@@ -607,11 +607,11 @@ class CElectricSheep
         networkConsole->Add(new Hud::CStringStat("net-row5", "", " "), false, Base::Math::CVector4(0, 0, 0, 0));  // download-base row
 
         // Add right-aligned indicators on the mode row (row4)
-        // Indicator order (left to right): Disk, Busy, Net, Remote, Update
+        // Indicator order (left to right): Disk, Busy, Net, Server, Update
         networkConsole->Add(new Hud::CStringStat("net-indicator-dsk", "", ""), true, Base::Math::CVector4(1, 0, 0, 1), "net-row4");
         networkConsole->Add(new Hud::CStringStat("net-indicator-busy", "", ""), true, Base::Math::CVector4(1, 0, 0, 1), "net-row4");
         networkConsole->Add(new Hud::CStringStat("net-indicator-net", "", ""), true, Base::Math::CVector4(1, 0, 0, 1), "net-row4");
-        networkConsole->Add(new Hud::CStringStat("net-indicator-ws", "", ""), true, Base::Math::CVector4(1, 0, 0, 1), "net-row4");
+        networkConsole->Add(new Hud::CStringStat("net-indicator-server", "", ""), true, Base::Math::CVector4(1, 0, 0, 1), "net-row4");
         networkConsole->Add(new Hud::CStringStat("net-indicator-upd", "", ""), true, Base::Math::CVector4(1, 1, 0, 1), "net-row4");
     }
     
@@ -633,17 +633,17 @@ class CElectricSheep
             spIndicator->Visible(false);
     }
 
-    // Show Remote indicator for a specific duration
-    void ShowRemoteIndicator(double duration_seconds)
+    // Show Server indicator for a specific duration
+    void ShowServerIndicator(double duration_seconds)
     {
-        m_RemoteIndicatorEndTime = m_Timer.Time() + duration_seconds;
+        m_ServerIndicatorEndTime = m_Timer.Time() + duration_seconds;
         if (auto spIndicator = m_HudManager->Get("network-indicator"))
             spIndicator->Visible(true);
     }
 
-    void HideRemoteIndicator()
+    void HideServerIndicator()
     {
-        m_RemoteIndicatorEndTime = 0.0;
+        m_ServerIndicatorEndTime = 0.0;
     }
 
     // Show update indicator for a specific duration (similar to network indicator)
@@ -791,7 +791,7 @@ class CElectricSheep
         }
         if (!wsConnected)
         {
-            ShowRemoteIndicator(5.0);  // Show red Remote indicator for 5 seconds
+            ShowServerIndicator(5.0);  // Show red Server indicator for 5 seconds
         }
     }
     
@@ -979,10 +979,10 @@ class CElectricSheep
         {
             // Show network indicator for 30 seconds at startup if network is down
             ShowNetworkIndicator(30.0, false);
-            // Also show remote indicator since network is down
-            ShowRemoteIndicator(30.0);
+            // Also show server indicator since network is down
+            ShowServerIndicator(30.0);
             m_MultipleInstancesMode = true;  // set offline mode
-            m_OfflineDueToNoInternetOnly = true;  // don't show Busy indicator (Net/Remote are enough)
+            m_OfflineDueToNoInternetOnly = true;  // don't show Busy indicator (Net/Server are enough)
         } else if (m_MultipleInstancesMode) {
             g_Log->Info("Forcing offline mode with multiple instances");
             internetReachable = false;
@@ -1042,9 +1042,9 @@ class CElectricSheep
 
         //	And we're off.
         m_Timer.Reset();
-        // For the first few seconds while the initial auth refresh is in flight,
-        // suppress the Remote indicator so brief startup delays don't flash errors.
-        m_RemoteIndicatorGraceEndTime = m_Timer.Time() + 5.0;
+        // Auth refresh, then the websocket connect, take a moment at startup:
+        // don't flash Server meanwhile (#934).
+        m_ServerIndicatorGraceEndTime = m_Timer.Time() + 10.0;
         g_Player().Start();
         m_F1F4Timer.Reset();
         m_LastCPUCheckTime = m_Timer.Time();
@@ -1593,8 +1593,8 @@ class CElectricSheep
                 RefreshFastDiagnostics(now);
                 RefreshSlowDiagnostics(now);
                 // Force live connectivity probes until the first websocket connection
-                // so the cached "not connected" state doesn't flash the Remote indicator at startup.
-                if (!m_RemoteFirstConnected)
+                // so the cached "not connected" state doesn't flash the Server indicator at startup.
+                if (!m_ServerFirstConnected)
                     RefreshConnectivityState(now, /*force=*/true);
 
                 const bool dreamStatsVisible = IsHudVisible("dreamstats");
@@ -1752,14 +1752,17 @@ class CElectricSheep
                         awaitingContent = !g_Player().IsIncomingClipLocal() ||
                                           m_Timer.Time() - m_AwaitContentStart >= kAwaitLocalGrace;
                 }
+                // Opening the first clip often buffers for most of a second,
+                // which isn't worth a moon (#934).
+                const bool inMoonStartupGrace = m_Timer.Time() < kMoonStartupGrace;
                 if (m_spBufferingIndicator)
                     m_spBufferingIndicator->SetStalled(
                         ((isStreamingCurrent && isBuffering) ||
                          g_Player().IsCurrentClipRebuffering() ||
                          g_Player().IsStalledAtTransition() ||
                          g_Player().IsPlaybackSlowed()) &&
-                            !IsPreview(),
-                        awaitingContent && !IsPreview());
+                            !IsPreview() && !inMoonStartupGrace,
+                        awaitingContent && !IsPreview() && !inMoonStartupGrace);
 
                 // Simple pause/unpause logic - any buffering means pause
                 if (isBuffering && !g_Player().IsPausedForBuffering()) {
@@ -1787,8 +1790,16 @@ class CElectricSheep
                 // Detect network state transitions for standalone indicator
                 bool netWentDown = m_PrevNetworkUp && !internetConnected;
                 bool netWentUp = !m_PrevNetworkUp && internetConnected;
-                bool remoteWentDown = m_PrevWebsocketUp && !wsConnected;
-                bool remoteWentUp = !m_PrevWebsocketUp && wsConnected;
+                bool serverWentDown = m_PrevWebsocketUp && !wsConnected;
+                bool serverWentUp = !m_PrevWebsocketUp && wsConnected;
+
+                // At startup the websocket opens only after the first auth
+                // refresh, a moment after the HUD is first drawn (#934). Hide
+                // Server until it first connects, for up to the grace period,
+                // unless the network is down: then Net and Server show at once.
+                bool inInitialConnectWindow =
+                    !m_ServerFirstConnected && !wsConnected && internetConnected &&
+                    (m_Timer.Time() < m_ServerIndicatorGraceEndTime);
                 
                 // Handle Net transitions
                 if (netWentDown) {
@@ -1801,24 +1812,25 @@ class CElectricSheep
                     }
                 }
                 
-                // Handle Remote transitions
-                if (remoteWentDown) {
-                    m_RemoteWasDown = true;
-                    ShowRemoteIndicator(30.0);
-                } else if (remoteWentUp) {
+                // Handle Server transitions
+                if (serverWentDown) {
+                    m_ServerWasDown = true;
+                    ShowServerIndicator(30.0);
+                } else if (serverWentUp) {
                     // Only show green recovery if this is NOT the first connection
-                    if (m_RemoteFirstConnected && m_RemoteWasDown) {
-                        ShowRemoteIndicator(5.0);  // Brief show on recovery
+                    if (m_ServerFirstConnected && m_ServerWasDown) {
+                        ShowServerIndicator(5.0);  // Brief show on recovery
                     } else {
                         // First connection - hide any initial failure indicator
-                        HideRemoteIndicator();
+                        HideServerIndicator();
                     }
-                    m_RemoteWasDown = false;
-                    m_RemoteFirstConnected = true;  // Mark that we've connected at least once
-                } else if (!m_RemoteFirstConnected && !wsConnected && !m_RemoteInitialIndicatorShown) {
-                    // Initial connection not yet established - show indicator once
-                    ShowRemoteIndicator(30.0);
-                    m_RemoteInitialIndicatorShown = true;
+                    m_ServerWasDown = false;
+                    m_ServerFirstConnected = true;  // Mark that we've connected at least once
+                } else if (!m_ServerFirstConnected && !wsConnected && !m_ServerInitialIndicatorShown &&
+                           !inInitialConnectWindow) {
+                    // No connection by the end of the grace period - show indicator once
+                    ShowServerIndicator(30.0);
+                    m_ServerInitialIndicatorShown = true;
                 }
                 
                 // Update previous state for next frame
@@ -1830,9 +1842,9 @@ class CElectricSheep
                     HideNetworkIndicator();
                 }
                 
-                // Check if remote indicator timer has expired
-                if (m_RemoteIndicatorEndTime > 0.0 && m_Timer.Time() >= m_RemoteIndicatorEndTime) {
-                    HideRemoteIndicator();
+                // Check if server indicator timer has expired
+                if (m_ServerIndicatorEndTime > 0.0 && m_Timer.Time() >= m_ServerIndicatorEndTime) {
+                    HideServerIndicator();
                 }
 
                 // Check if update is available and detect transitions
@@ -1863,13 +1875,6 @@ class CElectricSheep
                     m_DiskIndicatorEndTime = 0.0;
                 }
 
-                // During the very first auth refresh request, suppress the Remote
-                // indicator for up to 5 seconds after startup so short-lived
-                // startup hiccups don't show as a Remote error.
-                bool inInitialAuthWindow =
-                    !EDreamClient::HasCompletedInitialAuth() &&
-                    (m_Timer.Time() < m_RemoteIndicatorGraceEndTime);
-
                 // Check if busy indicator timer has expired
                 if (m_BusyIndicatorEndTime > 0.0 && m_Timer.Time() >= m_BusyIndicatorEndTime) {
                     m_BusyIndicatorEndTime = 0.0;
@@ -1882,30 +1887,30 @@ class CElectricSheep
                                  (diskSpaceLow && !g_Player().HasStarted())) && !IsPreview();
                 bool showBusy = m_BusyIndicatorEndTime > 0.0 && !IsPreview();
                 bool showNet = m_NetworkIndicatorEndTime > 0.0 && !IsPreview();
-                bool showRemote = m_RemoteIndicatorEndTime > 0.0 && !IsPreview() && !inInitialAuthWindow;
+                bool showServer = m_ServerIndicatorEndTime > 0.0 && !IsPreview() && !inInitialConnectWindow;
                 bool showUpdate = m_UpdateIndicatorEndTime > 0.0;
                 
                 bool shouldShowIndicatorHUD = !creditsVisible &&
-                                              (showDisk || showBusy || showNet || showRemote || showUpdate);
+                                              (showDisk || showBusy || showNet || showServer || showUpdate);
                 
                 // Calculate dynamic spacing based on which indicators will be shown AFTER each one
-                // Order (left to right): Disk -> Busy -> Net -> Remote -> Update
-                // Each indicator width (including dot and space): Disk=12, Busy=12, Net=10, Remote=17, Update=16
+                // Order (left to right): Disk -> Busy -> Net -> Server -> Update
+                // Each indicator width (including dot and space): Disk=12, Busy=12, Net=10, Server=17, Update=16
                 const int WIDTH_DISK = 12;     // "● Disk"
                 const int WIDTH_BUSY = 12;    // "● Busy"
                 const int WIDTH_NET = 10;     // "● Net"
-                const int WIDTH_REMOTE = 17;  // "● Remote"
+                const int WIDTH_SERVER = 17;  // "● Server"
                 const int WIDTH_UPDATE = 16;  // "● Update"
                 const int GAP = 2;           // gap between indicators
                 
-                // Disk needs spacing for: Busy (if shown) + Net (if shown) + Remote (if shown) + Update (if shown)
-                int spacesForDiskIndicator = (showBusy ? WIDTH_BUSY + GAP : 0) + (showNet ? WIDTH_NET + GAP : 0) + (showRemote ? WIDTH_REMOTE + GAP : 0) + (showUpdate ? WIDTH_UPDATE + GAP : 0);
-                // Busy needs spacing for: Net (if shown) + Remote (if shown) + Update (if shown)
-                int spacesForBusyIndicator = (showNet ? WIDTH_NET + GAP : 0) + (showRemote ? WIDTH_REMOTE + GAP : 0) + (showUpdate ? WIDTH_UPDATE + GAP : 0);
-                // Net needs spacing for: Remote (if shown) + Update (if shown)
-                int spacesForNetIndicator = (showRemote ? WIDTH_REMOTE + GAP : 0) + (showUpdate ? WIDTH_UPDATE + GAP : 0);
-                // Remote needs spacing for: Update (if shown)
-                int spacesForWSIndicator = (showUpdate ? WIDTH_UPDATE + GAP : 0);
+                // Disk needs spacing for: Busy (if shown) + Net (if shown) + Server (if shown) + Update (if shown)
+                int spacesForDiskIndicator = (showBusy ? WIDTH_BUSY + GAP : 0) + (showNet ? WIDTH_NET + GAP : 0) + (showServer ? WIDTH_SERVER + GAP : 0) + (showUpdate ? WIDTH_UPDATE + GAP : 0);
+                // Busy needs spacing for: Net (if shown) + Server (if shown) + Update (if shown)
+                int spacesForBusyIndicator = (showNet ? WIDTH_NET + GAP : 0) + (showServer ? WIDTH_SERVER + GAP : 0) + (showUpdate ? WIDTH_UPDATE + GAP : 0);
+                // Net needs spacing for: Server (if shown) + Update (if shown)
+                int spacesForNetIndicator = (showServer ? WIDTH_SERVER + GAP : 0) + (showUpdate ? WIDTH_UPDATE + GAP : 0);
+                // Server needs spacing for: Update (if shown)
+                int spacesForServerIndicator = (showUpdate ? WIDTH_UPDATE + GAP : 0);
                 // Update needs spacing for: nothing
                 int spacesForUpdateIndicator = 0;
                 
@@ -1960,20 +1965,20 @@ class CElectricSheep
                                 ->SetSample("");
                         }
                         
-                        // Remote indicator - show when timer is active
-                        if (showRemote)
+                        // Server indicator - show when timer is active
+                        if (showServer)
                         {
-                            Base::Math::CVector4 wsColor = wsConnected ? 
+                            Base::Math::CVector4 serverColor = wsConnected ? 
                                 Base::Math::CVector4(0, 1, 0, 1) : Base::Math::CVector4(1, 0, 0, 1);
                             
-                            ((Hud::CStringStat*)spNetIndicator->Get("net-indicator-ws"))
-                                ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Remote" +
-                                    std::string(spacesForWSIndicator, ' '));
-                            spNetIndicator->SetColor("net-indicator-ws", wsColor);
+                            ((Hud::CStringStat*)spNetIndicator->Get("net-indicator-server"))
+                                ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Server" +
+                                    std::string(spacesForServerIndicator, ' '));
+                            spNetIndicator->SetColor("net-indicator-server", serverColor);
                         }
                         else
                         {
-                            ((Hud::CStringStat*)spNetIndicator->Get("net-indicator-ws"))
+                            ((Hud::CStringStat*)spNetIndicator->Get("net-indicator-server"))
                                 ->SetSample("");
                         }
                         
@@ -2003,17 +2008,17 @@ class CElectricSheep
                     bool showDisk = diskSpaceLow && !IsPreview();
                     showBusy = m_MultipleInstancesMode && !m_OfflineDueToNoInternetOnly && !IsPreview();
                     showNet = !internetConnected && !IsPreview();
-                    showRemote = !wsConnected && !IsPreview() && !inInitialAuthWindow;
+                    showServer = !wsConnected && !IsPreview() && !inInitialConnectWindow;
                     showUpdate = updateAvailable;
 
-                    // Disk needs spacing for: Busy (if shown) + Net (if shown) + Remote (if shown) + Update (if shown)
-                    int spacesForDiskIndicator = (showBusy ? WIDTH_BUSY + GAP : 0) + (showNet ? WIDTH_NET + GAP : 0) + (showRemote ? WIDTH_REMOTE + GAP : 0) + (showUpdate ? WIDTH_UPDATE + GAP : 0);
-                    // Busy needs spacing for: Net (if shown) + Remote (if shown) + Update (if shown)
-                    spacesForBusyIndicator = (showNet ? WIDTH_NET + GAP : 0) + (showRemote ? WIDTH_REMOTE + GAP : 0) + (showUpdate ? WIDTH_UPDATE + GAP : 0);
-                    // Net needs spacing for: Remote (if shown) + Update (if shown)
-                    spacesForNetIndicator = (showRemote ? WIDTH_REMOTE + GAP : 0) + (showUpdate ? WIDTH_UPDATE + GAP : 0);
-                    // Remote needs spacing for: Update (if shown)
-                    spacesForWSIndicator = (showUpdate ? WIDTH_UPDATE + GAP : 0);
+                    // Disk needs spacing for: Busy (if shown) + Net (if shown) + Server (if shown) + Update (if shown)
+                    int spacesForDiskIndicator = (showBusy ? WIDTH_BUSY + GAP : 0) + (showNet ? WIDTH_NET + GAP : 0) + (showServer ? WIDTH_SERVER + GAP : 0) + (showUpdate ? WIDTH_UPDATE + GAP : 0);
+                    // Busy needs spacing for: Net (if shown) + Server (if shown) + Update (if shown)
+                    spacesForBusyIndicator = (showNet ? WIDTH_NET + GAP : 0) + (showServer ? WIDTH_SERVER + GAP : 0) + (showUpdate ? WIDTH_UPDATE + GAP : 0);
+                    // Net needs spacing for: Server (if shown) + Update (if shown)
+                    spacesForNetIndicator = (showServer ? WIDTH_SERVER + GAP : 0) + (showUpdate ? WIDTH_UPDATE + GAP : 0);
+                    // Server needs spacing for: Update (if shown)
+                    spacesForServerIndicator = (showUpdate ? WIDTH_UPDATE + GAP : 0);
                     // Update needs spacing for: nothing
                     spacesForUpdateIndicator = 0;
 
@@ -2028,7 +2033,7 @@ class CElectricSheep
                             ->SetSample("");  // Hide when not in busy mode
                     }
 
-                    // Net and Remote indicators - only show in credits overlay when there's a problem (red)
+                    // Net and Server indicators - only show in credits overlay when there's a problem (red)
                     if (showNet) {
                         ((Hud::CStringStat*)spStats->Get("credits-net"))
                             ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Net" +
@@ -2039,13 +2044,13 @@ class CElectricSheep
                             ->SetSample("");  // Hide when connected
                     }
 
-                    if (showRemote) {
-                        ((Hud::CStringStat*)spStats->Get("credits-ws"))
-                            ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Remote" +
-                                    std::string(spacesForWSIndicator, ' '));
-                        spStats->SetColor("credits-ws", Base::Math::CVector4(1, 0, 0, 1));  // Red
+                    if (showServer) {
+                        ((Hud::CStringStat*)spStats->Get("credits-server"))
+                            ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Server" +
+                                    std::string(spacesForServerIndicator, ' '));
+                        spStats->SetColor("credits-server", Base::Math::CVector4(1, 0, 0, 1));  // Red
                     } else {
-                        ((Hud::CStringStat*)spStats->Get("credits-ws"))
+                        ((Hud::CStringStat*)spStats->Get("credits-server"))
                             ->SetSample("");  // Hide when connected
                     }
                     
@@ -2310,6 +2315,8 @@ class CElectricSheep
     // A seek into a cached dream can take ~2 s to decode up to the target
     // frame, so the moon waits this long before counting a local load as slow.
     static constexpr double kAwaitLocalGrace = 1.5;
+    // No moon for this long after startup, while the first clip opens (#934).
+    static constexpr double kMoonStartupGrace = 5.0;
     void BeginAwaitingContent()
     {
         m_AwaitContentBaseline = g_Player().GetContentSettledCount();

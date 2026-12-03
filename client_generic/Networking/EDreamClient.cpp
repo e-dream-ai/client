@@ -981,7 +981,7 @@ bool EDreamClient::Authenticate()
     }
 
     // TransientFailure: keep sealed session, notify so startup does not block, then retry with backoff
-    g_Log->Warning("Auth refresh failed (transient), will retry. Remote indicator may show until server is back.");
+    g_Log->Warning("Auth refresh failed (transient), will retry. Server indicator may show until server is back.");
     fIsLoggedIn.exchange(false);
     fAuthRetryPending.store(true);  // So UI does not show "open settings to log in"
     fInitialAuthComplete.store(true);

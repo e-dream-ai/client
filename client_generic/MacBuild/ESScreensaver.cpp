@@ -61,6 +61,13 @@ void ESScreensaver_ClaimInstance(void)
     gClient.ClaimInstance();
 }
 
+void ESScreensaver_ReleaseInstance(void)
+{
+    if (gClient.HoldsInstanceLock())
+        g_Log->Info("Releasing the instance lock");
+    gClient.ReleaseLockFile();
+}
+
 bool ESScreensaver_IsGhostInstance(void)
 {
     // Ask the lock itself, not IsMultipleInstancesMode(): that flag is also set
