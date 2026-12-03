@@ -12,6 +12,7 @@
                 <outlet property="cacheSizeField" destination="SKn-Zz-5rv" id="Ebs-2t-N1p"/>
                 <outlet property="cacheTypeMatrix" destination="c6g-Pr-R99" id="OcX-he-dHp"/>
                 <outlet property="contentFldr" destination="482" id="754"/>
+                <outlet property="useDefaultContentFolderButton" destination="UsD-fl-Btn" id="UsD-fl-Out"/>
                 <outlet property="contentFolderErrorText" destination="CfE-rr-Txt" id="CfE-rr-Out"/>
                 <outlet property="diskErrorText" destination="DkE-rr-Txt" id="DkE-rr-Out"/>
                 <outlet property="createAccountButton" destination="7I2-lU-FvA" id="7oz-sW-VR3"/>
@@ -416,6 +417,17 @@ DQ
                                                         </buttonCell>
                                                         <connections>
                                                             <action selector="chooseContentFolder:" target="-2" id="768"/>
+                                                        </connections>
+                                                    </button>
+                                                    <button verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="UsD-fl-Btn">
+                                                        <rect key="frame" x="250" y="7" width="110" height="28"/>
+                                                        <autoresizingMask key="autoresizingMask"/>
+                                                        <buttonCell key="cell" type="push" title="Use Default" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="UsD-fl-Cel">
+                                                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                                                            <font key="font" metaFont="system"/>
+                                                        </buttonCell>
+                                                        <connections>
+                                                            <action selector="useDefaultContentFolder:" target="-2" id="UsD-fl-Act"/>
                                                         </connections>
                                                     </button>
                                                 </subviews>

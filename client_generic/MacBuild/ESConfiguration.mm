@@ -77,17 +77,92 @@ static std::filesystem::path PathFromField(NSTextField* field)
     return path.length ? std::filesystem::path(path.UTF8String) : std::filesystem::path();
 }
 
+static NSString* PathString(const std::filesystem::path& path)
+{
+    return [NSString stringWithUTF8String:path.string().c_str()];
+}
+
+// An alert's text as paragraphs, each a sentence and, under it, a folder on its own line.
+// A path inside NSAlert's text wraps at any slash and can run to several lines; here it
+// takes one line, shortened in the middle as Finder does, and hovering shows all of it.
+// Each paragraph is @[sentence, path], with @"" for no path.
+static void SetAlertParagraphs(NSAlert* alert, NSArray<NSArray<NSString*>*>* paragraphs)
+{
+    const CGFloat width = 320;
+    NSFont* font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+    NSStackView* stack = [[NSStackView alloc] init];
+    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    stack.alignment = NSLayoutAttributeLeading;
+    stack.spacing = 2;
+    for (NSArray<NSString*>* paragraph : paragraphs)
+    {
+        NSTextField* sentence = [NSTextField wrappingLabelWithString:paragraph[0]];
+        sentence.font = font;
+        sentence.preferredMaxLayoutWidth = width;
+        [sentence.widthAnchor constraintEqualToConstant:width].active = YES;
+        [stack addArrangedSubview:sentence];
+        NSView* last = sentence;
+        if (paragraph.count > 1 && paragraph[1].length)
+        {
+            NSTextField* path = [NSTextField labelWithString:paragraph[1]];
+            path.font = font;
+            path.lineBreakMode = NSLineBreakByTruncatingMiddle;
+            path.selectable = YES;
+            path.toolTip = paragraph[1];
+            [path setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                           forOrientation:NSLayoutConstraintOrientationHorizontal];
+            [path.widthAnchor constraintLessThanOrEqualToConstant:width - 12].active = YES;
+            // Indented under its sentence.
+            NSStackView* indent = [NSStackView stackViewWithViews:@[ path ]];
+            indent.edgeInsets = NSEdgeInsetsMake(0, 12, 0, 0);
+            [stack addArrangedSubview:indent];
+            last = indent;
+        }
+        [stack setCustomSpacing:10 afterView:last];
+    }
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    NSView* container = [[NSView alloc] init];
+    [container addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
+        [stack.topAnchor constraintEqualToAnchor:container.topAnchor],
+        [stack.widthAnchor constraintEqualToConstant:width],
+    ]];
+    [container layoutSubtreeIfNeeded];
+    const NSSize size = stack.fittingSize;
+    container.frame = NSMakeRect(0, 0, width, size.height);
+    alert.informativeText = @"";
+    alert.accessoryView = container;
+}
+
+// The folder infinidream uses when none is chosen, or nil before the settings storage is
+// up (Root() is "?" until then).
+static NSString* DefaultContentFolder()
+{
+    if (g_Settings()->Root() == "?")
+        return nil;
+    return PathString(Cache::PathManager::defaultRootPath()).stringByStandardizingPath;
+}
+
+// The saved content folder. None chosen ("") means the default folder.
 static NSString* StoredContentFolder()
 {
-    return ((__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting(
-                "settings.content.sheepdir", ""))
-        .stringByStandardizingPath;
+    NSString* stored = ((__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting(
+                            "settings.content.sheepdir", ""))
+                           .stringByStandardizingPath;
+    if (stored.length == 0)
+        if (NSString* folder = DefaultContentFolder())
+            return folder;
+    return stored;
 }
 
 - (void)setRedText:(NSTextField*)field to:(const std::string&)text
 {
     field.stringValue = [NSString stringWithUTF8String:text.c_str()];
     field.hidden = text.empty();
+    // Room for two lines: anything longer ends in "…", and hovering shows all of it.
+    field.cell.truncatesLastVisibleLine = YES;
+    field.toolTip = text.empty() ? nil : field.stringValue;
 }
 
 // The red lines: a disk problem the downloader found, and a problem with the content
@@ -106,7 +181,10 @@ static NSString* StoredContentFolder()
     NSString* stored = StoredContentFolder();
     if (!chosen.empty() && ![contentFldr.stringValue.stringByStandardizingPath isEqualToString:stored])
         folderError = Cache::PathManager::checkFolder(chosen);
-    else
+    else if (!Cache::PathManager::sameFolder(chosen,
+                                             Cache::PathManager::getInstance().rootPath()))
+        // The problem found at startup, while the setting still names that folder. Once
+        // it names the folder in use (e.g. after Use Default), there's nothing wrong.
         folderError = Cache::PathManager::getInstance().folderError();
 
     // A folder that can't be written is the reason the downloader gives up too: say it once.
@@ -165,12 +243,20 @@ static NSString* StoredContentFolder()
     }];
 }
 
-- (void)showContentFolderError:(NSString*)message
+// The folder on its own line, as in the other content-folder alerts.
+- (void)showContentFolderError:(const Cache::PathManager::MessageParts&)parts
 {
     NSAlert* alert = [[NSAlert alloc] init];
     alert.alertStyle = NSAlertStyleWarning;
     alert.messageText = @"Can't use that content folder";
-    alert.informativeText = message;
+    NSMutableArray* paragraphs = [NSMutableArray array];
+    [paragraphs addObject:@[
+        [NSString stringWithUTF8String:parts.lead.c_str()],
+        parts.path.empty() ? @"" : PathString(parts.path).stringByAbbreviatingWithTildeInPath,
+    ]];
+    if (!parts.detail.empty())
+        [paragraphs addObject:@[ [NSString stringWithUTF8String:parts.detail.c_str()] ]];
+    SetAlertParagraphs(alert, paragraphs);
     [alert addButtonWithTitle:@"OK"];
     [alert beginSheetModalForWindow:self.window completionHandler:nil];
 }
@@ -206,9 +292,10 @@ static NSString* StoredContentFolder()
         return;
     }
 
-    if (const std::string error = Cache::PathManager::checkFolder(to); !error.empty())
+    Cache::PathManager::MessageParts parts;
+    if (const std::string error = Cache::PathManager::checkFolder(to, &parts); !error.empty())
     {
-        [self showContentFolderError:[NSString stringWithUTF8String:error.c_str()]];
+        [self showContentFolderError:parts];
         m_confirming = NO;
         return;
     }
@@ -222,10 +309,10 @@ static NSString* StoredContentFolder()
     {
         // Dreams can't be merged into another collection, so it's that folder as it is.
         alert.messageText = @"Switch to a folder that already has dreams?";
-        alert.informativeText = [NSString
-            stringWithFormat:@"%@ already has infinidream dreams in it. infinidream will "
-                              "restart and use them. The dreams in %@ stay there.",
-                             toName, fromName];
+        SetAlertParagraphs(alert, @[
+            @[ @"This folder already has infinidream dreams in it:", toName ],
+            @[ @"infinidream will restart and use them. Your current dreams stay in:", fromName ],
+        ]);
         [alert addButtonWithTitle:@"Switch and Restart"];
         [alert addButtonWithTitle:@"Cancel"];
         [alert beginSheetModalForWindow:self.window
@@ -238,9 +325,10 @@ static NSString* StoredContentFolder()
         return;
     }
 
-    if (const std::string error = Cache::PathManager::checkMoveDestination(from, to); !error.empty())
+    if (const std::string error = Cache::PathManager::checkMoveDestination(from, to, &parts);
+        !error.empty())
     {
-        [self showContentFolderError:[NSString stringWithUTF8String:error.c_str()]];
+        [self showContentFolderError:parts];
         m_confirming = NO;
         return;
     }
@@ -249,12 +337,14 @@ static NSString* StoredContentFolder()
     std::uintmax_t size = Cache::PathManager::contentSize(from);
     if (const std::uintmax_t limit = [self formStorageLimitBytes])
         size -= std::min(size, Cache::CacheManager::getInstance().estimateEviction(limit).bytes);
-    alert.messageText = @"Move your dreams to the new folder?";
-    alert.informativeText = [NSString
-        stringWithFormat:@"“Move” takes your downloaded dreams (%@) to %@.\n\n"
-                          "“Use As Is” starts there with no dreams and leaves them in %@.\n\n"
-                          "Either way, infinidream restarts to use the new folder.",
-                         FormatBytes(size), toName, fromName];
+    alert.messageText = @"Move your dreams?";
+    SetAlertParagraphs(alert, @[
+        @[ [NSString stringWithFormat:@"“Move” takes your downloaded dreams (%@) to:",
+                                      FormatBytes(size)],
+           toName ],
+        @[ @"“Use As Is” starts fresh there and leaves your current dreams in:", fromName ],
+        @[ @"Either way, infinidream restarts to use the new folder." ],
+    ]);
     [alert addButtonWithTitle:@"Move"];
     [alert addButtonWithTitle:@"Use As Is"];
     [alert addButtonWithTitle:@"Cancel"];
@@ -276,6 +366,21 @@ static NSString* StoredContentFolder()
     if (cacheTypeMatrix.selectedCell.tag == 0 || gb <= 0)
         return 0;
     return (std::uintmax_t)gb * 1024 * 1024 * 1024;
+}
+
+// A failed move's message, with the folder on its own line, as on Windows.
+static NSArray<NSArray<NSString*>*>* MoveErrorParagraphs(const Cache::PathManager::MoveResult& result)
+{
+    if (result.errorLead.empty())
+        return @[ @[ [NSString stringWithUTF8String:result.error.c_str()] ] ];
+    NSMutableArray* paragraphs = [NSMutableArray array];
+    [paragraphs addObject:@[
+        [NSString stringWithUTF8String:result.errorLead.c_str()],
+        PathString(result.errorPath).stringByAbbreviatingWithTildeInPath,
+    ]];
+    if (!result.errorDetail.empty())
+        [paragraphs addObject:@[ [NSString stringWithUTF8String:result.errorDetail.c_str()] ]];
+    return paragraphs;
 }
 
 // Moves the dreams on a background thread behind a progress sheet; on success saves the
@@ -351,7 +456,15 @@ static NSString* StoredContentFolder()
                 g_ContentDownloader().m_gDownloader.FindDreamsToDownload();
             self->m_confirming = NO;
             if (!result.cancelled)
-                [self showContentFolderError:[NSString stringWithUTF8String:result.error.c_str()]];
+            {
+                NSAlert* alert = [[NSAlert alloc] init];
+                alert.alertStyle = NSAlertStyleWarning;
+                alert.messageText =
+                    result.noSpace ? @"Not Enough Disk Space" : @"Couldn't move the dreams";
+                SetAlertParagraphs(alert, MoveErrorParagraphs(result));
+                [alert addButtonWithTitle:@"OK"];
+                [alert beginSheetModalForWindow:self.window completionHandler:nil];
+            }
         });
     });
 }
@@ -433,6 +546,13 @@ static NSString* StoredContentFolder()
 - (void)updateOKButton
 {
     okButton.enabled = m_savedValues && ![[self editableValues] isEqualToArray:m_savedValues];
+
+    // Use Default is off when the field already shows the default folder.
+    NSString* defaultFolder = DefaultContentFolder();
+    useDefaultContentFolderButton.enabled =
+        defaultFolder &&
+        !(contentFldr.stringValue.length &&
+          Cache::PathManager::sameFolder(PathFromField(contentFldr), defaultFolder.UTF8String));
 }
 
 - (IBAction)settingChanged:(id)__unused sender
@@ -819,10 +939,7 @@ static NSString* StoredContentFolder()
     debugLog.state = ESScreensaver_GetBoolSetting("settings.app.log", false);
     serverField.stringValue = (__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting("settings.content.server", ServerConfig::DEFAULT_DREAM_SERVER);
 
-    contentFldr.stringValue =
-        ((__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting(
-             "settings.content.sheepdir", ""))
-            .stringByAbbreviatingWithTildeInPath;
+    contentFldr.stringValue = StoredContentFolder().stringByAbbreviatingWithTildeInPath;
 
     version.stringValue = [NSString stringWithUTF8String:PlatformUtils::GetVersionLine().c_str()];
 
@@ -876,9 +993,13 @@ static NSString* StoredContentFolder()
     ESScreensaver_SetStringSetting("settings.content.proxy",
                                    proxyHost.stringValue.UTF8String);
 
-    ESScreensaver_SetStringSetting(
-        "settings.content.sheepdir",
-        contentFldr.stringValue.stringByStandardizingPath.UTF8String);
+    // The default folder is saved as none chosen, so it keeps following the default.
+    NSString* contentFolder = contentFldr.stringValue.stringByStandardizingPath;
+    NSString* defaultFolder = DefaultContentFolder();
+    if (defaultFolder && contentFolder.length &&
+        Cache::PathManager::sameFolder(PathFromField(contentFldr), defaultFolder.UTF8String))
+        contentFolder = @"";
+    ESScreensaver_SetStringSetting("settings.content.sheepdir", contentFolder.UTF8String);
 
     ESScreensaver_SetStringSetting("settings.generator.nickname",
                                    emailTextField.stringValue.UTF8String);
@@ -898,8 +1019,15 @@ static NSString* StoredContentFolder()
 
     ESScreensaver_SetIntSetting("settings.content.cache_size", cache_size);
 
-    // A limit of 0 reads back as unlimited: don't delete everything for it.
-    if (!unlimited_cache && cache_size > 0) {
+    // A limit of 0 reads back as unlimited: don't delete everything for it. When the
+    // content folder changes, the app restarts next: a move already applied the limit and
+    // emptied the old folder, and "Use As Is" leaves the old folder's dreams alone.
+    const std::filesystem::path chosenFolder = PathFromField(contentFldr);
+    const bool folderChanges =
+        !chosenFolder.empty() &&
+        !Cache::PathManager::sameFolder(chosenFolder,
+                                        Cache::PathManager::getInstance().rootPath());
+    if (!unlimited_cache && cache_size > 0 && !folderChanges) {
         std::uintmax_t cacheSize = (std::uintmax_t)cache_size * 1024 * 1024 * 1024;
 
         Cache::CacheManager& cm = Cache::CacheManager::getInstance();
@@ -972,6 +1100,22 @@ static NSString* StoredContentFolder()
         }
     }
 
+    [self fixFlockSize];
+    [self updateDiskErrors];
+    [self updateOKButton];
+}
+
+// Back to the folder in the data folder that infinidream uses when none is chosen. OK
+// then moves the dreams back, or not, as for any other folder.
+- (IBAction)useDefaultContentFolder:(id)__unused sender
+{
+    NSString* folder = DefaultContentFolder();
+    if (!folder)
+        return;
+    // It may not exist, e.g. on a new install that chose another folder from the start.
+    std::error_code ec;
+    std::filesystem::create_directories(folder.UTF8String, ec);
+    contentFldr.stringValue = folder.stringByAbbreviatingWithTildeInPath;
     [self fixFlockSize];
     [self updateDiskErrors];
     [self updateOKButton];

@@ -18,7 +18,7 @@ Cross-platform native desktop application and screensaver for infinidream.ai (ma
 ```
 client_generic/
   MacBuild/
-    e-dream.xcodeproj   # Xcode project
+    infinidream.xcodeproj  # Xcode project
     build.py             # Build script (-r release, -s stage, -n notarize, -v version)
     release.py           # Promote a release: appcast, frontend version, Latest, Homebrew, winget
   MSVC/
@@ -42,11 +42,27 @@ Shared setup (all platforms): clone with submodules (`git submodule update --ini
 
 ```bash
 ./vcpkg/bootstrap-vcpkg.sh && ./vcpkg/vcpkg install  # Install C++ deps
-open client_generic/MacBuild/e-dream.xcodeproj   # Open in Xcode
-cd client_generic/MacBuild && ./build.py               # Build app (Debug)
+open client_generic/MacBuild/infinidream.xcodeproj   # Open in Xcode
+cd client_generic/MacBuild && ./build.py               # Full Debug build, archived and exported
 cd client_generic/MacBuild && ./build.py -r -n         # Release build with notarization
 cd client_generic/MacBuild && ./release.py -v X.Y.Z    # Publish release (appcast)
 ```
+
+For everyday development and hand testing, build as Xcode's Run does, not with `build.py`:
+
+```bash
+cd client_generic/MacBuild
+xcodebuild -project infinidream.xcodeproj -scheme "infinidream App Prod" -configuration Debug build
+# Stage: -scheme "infinidream App Stage"
+open "$(xcodebuild -project infinidream.xcodeproj -scheme "infinidream App Prod" \
+  -configuration Debug -showBuildSettings | awk '$1=="BUILT_PRODUCTS_DIR"{print $3}')/infinidream.app"
+```
+
+This builds incrementally into Xcode's DerivedData (shared with Xcode's own Run), with the
+screensaver inside and ad-hoc signing: about 10 s after a one-file change. `build.py` deletes
+`build/` and compiles everything twice (screensaver, then the archive), so it takes minutes:
+use it for release, stage or notarized builds. Quit a running copy before replacing the one
+it was opened from: moving the content folder restarts the app from its own bundle.
 
 **Windows** (MSVC + vcpkg + NSIS). Set `VCPKG_ROOT` to the `vcpkg/` checkout:
 

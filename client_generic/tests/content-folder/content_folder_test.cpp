@@ -302,6 +302,30 @@ static void TestMissingFolderAtStartup(const fs::path& work) {
     CHECK(PathManager::checkFolder(data / "content").empty());
 }
 
+// A folder used before and then moved away from: no dreams, but the info about dreams
+// and playlists and the lists infinidream wrote there. A move replaces them, rather than
+// refusing the folder as one that has content.
+static void TestLeftovers(const fs::path& work) {
+    g_case = "leftovers without dreams";
+    const fs::path from = work / "from", to = work / "to";
+    Fresh(from);
+    Fresh(to);
+    MakeContent(from, MB);
+    fs::create_directories(to / "mp4");
+    WriteFile(to / "json" / "dream" / "old.json", 100);
+    WriteFile(to / "evicted_uuids.json", 50);
+    WriteFile(to / "notes.txt", 10);
+
+    CHECK(!PathManager::hasContent(to));
+    CHECK(PathManager::checkMoveDestination(from, to).empty());
+    const auto result = PathManager::moveContent(from, to);
+    CHECK(result.ok);
+    CHECK(HasAllContent(to, MB));
+    CHECK(!fs::exists(to / "json" / "dream" / "old.json"));
+    CHECK(fs::exists(to / "notes.txt"));  // not infinidream's: left alone
+    CHECK(HasNoContent(from));
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::fprintf(stderr, "usage: %s <work folder> [<folder on another volume>]\n", argv[0]);
@@ -313,6 +337,7 @@ int main(int argc, char** argv) {
     TestSameDisk(work);
     TestRefusals(work);
     TestIntoSubfolder(work);
+    TestLeftovers(work);
     if (argc > 2) {
         const fs::path volume = fs::absolute(argv[2]);
         TestOtherDisk(work, volume);
