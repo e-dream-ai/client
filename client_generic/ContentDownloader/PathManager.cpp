@@ -161,11 +161,11 @@ void PathManager::initializePaths() {
             g_Log->Error("Content folder %s %s; using %s for now", m_rootPath.string().c_str(),
                          exists ? "isn't a folder" : "can't be found",
                          defaultRoot.string().c_str());
+            // Shown under the settings' content folder field, which names the folder.
             m_folderError = exists
-                ? "The content folder " + m_rootPath.string() + " isn't a folder. "
-                : "The content folder " + m_rootPath.string() +
-                      " can't be found. If it's on a drive, connect the drive and restart "
-                      "infinidream. ";
+                ? std::string("This content folder isn't a folder. ")
+                : std::string("This content folder can't be found. If it's on a drive, "
+                              "connect it and restart infinidream. ");
             m_folderError += "Until then, dreams are kept in " + defaultRoot.string() + ".";
             m_rootPath = defaultRoot;
         }
@@ -248,23 +248,36 @@ bool PathManager::sameFolder(const fs::path& a, const fs::path& b) {
     return SameFolder(a, b);
 }
 
-std::string PathManager::checkFolder(const fs::path& folder) {
+// The message as one sentence, and in parts when asked for.
+static std::string Message(PathManager::MessageParts* parts, std::string text, std::string lead,
+                           const fs::path& path = {}, std::string detail = {}) {
+    if (parts)
+        *parts = {std::move(lead), path, std::move(detail)};
+    return text;
+}
+
+std::string PathManager::checkFolder(const fs::path& folder, MessageParts* parts) {
     if (folder.empty())
-        return "No folder was chosen.";
+        return Message(parts, "No folder was chosen.", "No folder was chosen.");
     std::error_code ec;
     if (!fs::is_directory(folder, ec))
-        return folder.string() + " can't be found.";
+        return Message(parts, folder.string() + " can't be found.",
+                       "This folder can't be found:", folder);
     // The data folder holds the settings and logs: keep the content apart from them.
     const fs::path dataFolder = g_Settings()->Root();
     if (!dataFolder.empty() && SameFolder(folder, dataFolder))
-        return folder.string() + " is infinidream's data folder. Choose a folder inside it, "
-                                 "such as content, or somewhere else.";
+        return Message(parts,
+                       folder.string() + " is infinidream's data folder. Choose a folder "
+                                         "inside it, such as content, or somewhere else.",
+                       "This is infinidream's data folder:", folder,
+                       "Choose a folder inside it, such as content, or somewhere else.");
 
     const fs::path probe = folder / ".infinidream-write-test";
     {
         std::ofstream out(probe, std::ios::binary);
         if (!out)
-            return "Can't write to " + folder.string() + ".";
+            return Message(parts, "Can't write to " + folder.string() + ".",
+                           "Can't write to this folder:", folder);
     }
     fs::remove(probe, ec);
     return "";
@@ -285,22 +298,26 @@ std::uintmax_t PathManager::contentSize(const fs::path& folder) {
     return total;
 }
 
-std::string PathManager::checkMoveDestination(const fs::path& from, const fs::path& to) {
+std::string PathManager::checkMoveDestination(const fs::path& from, const fs::path& to,
+                                              MessageParts* parts) {
     if (SameFolder(from, to))
-        return "That's already the content folder.";
+        return Message(parts, "That's already the content folder.",
+                       "That's already the content folder.");
     // A new folder inside the current one is fine, but not inside what moves.
     for (const char* entry : kContentEntries)
-        if (SameFolder(to, from / entry) || IsInside(to, from / entry))
-            return "Choose a folder outside the current content folder's " +
-                   std::string(entry) + " folder.";
-    if (auto error = checkFolder(to); !error.empty())
+        if (SameFolder(to, from / entry) || IsInside(to, from / entry)) {
+            const std::string text = "Choose a folder outside the current content folder's " +
+                                     std::string(entry) + " folder.";
+            return Message(parts, text, text);
+        }
+    if (auto error = checkFolder(to, parts); !error.empty())
         return error;
-    std::error_code ec;
-    for (const char* entry : kContentEntries) {
-        const fs::path target = to / entry;
-        if (fs::exists(target, ec) && !IsEmptyDirectory(target))
-            return to.string() + " already has infinidream content in it.";
-    }
+    // Dreams there can't be merged with these. Without dreams, what's left (info about
+    // dreams and playlists, the lists of dislikes and plays) is only what infinidream wrote
+    // while using the folder before; the move replaces it.
+    if (hasContent(to))
+        return Message(parts, to.string() + " already has infinidream content in it.",
+                       "This folder already has infinidream content in it:", to);
     return "";
 }
 
@@ -327,10 +344,12 @@ PathManager::MoveResult PathManager::moveContent(const fs::path& from, const fs:
     for (const char* entry : kContentEntries) {
         if (fs::exists(from / entry, ec))
             entries.emplace_back(entry);
-        // Empty folders left at the destination, e.g. by an earlier run there, would
-        // stop a rename; nothing is lost by removing them.
-        if (IsEmptyDirectory(to / entry))
-            fs::remove(to / entry, ec);
+        // What an earlier run there left, with no dreams (checkMoveDestination): it would
+        // stop a rename, and the move brings a current copy of all of it.
+        if (fs::exists(to / entry, ec)) {
+            g_Log->Info("Replacing %s left in %s", entry, to.string().c_str());
+            RemoveAll(to / entry);
+        }
     }
 
     // On the same disk, rename. Only the first rename tells whether the disks differ;
@@ -371,10 +390,10 @@ PathManager::MoveResult PathManager::moveContent(const fs::path& from, const fs:
     const std::uintmax_t total = contentSize(from);
     const fs::space_info space = fs::space(to, ec);
     if (!ec && space.available < total + kMoveMarginBytes) {
-        const std::string detail = "Moving the dreams (" + FormatBytes(total) + ") needs " +
-                                   FormatBytes(total + kMoveMarginBytes) +
-                                   " free, to leave some to spare, and only " +
-                                   FormatBytes(space.available) + " is free.";
+        // What's needed includes a little to spare (kMoveMarginBytes).
+        const std::string detail = "Moving the dreams needs " +
+                                   FormatBytes(total + kMoveMarginBytes) + " but only " +
+                                   FormatBytes(space.available) + " is available.";
         fail("There isn't enough room in " + to.string() + ". " + detail,
              "There isn't enough room in:", to, detail, /*noSpace=*/true);
         g_Log->Error("Move: %s", result.error.c_str());

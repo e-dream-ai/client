@@ -42,9 +42,18 @@ public:
     // Whether a and b are the same folder, even spelled differently.
     static bool sameFolder(const std::filesystem::path& a, const std::filesystem::path& b);
 
+    // A message in parts, for a dialog that puts the folder on its own line: `lead`, then
+    // `path` (may be empty), then `detail` (may be empty).
+    struct MessageParts {
+        std::string lead;
+        std::filesystem::path path;
+        std::string detail;
+    };
+
     // Why `folder` can't be the content folder (not a folder, can't be written);
-    // empty if it can.
-    static std::string checkFolder(const std::filesystem::path& folder);
+    // empty if it can. `parts`, if given, gets the same message in parts.
+    static std::string checkFolder(const std::filesystem::path& folder,
+                                   MessageParts* parts = nullptr);
 
     // Whether `folder` already holds content: an index or a dream.
     static bool hasContent(const std::filesystem::path& folder);
@@ -52,9 +61,11 @@ public:
     // Bytes of content in `folder` (what a move would copy).
     static std::uintmax_t contentSize(const std::filesystem::path& folder);
 
-    // Why the content of `from` can't be moved to `to`; empty if it can.
+    // Why the content of `from` can't be moved to `to`; empty if it can. `parts`, if
+    // given, gets the same message in parts.
     static std::string checkMoveDestination(const std::filesystem::path& from,
-                                            const std::filesystem::path& to);
+                                            const std::filesystem::path& to,
+                                            MessageParts* parts = nullptr);
 
     struct MoveResult {
         bool ok = false;

@@ -46,6 +46,7 @@
     // Red lines on the Disk tab: a disk problem, and a content folder problem (#603).
     IBOutlet NSTextField* diskErrorText;
     IBOutlet NSTextField* contentFolderErrorText;
+    IBOutlet NSButton* useDefaultContentFolderButton;
     IBOutlet NSButton* debugLog;
 
     IBOutlet NSTextField* membershipText;
