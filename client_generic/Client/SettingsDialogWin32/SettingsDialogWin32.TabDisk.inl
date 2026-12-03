@@ -13,7 +13,7 @@ ImGui::BeginChild("disk_cache_group", ImVec2(contentWidth, cacheGroupHeight), fa
 
 const float bodyInset = S(18.f);
 const float colGap = S(20.f);
-// Right column wide enough for "Max. disk space:" header, "Unlimited" radio,
+// Right column wide enough for the "Storage limit" header, "Unlimited" radio,
 // and the "[NN] GB" radio + input row.
 const float rightColW = S(200.f);
 const float leftColW = contentWidth - rightColW - bodyInset * 2.f - colGap;
@@ -34,6 +34,22 @@ ImGui::SetCursorPosX(bodyInset);
 ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(8.f));
 ImGui::TextUnformatted(usageText);
 
+// In red: a disk problem the downloader found, and one with the content folder, the one
+// in use or the one just chosen (#603, #925).
+const DiskErrors diskErrors = CurrentDiskErrors();
+for (const std::string* error : {&diskErrors.disk, &diskErrors.folder})
+{
+    if (error->empty())
+        continue;
+    ImGui::SetCursorPosX(bodyInset);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(4.f));
+    ImGui::PushTextWrapPos(bodyInset + leftColW);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.86f, 0.18f, 0.16f, 1.f));
+    ImGui::TextWrapped("%s", error->c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+}
+
 // Right column: bordered group containing the disk usage limit controls.
 const float rightX = bodyInset + leftColW + colGap;
 const float rowGap = S(6.f);
@@ -46,7 +62,7 @@ ImGui::BeginChild("disk_usage_limit_box", ImVec2(rightColW, limitBoxH), true,
 ImGui::SetCursorPos(ImVec2(boxInset, S(6.f)));
 if (g_boldUiFont)
     ImGui::PushFont(g_boldUiFont);
-ImGui::TextUnformatted("Disk usage limit");
+ImGui::TextUnformatted("Storage limit");
 if (g_boldUiFont)
     ImGui::PopFont();
 
@@ -62,8 +78,9 @@ ImGui::AlignTextToFramePadding();
 ImGui::BeginDisabled(g_unlimitedCache);
 ImGui::PushItemWidth(S(72.f));
 ImGui::InputInt("##max_cache_gb", &g_cacheSizeGb, 0, 0, ImGuiInputTextFlags_CharsDecimal);
-if (g_cacheSizeGb < 0)
-    g_cacheSizeGb = 0;
+// At least 1 GB: no dreams at all is what Unlimited's opposite would mean, and isn't offered.
+if (g_cacheSizeGb < 1)
+    g_cacheSizeGb = 1;
 DrawFocusedInputDecoration(ImGui::IsItemActive() || ImGui::IsItemFocused());
 ImGui::PopItemWidth();
 ImGui::EndDisabled();

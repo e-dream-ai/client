@@ -20,7 +20,7 @@ Moving the content to a new folder is tested by ../content-folder/run.py.
     venv/bin/python content_folder_test.py --app ".../infinidream.app/Contents/MacOS/infinidream"
     venv/bin/python content_folder_test.py --app ... --case missing
 
-Mac only for now. The client opens a window, and the screen must stay unlocked.
+The client opens a window, and the screen must stay unlocked.
 """
 import argparse
 import json
@@ -122,6 +122,16 @@ def snapshot(folder):
 
 
 def set_writable(folder, writable):
+    if sys.platform == "win32":
+        # The read-only attribute doesn't stop anyone creating files in a folder; deny
+        # Everyone writing and deleting what is inside (DC; denying D too would stop listing
+        # the folder), inherited by all inside, as for a read-only share.
+        import subprocess
+        change = (["/remove:d", "*S-1-1-0"] if writable
+                  else ["/deny", "*S-1-1-0:(OI)(CI)(WD,AD,WEA,WA,DC)"])
+        subprocess.run(["icacls", str(folder), *change, "/T", "/C", "/Q"],
+                       check=True, capture_output=True)
+        return
     paths = [folder, *folder.rglob("*")]
     for path in paths if writable else reversed(paths):  # a folder's contents before it
         if path.is_dir():

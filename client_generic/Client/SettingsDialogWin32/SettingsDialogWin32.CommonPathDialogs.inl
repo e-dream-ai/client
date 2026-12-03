@@ -51,7 +51,14 @@ static bool ChooseContentFolder(char* outBuf, size_t outSize)
 
     if (outBuf && outBuf[0] != '\0')
     {
-        const std::wstring folder = Utf8ToWidePath(std::string(outBuf));
+        // Open on the folder that holds the content folder, where a new one would go (#603).
+        std::filesystem::path current =
+            std::filesystem::path(Utf8ToWidePath(std::string(outBuf))).lexically_normal();
+        if (!current.has_filename())
+            current = current.parent_path();  // a trailing backslash
+        const std::wstring folder = current.has_parent_path() && current.parent_path() != current
+                                        ? current.parent_path().wstring()
+                                        : current.wstring();
         if (!folder.empty())
         {
             IShellItem* item = nullptr;

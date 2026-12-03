@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Running out of disk space (#903): full at launch, and filling up while playing.
 
-Each case puts the client's data folder on a small RAM disk (INFINIDREAM_DATA_DIR), so the
+Each case puts the client's data folder on a small volume (INFINIDREAM_DATA_DIR), so the
 real disk and install are never touched, and fills the disk with a filler file.
 
 Cases:
@@ -18,12 +18,13 @@ Cases:
                       anything) and sit on the buffering moon.
   full-resuming-uncached  the same, with the client last playing the uncached dream.
 
-In fills-while-playing and the two cached cases the Logs folder is linked off the RAM disk, so the harness can
+In fills-while-playing and the two cached cases the Logs folder is linked off the small volume, so the harness can
                       still read its heartbeats while the disk is full.
 
     venv/bin/python disk_full_test.py --app ".../infinidream.app/Contents/MacOS/infinidream"
 
-Mac only for now (a RAM disk from hdiutil). The client opens a window, and the screen must
+The volumes come from small_volume.py: RAM disks on the Mac, VHDXs on Windows (see there
+for administrator rights). The client opens a window, and the screen must
 stay unlocked.
 """
 import argparse
@@ -39,10 +40,11 @@ import time
 from pathlib import Path
 
 import harness as h
+import small_volume
 
 MB = 1024 * 1024
 LAUNCH_SECONDS = 20       # how long full-at-launch watches the client
-DISK_MB = 96              # fills-while-playing: the RAM disk
+DISK_MB = 96              # fills-while-playing: the small volume
 ROOM_MB = 40              # fills-while-playing: free at launch, less than the dreams served
 FULL_TIMEOUT = 180        # for the downloads to fill the disk
 PLAY_ON_SECONDS = 30      # how long the client must keep playing once the disk is full
@@ -50,27 +52,17 @@ RESUME_TIMEOUT = 120      # for a download to complete after space is freed (it 
 FULL_BYTES = 2 * MB       # "full": less than this left
 
 
-def create_ram_disk(name, size_bytes):
-    attach = subprocess.run(["hdiutil", "attach", "-nomount", f"ram://{size_bytes // 512}"],
-                            capture_output=True, text=True)
-    if attach.returncode:
-        raise h.Failed(f"hdiutil attach failed: {attach.stderr.strip()}")
-    device = attach.stdout.split()[0]
-    erase = subprocess.run(["diskutil", "erasevolume", "HFS+", name, device],
-                           capture_output=True, text=True)
-    if erase.returncode:
-        subprocess.run(["hdiutil", "detach", device, "-force"], capture_output=True)
-        raise h.Failed(f"diskutil erasevolume failed: {erase.stderr.strip()}")
-    return device, Path("/Volumes") / name
-
-
-def eject(device):
-    subprocess.run(["hdiutil", "detach", device, "-force"], capture_output=True)
-
-
 def free_bytes(path):
-    stat = os.statvfs(path)
-    return stat.f_bavail * stat.f_frsize
+    return small_volume.free_bytes(path)
+
+
+def link_logs(data, logs):
+    """Points data/Logs at a folder off the full disk, so heartbeats can still be read."""
+    if sys.platform == "win32":
+        import _winapi
+        _winapi.CreateJunction(str(logs), str(data / "Logs"))  # no admin needed, unlike a symlink
+    else:
+        link_logs(data, logs)
 
 
 def fill(path, leave):
@@ -163,8 +155,8 @@ def check_videos(name, run, media_dir):
 
 def full_at_launch(args, work):
     name = "full-at-launch"
-    device, volume = create_ram_disk(f"idream-full-{os.getpid()}", 16 * MB)
-    try:
+    with small_volume.Volumes({"full": 16}) as volumes:
+        volume = volumes["full"]
         # Room for the harness's settings.json, then nothing.
         fill(volume, 256 * 1024)
         run = h.Run(work / name, args.app, args.media_dir, data_dir=volume / "data")
@@ -203,14 +195,12 @@ def full_at_launch(args, work):
         if run.client:
             h.verify_process(run)
             check_no_temp_saves(name, run.data)
-    finally:
-        eject(device)
 
 
 def check_disk_log(name, log):
     """The red indicator only says "Disk full"; the log must say where and why (#903)."""
     lines = [line for line in log.splitlines() if "Disk state: full" in line]
-    detail = re.compile(r"Disk state: full \((/\S+: \d+ bytes free, \d+ needed|/\S+\.tmp: .+)\)")
+    detail = re.compile(r"Disk state: full \((.+: \d+ bytes free, \d+ needed|.+\.tmp: .+)\)")
     h.check(f"{name}: the disk-full log line names the folder and the free space or error",
             bool(lines) and all(detail.search(line) for line in lines), lines[0] if lines else "none")
     # A download that hit the full disk logs its file and the system's error.
@@ -224,13 +214,13 @@ def check_disk_log(name, log):
 
 def fills_while_playing(args, work):
     name = "fills-while-playing"
-    device, volume = create_ram_disk(f"idream-fill-{os.getpid()}", DISK_MB * MB)
-    try:
+    with small_volume.Volumes({"fill": DISK_MB}) as volumes:
+        volume = volumes["fill"]
         data = volume / "data"
         logs = work / name / "logs"
         logs.mkdir(parents=True)
         data.mkdir()
-        (data / "Logs").symlink_to(logs)
+        link_logs(data, logs)
         filler = fill(volume, ROOM_MB * MB)
         print(f"{free_bytes(volume) // MB} MB free at launch", flush=True)
         os.environ["INFINIDREAM_MIN_FREE_BYTES"] = str(MB)
@@ -280,8 +270,6 @@ def fills_while_playing(args, work):
             check_videos(name, run, args.media_dir)
             check_json_files(name, data)
             check_no_temp_saves(name, data)
-    finally:
-        eject(device)
 
 
 def warm_cache(args, work, dreams):
@@ -310,14 +298,14 @@ def full_with_cache(args, work, name, resume):
     first = h.first_dream(args.media_dir, h.load_dreams(args.media_dir, dreams, 900))["uuid"]
     (content / "mp4" / f"{first}.mp4").unlink()  # still listed in diskcached.json, as for real
     cached = {p.stem for p in (content / "mp4").glob("*.mp4")}
-    device, volume = create_ram_disk(f"idream-{name}-{os.getpid()}", 128 * MB)
-    try:
+    with small_volume.Volumes({"cache": 128}) as volumes:
+        volume = volumes["cache"]
         data = volume / "data"
         data.mkdir()
         shutil.copytree(content, data / "content")
         logs = work / name / "logs"  # off the full disk, so heartbeats can be read
         logs.mkdir()
-        (data / "Logs").symlink_to(logs)
+        link_logs(data, logs)
         fill(volume, 256 * 1024)  # room for the harness's settings.json, then nothing
         run = h.Run(work / name / "run", args.app, args.media_dir, screenshots=False,
                     data_dir=data, server_args=("--dreams", str(dreams)),
@@ -340,8 +328,6 @@ def full_with_cache(args, work, name, resume):
         if run.client:
             h.verify_process(run)
             check_no_temp_saves(name, run.data)
-    finally:
-        eject(device)
 
 
 CASES = {"full-at-launch": full_at_launch, "fills-while-playing": fills_while_playing,
@@ -358,8 +344,6 @@ def main():
     parser.add_argument("--case", action="append", choices=list(CASES), help="run only these")
     parser.add_argument("--keep", action="store_true", help="keep the run folder even if it passes")
     args = parser.parse_args()
-    if sys.platform != "darwin":
-        sys.exit("Mac only for now: it needs a RAM disk from hdiutil.")
     h.resolve_media(args)
     if h.screen_locked():
         sys.exit("The screen is locked, which stops the render loop. Unlock it and run again.")

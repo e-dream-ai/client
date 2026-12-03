@@ -11,9 +11,12 @@
 #include "Settings.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <chrono>
 #include <functional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -40,6 +43,23 @@ static void WriteFile(const fs::path& p, std::size_t bytes, char fill = 'x') {
         out.write(chunk.data(), static_cast<std::streamsize>(n));
         bytes -= n;
     }
+}
+
+// Makes a folder unwritable, or writable again. On Windows the read-only attribute
+// doesn't stop anyone creating files in a folder; denying the user the right to add
+// files does, as for a folder in Program Files or a read-only share.
+static void SetWritable(const fs::path& folder, bool writable) {
+#ifdef _WIN32
+    const std::string command =
+        "icacls \"" + folder.string() + "\" " +
+        (writable ? std::string("/remove:d *S-1-1-0") : std::string("/deny *S-1-1-0:(AD,WD)")) +
+        " >nul";
+    if (std::system(command.c_str()) != 0)
+        std::fprintf(stderr, "icacls failed: %s\n", command.c_str());
+#else
+    fs::permissions(folder, writable ? fs::perms::owner_all
+                                     : fs::perms::owner_read | fs::perms::owner_exec);
+#endif
 }
 
 static bool Contains(const std::string& haystack, const char* needle) {
@@ -138,9 +158,9 @@ static void TestRefusals(const fs::path& work) {
     // A folder that can't be written.
     const fs::path locked = work / "locked";
     Fresh(locked);
-    fs::permissions(locked, fs::perms::owner_read | fs::perms::owner_exec);
+    SetWritable(locked, false);
     CHECK(Contains(PathManager::checkFolder(locked), "Can't write"));
-    fs::permissions(locked, fs::perms::owner_all);
+    SetWritable(locked, true);
 }
 
 // The content loose in a folder (as when the data folder itself was chosen) moves into
@@ -227,8 +247,14 @@ static void TestRunsOutPartway(const fs::path& work, const fs::path& volume) {
     CHECK(Contains(result.error, "ran out of space"));
     CHECK(HasNoContent(to));       // the partial copy is gone
     CHECK(HasAllContent(from, 4 * MB));  // and the originals untouched
+    const auto filledFree = fs::space(volume).available;
     fs::remove(filler);
     fs::remove_all(to);
+    // On Windows a deleted file's space comes back only once every handle on it is
+    // closed, and Defender may still be scanning a file this new and big: wait, so the
+    // next case doesn't find the disk still full.
+    for (int i = 0; i < 600 && fs::space(volume).available < filledFree + 100 * MB; i++)
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
 }
 
 static void TestCancel(const fs::path& work, const fs::path& volume) {
@@ -244,6 +270,8 @@ static void TestCancel(const fs::path& work, const fs::path& volume) {
     });
     CHECK(!result.ok);
     CHECK(result.cancelled);
+    if (!result.cancelled)
+        std::fprintf(stderr, "  error: %s\n", result.error.c_str());
     CHECK(HasNoContent(to));
     CHECK(HasAllContent(from, 4 * MB));
     fs::remove_all(to);
