@@ -777,6 +777,41 @@ void CPlayer::Stop()
 
 /*
  */
+// Closes the clips, and with them their video files, so the content folder can move
+// (#603): Windows can't rename or delete a file that's open. Returns the dream and frame
+// that were playing, for EnqueuePlayDream if the move doesn't happen. Not from the render
+// thread: it takes m_UpdateMutex and waits for the decoders to close.
+std::pair<std::string, int64_t> CPlayer::ReleaseClips()
+{
+    std::pair<std::string, int64_t> playing{"", -1};
+    {
+        writer_lock lock(m_UpdateMutex);
+        for (auto* clip : {&m_currentClip, &m_nextClip})
+        {
+            if (!*clip)
+                continue;
+            if (clip == &m_currentClip)
+            {
+                playing = {(*clip)->GetClipMetadata().dreamData.uuid,
+                           static_cast<int64_t>((*clip)->GetCurrentFrameIdx())};
+                MarkPlayEnd("content_move");
+            }
+            if ((*clip)->GetClipMetadata().path.substr(0, 4) == "http")
+                (*clip)->GetDecoder()->signalShutdown();
+            destroyClipAsync(std::move(*clip));
+            *clip = nullptr;
+        }
+        m_nextDreamDecision = std::nullopt;
+        m_isTransitioning = false;
+        m_PreloadingNextClip = false;
+        m_PreloadingDreamUUID.clear();
+    }
+    if (!waitForClipDestroys(std::chrono::seconds(5)))
+        g_Log->Warning("Clips still closing after 5 s; the content move may find files open");
+    g_Log->Info("Released the clips (was playing %s)", playing.first.c_str());
+    return playing;
+}
+
 bool CPlayer::Shutdown(void)
 {
     g_Log->Info("CPlayer::Shutdown()\n");

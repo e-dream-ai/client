@@ -11,6 +11,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
+#include <algorithm>
+#include <filesystem>
+#include <thread>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,11 +36,14 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 #include "Settings.h"
 #include "storage.h"
 #include "CacheManager.h"
+#include "ContentDownloader.h"
+#include "PathManager.h"
 #include "client.h"
 #include "ThemeWin32.h"
 
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "shlwapi.lib")
 
 namespace {
 
@@ -524,6 +530,7 @@ static void ShowAuthWarningDialog(const AuthDialogContent& content)
 #include "SettingsDialogWin32/SettingsDialogWin32.CommonTextUi.inl"
 
 #include "SettingsDialogWin32/SettingsDialogWin32.CommonPathDialogs.inl"
+#include "SettingsDialogWin32/SettingsDialogWin32.ContentFolder.inl"
 #include "SettingsDialogWin32/SettingsDialogWin32.CommonSettingsState.inl"
 #include "SettingsDialogWin32/SettingsDialogWin32.DialogLifecycle.inl"
 
@@ -555,11 +562,14 @@ static void DrawAdvancedTab()
 static void DrawSettingsDialog(float viewportW, float viewportH)
 {
     const float targetWidth = S(541.f);   // Match macOS settings dialog content width.
-    const float targetHeight = S(390.f);  // Match macOS settings dialog content height.
+    // Match macOS settings dialog content height, plus the version line under the
+    // buttons (#603), as on the Mac.
+    const float versionLineHeight = ImGui::GetTextLineHeight() + S(4.f);
+    const float targetHeight = S(390.f) + versionLineHeight;
     const float windowWidth = (viewportW > (targetWidth + S(64.f))) ? targetWidth : (viewportW - S(32.f));
     const float windowHeight = (viewportH > (targetHeight + S(64.f))) ? targetHeight : (viewportH - S(32.f));
     const ImVec2 windowSize((windowWidth < S(460.f)) ? S(460.f) : windowWidth,
-                            (windowHeight < S(340.f)) ? S(340.f) : windowHeight);
+                            (windowHeight < S(340.f) + versionLineHeight) ? S(340.f) + versionLineHeight : windowHeight);
     ImGui::SetNextWindowSize(windowSize, ImGuiCond_Always);
     ImGui::SetNextWindowPos(ImVec2((viewportW - windowSize.x) * 0.5f, (viewportH - windowSize.y) * 0.5f),
                             ImGuiCond_Always);
@@ -588,7 +598,8 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
     if (ImGui::Begin("##SettingsDialog", nullptr, flags))
     {
-        const float footerHeight = S(44.f);
+        const float buttonRowHeight = S(44.f);
+        const float footerHeight = buttonRowHeight + versionLineHeight;
         const float separatorReserve = ImGui::GetStyle().ItemSpacing.y + S(2.f);
         float contentHeight = ImGui::GetContentRegionAvail().y - footerHeight - separatorReserve;
         if (contentHeight < S(120.f))
@@ -666,18 +677,25 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
         {
             const float helpButtonSize = S(20.f);
             const float closeButtonWidth = S(78.f);
+            const float buttonGap = S(8.f);
             const float closeButtonHeight = S(24.f);
             const float originX = ImGui::GetCursorPosX();
             const float contentWidth = ImGui::GetContentRegionAvail().x;
-            const float contentHeight = ImGui::GetContentRegionAvail().y;
-            const float rowCenterY = ImGui::GetCursorPosY() + (contentHeight * 0.5f);
+            // The buttons, then the version line under them.
+            const float rowTopY = ImGui::GetCursorPosY();
+            const float rowCenterY = rowTopY + (buttonRowHeight * 0.5f);
             const float buttonY = rowCenterY - (closeButtonHeight * 0.5f);
-            const float textY = rowCenterY - (ImGui::GetTextLineHeight() * 0.5f);
             const float closeX = originX + contentWidth - closeButtonWidth;
 
-            // Once signed in, Close is the default button (blue, Return); while signed out,
+            // Cancel closes without saving; OK saves, on only when a setting changed (#603).
+            ImGui::SetCursorPos(ImVec2(closeX - closeButtonWidth - buttonGap, buttonY));
+            if (ImGui::Button("Cancel", ImVec2(closeButtonWidth, closeButtonHeight)))
+                CloseDialog(false);
+
+            // Once signed in, OK is the default button (blue, Return); while signed out,
             // Send Code / Validate on the Account tab hold that role.
-            const bool closeIsDefault = EDreamClient::IsLoggedIn();
+            const bool changed = SettingsChanged();
+            const bool closeIsDefault = EDreamClient::IsLoggedIn() && changed;
             if (closeIsDefault)
             {
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 1.00f, 1.00f));
@@ -688,8 +706,10 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
                     ImGui::PushFont(g_boldUiFont);
             }
             ImGui::SetCursorPos(ImVec2(closeX, buttonY));
-            if (ImGui::Button("Close", ImVec2(closeButtonWidth, closeButtonHeight)))
-                CloseDialog(true);
+            ImGui::BeginDisabled(!changed);
+            if (ImGui::Button("OK", ImVec2(closeButtonWidth, closeButtonHeight)))
+                OkPressed();
+            ImGui::EndDisabled();
             if (closeIsDefault)
             {
                 if (g_boldUiFont)
@@ -704,8 +724,7 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
                 PlatformUtils::OpenURLExternally(kUrlHelp);
             ImGui::PopStyleVar(2);
 
-            ImGui::SameLine();
-            ImGui::SetCursorPosY(textY);
+            ImGui::SetCursorPos(ImVec2(originX, rowTopY + buttonRowHeight));
             ImGui::TextDisabled("%s", g_versionText.c_str());
         }
         ImGui::EndChild();
@@ -714,15 +733,30 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
     ImGui::PopStyleColor(13);
     ImGui::PopStyleVar(4);
 
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-        CloseDialog(true);
+    // While a question is up, its own buttons take Escape and Return.
+    if (!AskingSomething())
+    {
+        // Escape cancels, closing without saving (#603).
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+            CloseDialog(false);
 
-    // Return activates the default button. Skip it while a text field has focus or keyboard
-    // nav has a visibly focused widget, so Return still means "press this" there.
-    const ImGuiIO& io = ImGui::GetIO();
-    if (EDreamClient::IsLoggedIn() && !io.WantTextInput && !io.NavVisible &&
-        (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
-        CloseDialog(true);
+        // Return activates the default button: OK, or closes when nothing changed. Skip it
+        // while a text field has focus or keyboard nav has a visibly focused widget, so
+        // Return still means "press this" there.
+        const ImGuiIO& io = ImGui::GetIO();
+        if (EDreamClient::IsLoggedIn() && !io.WantTextInput && !io.NavVisible &&
+            (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
+        {
+            if (SettingsChanged())
+                OkPressed();
+            else
+                CloseDialog(false);
+        }
+    }
+
+    // After the keys above, so the Escape that cancels a question doesn't also close the
+    // settings.
+    DrawAskPopup(viewportW);
 }
 
 } // namespace
@@ -730,6 +764,9 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
 void SettingsDialogWin32_DismissWithoutSaveForExternalOverlay()
 {
     if (!g_overlayAllowed.load(std::memory_order_acquire))
+        return;
+    // A move finishes only while the settings draw; the app is quitting once restarting.
+    if (g_ask == Ask::Moving || g_ask == Ask::Restarting)
         return;
     DismissSettingsWithoutSaveImpl();
 }
@@ -778,8 +815,9 @@ void SettingsDialogWin32_Toggle()
     if (SettingsDialogWin32_HasPendingOrVisible())
     {
         g_showRequested.store(false, std::memory_order_release);
-        if (g_visible.load(std::memory_order_acquire))
-            CloseDialog(true);
+        // Not in the middle of a move or a question; otherwise like Cancel.
+        if (g_visible.load(std::memory_order_acquire) && !AskingSomething())
+            CloseDialog(false);
         return;
     }
     OnShowPreferencesRequested();

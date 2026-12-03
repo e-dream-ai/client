@@ -368,6 +368,10 @@ class CPlayer : public Base::CSingleton<CPlayer>
     // Get the PlaylistManager
     PlaylistManager& GetPlaylistManager() { return *m_playlistManager; }
     
+    // Closes the clips and their files, for moving the content folder (#603); returns the
+    // dream and frame that were playing. Not from the render thread.
+    std::pair<std::string, int64_t> ReleaseClips();
+
     void PlayDreamNow(std::string_view _uuid, int64_t frameNumber,
                       std::string_view endReason = "play_dream");
     void EnqueuePlayDream(std::string uuid, int64_t frameNumber = -1);

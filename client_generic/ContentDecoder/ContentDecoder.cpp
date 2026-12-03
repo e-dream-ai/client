@@ -56,6 +56,22 @@ std::mutex CContentDecoder::s_RenameMutex;
 // when one takes most of a 60 Hz refresh.
 static constexpr double kSlowDecodeStepMs = 10.0;
 
+#if defined(WIN32) || defined(_WIN32) || defined(_WIN64)
+// INFINIDREAM_SOFTWARE_DECODE=1 decodes on the CPU instead of D3D11VA, to tell a
+// GPU decode problem from anything else.
+static bool SoftwareDecodeRequested()
+{
+    static const bool requested = [] {
+        const char* value = std::getenv("INFINIDREAM_SOFTWARE_DECODE");
+        const bool on = value && *value && std::string(value) != "0";
+        if (on)
+            g_Log->Info("INFINIDREAM_SOFTWARE_DECODE is set: decoding on the CPU");
+        return on;
+    }();
+    return requested;
+}
+#endif
+
 #ifdef LINUX_GNU
 // Prefer AV_PIX_FMT_VULKAN when the codec offers it; otherwise take the first
 // software format in the list. FFmpeg only offers it when its Vulkan hwaccel
@@ -690,7 +706,7 @@ bool CContentDecoder::Open()
     // (see s_IdleCodecContexts); only a new one needs the setup below.
     bool reusedCodecContext = false;
 #if defined(WIN32) || defined(_WIN32) || defined(_WIN64)
-    if (m_d3d11Device)
+    if (m_d3d11Device && !SoftwareDecodeRequested())
     {
         ovi->m_pVideoCodecContext =
             TakeIdleCodecContext(MakeCodecKey(codecPar, m_d3d11Device.Get()));
@@ -752,7 +768,7 @@ bool CContentDecoder::Open()
     {
         g_Log->Info("Reusing an open D3D11VA decoder");
     }
-    else if (m_d3d11Device)
+    else if (m_d3d11Device && !SoftwareDecodeRequested())
     {
         AVBufferRef* hwDevCtxBuf = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA);
         if (hwDevCtxBuf)
@@ -812,6 +828,10 @@ bool CContentDecoder::Open()
         {
             g_Log->Warning("av_hwdevice_ctx_alloc(D3D11VA) failed; falling back to software decode");
         }
+    }
+    else if (m_d3d11Device)
+    {
+        g_Log->Info("Software decode (INFINIDREAM_SOFTWARE_DECODE)");
     }
     else
     {

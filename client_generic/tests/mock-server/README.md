@@ -109,13 +109,14 @@ Windows (see "On Windows").
   `infinidream.ai/` for the first user, `infinidream.ai-<username>/` for any other. Also that it
   makes the folder private, takes its lock in `lock`, and survives a read-only content folder
   (#902). About two minutes.
-- `disk_full_test.py` (Mac only) puts the data folder on a small RAM disk. Full at launch: the
+- `disk_full_test.py` (Mac and Windows) puts the data folder on a small volume from
+  `small_volume.py`: a RAM disk on the Mac, a VHDX on Windows (see "On Windows"). Full at launch: the
   client must keep running, connect, and show the logo with the red "Disk full" indicator (#664).
   Filling up while playing: it must keep playing (#669), leave no truncated video or broken
   JSON, stop downloading until its next check, and download again once space is freed (#903).
   `INFINIDREAM_MIN_FREE_BYTES` lowers the 5 GB free-space floor so a small disk can fill up.
   About four minutes.
-- `content_folder_test.py` (Mac only) sets the content folder (`settings.content.sheepdir`).
+- `content_folder_test.py` (Mac and Windows) sets the content folder (`settings.content.sheepdir`).
   An existing folder must get the dreams. A missing one, like a folder on an unplugged drive,
   must not be created; the client logs it, plays anyway, and keeps dreams in the default folder
   until it's back (#603, #925). The same for a file in place of the folder, and for an empty
@@ -167,10 +168,23 @@ turns those off (the reports are still written) and
 
 ### On Windows
 
-All 18 tests have been run on Windows (Release | x64 build).
+All 18 tests have been run on Windows (Release | x64 build), and since then `disk_full_test.py`
+and `content_folder_test.py`; `data_root_test.py` is Mac only (Windows keeps each user's data in
+their own `%LOCALAPPDATA%`).
 You need Python 3 and `ffprobe` (`winget install Gyan.FFmpeg`). The video cache defaults to
 `%LOCALAPPDATA%\Infinidream\content\mp4`, and the real-installs check looks at
 `%LOCALAPPDATA%\Infinidream` and `Infinidream-stage`.
+
+The disk tests (`disk_full_test.py`, `../content-folder/run.py`) need small volumes:
+`small_volume.py` makes VHDXs in `%LOCALAPPDATA%\infinidream-test-volumes`, mounted on folders
+there, and leaves them attached until a reboot, so later runs reuse them without asking.
+Attaching needs an administrator: a UAC prompt the first time after a boot. To never be asked,
+run `python small_volume.py --install` once yourself (one prompt): it registers two scheduled
+tasks that attach and detach exactly these volumes as administrator, from
+`%ProgramData%\infinidream-test-volumes`, which only administrators can change. It is a
+standing way around UAC for these volumes, so it's your choice; `--uninstall` removes it.
+`--detach` removes the volumes. On Windows a deleted file's space can take a while to come back
+(Defender scans new files), so the tests wait for it after emptying a volume.
 
 ```bat
 python -m venv venv

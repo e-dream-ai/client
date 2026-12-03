@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <sddl.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -184,14 +185,41 @@ class CElectricSheep_Win32 : public CElectricSheep
         return false;
     }
 
+    // The instance mutex guards this user's data folder (%LOCALAPPDATA%), so it's per
+    // user: the user's SID is in its name. It was one Global name for the machine, so a
+    // second signed-in user (fast user switching) found the first one's copy and ran
+    // offline in busy mode, without even a log (the Windows side of #902). Still Global,
+    // so the same user's copies in other sessions (a remote desktop) see each other.
+    static std::string InstanceMutexName()
+    {
+#if defined(_DEBUG) || defined(DEBUG)
+        std::string name = "Global\\{" CLIENT_VERSION_PRETTY "-stage}";
+#else
+        std::string name = "Global\\{" CLIENT_VERSION_PRETTY "}";
+#endif
+        HANDLE token = nullptr;
+        if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        {
+            DWORD size = 0;
+            GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+            std::vector<BYTE> buffer(size);
+            LPSTR sid = nullptr;
+            if (size && GetTokenInformation(token, TokenUser, buffer.data(), size, &size) &&
+                ConvertSidToStringSidA(reinterpret_cast<TOKEN_USER*>(buffer.data())->User.Sid,
+                                       &sid))
+            {
+                name += "-";
+                name += sid;
+                LocalFree(sid);
+            }
+            CloseHandle(token);
+        }
+        return name;
+    }
+
   public:
     CElectricSheep_Win32()
-        : CElectricSheep(),
-#if defined(_DEBUG) || defined(DEBUG)
-          g_SingleInstanceObj("Global\\{" CLIENT_VERSION_PRETTY "-stage}")
-#else
-          g_SingleInstanceObj("Global\\{" CLIENT_VERSION_PRETTY "}")
-#endif
+        : CElectricSheep(), g_SingleInstanceObj(InstanceMutexName().c_str())
     {
         printf("CElectricSheep_Win32()\n");
         m_bAllowFKey = false;
@@ -454,6 +482,7 @@ class CElectricSheep_Win32 : public CElectricSheep
 
         std::string tmp = "Working dir: " + m_WorkingDir;
         g_Log->Info(tmp.c_str());
+        g_Log->Info("Data folder: %s", m_AppData.c_str());
         g_Log->Info("Commandline: %s", GetCommandLineA());
 
         _chdir(m_WorkingDir.c_str());

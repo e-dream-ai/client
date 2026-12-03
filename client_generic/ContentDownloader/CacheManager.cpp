@@ -32,6 +32,16 @@ namespace fs = std::filesystem;
 std::unique_ptr<CacheManager> CacheManager::instance;
 long long CacheManager::remainingQuota = 0;
 
+// The storage limit in bytes, or 0 for none. A limit of 0 GB or less means none, as the
+// settings dialogs show it: read as a limit, it deleted every dream at the next launch
+// and downloaded nothing after.
+static std::uintmax_t CacheLimitBytes() {
+    if (g_Settings()->Get("settings.content.unlimited_cache", false))
+        return 0;
+    const int gb = g_Settings()->Get("settings.content.cache_size", 10);
+    return gb > 0 ? static_cast<std::uintmax_t>(gb) * 1024 * 1024 * 1024 : 0;
+}
+
 CacheManager& CacheManager::getInstance() {
     static std::once_flag flag;
     std::call_once(flag, []() { instance.reset(new CacheManager()); });
@@ -584,8 +594,7 @@ void CacheManager::loadCachedMetadata() {
         removeUnknownVideos();
 
     // Enforce cache size limit on startup
-    if (writable && !g_Settings()->Get("settings.content.unlimited_cache", false)) {
-        std::uintmax_t cacheSize = (std::uintmax_t)g_Settings()->Get("settings.content.cache_size", 10) * 1024 * 1024 * 1024;
+    if (const std::uintmax_t cacheSize = CacheLimitBytes(); writable && cacheSize > 0) {
         std::uintmax_t usedSpace = getUsedSpace(PathManager::getInstance().mp4Path());
         if (usedSpace > cacheSize) {
             g_Log->Info("Cache exceeds limit on startup (%.2f GB / %.2f GB), resizing",
@@ -747,12 +756,10 @@ std::uintmax_t CacheManager::getFreeSpace(const fs::path& path) const {
 std::uintmax_t CacheManager::getRemainingCacheSpace() {
     auto freeSpace = getFreeSpace(PathManager::getInstance().mp4Path());
     
-    if (g_Settings()->Get("settings.content.unlimited_cache", false) == true) {
-        // Cache can be set to unlimited, which is default
+    const std::uintmax_t cacheSize = CacheLimitBytes();
+    if (cacheSize == 0) {
         return freeSpace;
     } else {
-        // if not unlimited, default cache is 5 GB
-        std::uintmax_t cacheSize = (std::uintmax_t)g_Settings()->Get("settings.content.cache_size", 10) * 1024 * 1024 * 1024;
         std::uintmax_t usedSpace = getUsedSpace(PathManager::getInstance().mp4Path());
 
         return (cacheSize > usedSpace) ? (cacheSize - usedSpace) : 0;
@@ -770,7 +777,7 @@ double CacheManager::getCacheSize() const {
 
 bool CacheManager::isPlaylistFillingCache(const std::vector<std::string>& playlistUUIDs) {
     // First check if we're in unlimited cache mode
-    if (g_Settings()->Get("settings.content.unlimited_cache", false)) {
+    if (CacheLimitBytes() == 0) {
         return false;
     }
 
@@ -1094,39 +1101,37 @@ bool CacheManager::removeOldestVideo(bool respectPlaylist) {
             itemsToConsider.end());
     }
 
-    if (itemsToConsider.empty()) {
-        return false; // No items to remove
+    // Oldest first. A file that can't be deleted, on Windows usually because it's open
+    // (the dream playing or the next one), is skipped for the next oldest: giving up there
+    // stopped a lower storage limit, or making room for a download, with most of the
+    // cache still to go. It goes on a later pass, once it's closed.
+    std::sort(itemsToConsider.begin(), itemsToConsider.end(),
+              [](const DiskCachedItem& a, const DiskCachedItem& b) {
+                  return a.downloadDate < b.downloadDate;
+              });
+    static std::mutex skippedMutex;
+    static std::string lastSkipped;  // logged once, not on every pass of a resize
+    for (const auto& item : itemsToConsider) {
+        const std::string filePath = getDreamPath(item.uuid);
+        std::error_code ec;
+        const bool removed = std::filesystem::remove(std::filesystem::path(filePath), ec);
+        if (ec) {
+            std::scoped_lock lock(skippedMutex);
+            if (lastSkipped != item.uuid) {
+                lastSkipped = item.uuid;
+                g_Log->Warning("Can't remove %s (%d: %s); trying the next oldest",
+                               filePath.c_str(), ec.value(), ec.message().c_str());
+            }
+            continue;
+        }
+
+        // If the file didn't exist, consider it a successful eviction of metadata.
+        removeDiskCachedItem(item.uuid);
+        g_Log->Info("Evicted oldest video: %s (removed=%s)", item.uuid.c_str(),
+                    removed ? "true" : "false");
+        return true;
     }
-
-    // Find the oldest item
-    auto oldestItem = std::min_element(itemsToConsider.begin(), itemsToConsider.end(),
-        [](const DiskCachedItem& a, const DiskCachedItem& b) {
-            return a.downloadDate < b.downloadDate;
-        });
-
-    // Remove the oldest item
-    std::string filePath = getDreamPath(oldestItem->uuid);
-    std::error_code ec;
-    const bool removed = std::filesystem::remove(std::filesystem::path(filePath), ec);
-
-    if (ec) {
-        // Common cases on Windows: file is locked/in-use, permissions denied, invalid path, etc.
-        g_Log->Error(
-            "Failed to remove file (%d: %s): %s (uuid=%s)",
-            ec.value(),
-            ec.message().c_str(),
-            filePath.c_str(),
-            oldestItem->uuid.c_str());
-        return false;
-    }
-
-    // If the file didn't exist, consider it a successful eviction of metadata.
-    removeDiskCachedItem(oldestItem->uuid);
-    g_Log->Info(
-        "Evicted oldest video: %s (removed=%s)",
-        oldestItem->uuid.c_str(),
-        removed ? "true" : "false");
-    return true;
+    return false;  // nothing left that can be removed
 }
 
 void CacheManager::resizeCache(std::uintmax_t targetSize) {
