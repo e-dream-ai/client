@@ -435,6 +435,27 @@ python build.py -d --platform x64
 python build.py --run-vcpkg --triplet x64-windows
 ```
 
+### Hardware video decoding
+
+Video is decoded with D3D11VA on the GPU that renders, and YUV→RGB conversion
+runs on the GPU. At startup the log names that GPU, e.g. `D3D11 adapter: NVIDIA
+GeForce RTX 5090 (32187 MB video memory)`, and each clip logs `D3D11VA hw device
+created successfully`.
+
+To decode on the CPU instead, for example to tell corrupted video from the GPU's
+decoder or driver from anything else:
+
+```bat
+set INFINIDREAM_SOFTWARE_DECODE=1
+client_generic\MSVC\Release\infinidream.exe
+```
+
+The log then says `INFINIDREAM_SOFTWARE_DECODE is set: decoding on the CPU`, and
+each clip logs `Software decode (INFINIDREAM_SOFTWARE_DECODE)`. The F2 overlay's
+"DirectX 11" is the renderer, the same either way. To confirm, Task Manager's
+Performance tab (GPU, "Video Decode" graph) stays at 0%. 1080p takes roughly a
+quarter of one CPU core.
+
 ### AddressSanitizer build
 
 ```bat
