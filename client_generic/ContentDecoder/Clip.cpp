@@ -488,7 +488,13 @@ bool CClip::Update(double _timelineTime, bool isPaused)
     if (_timelineTime < m_StartTime) {
         return false;
     }
-    
+
+    // A clip that ran out keeps drawing its last picture while a crossfade goes on from
+    // it (#890). Stop its clock: advancing it slid the cubic blend toward a frame that
+    // never comes, then snapped back once a frame period, a 20 Hz stutter (#936).
+    if (m_HasFinished.load())
+        return false;
+
     if (!isPaused)
         UpdatePlaybackSpeed(_timelineTime);
 
@@ -532,7 +538,12 @@ bool CClip::Update(double _timelineTime, bool isPaused)
                 m_CurrentFrameMetadata.frameIdx >= m_CurrentFrameMetadata.maxFrameIdx)
             {
                 g_Log->Info("marking dream %s as finished", m_ClipMetadata.dreamData.uuid.c_str());
-                
+
+                // No frame came, so the frame display didn't shift, but the clock above
+                // wrapped the blend back to the start of a frame. Hold it at the end, the
+                // picture drawn just before, so the held frame doesn't step back (#936).
+                m_DecoderClock.interframeDelta = 1.0;
+
                 if (m_FadeOutSeconds == 0.f)
                     m_Alpha = 1.f;
                 
@@ -613,7 +624,8 @@ bool CClip::Update(double _timelineTime, bool isPaused)
 
         if (secondsOut <= 0)
         {
-            m_HasFinished.exchange(true);
+            if (!m_HasFinished.exchange(true))
+                g_Log->Info("marking dream %s as finished", m_ClipMetadata.dreamData.uuid.c_str());
             return false;
         }
         m_Alpha = alpha;

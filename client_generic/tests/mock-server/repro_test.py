@@ -19,7 +19,8 @@ Cases:
                        current dream ends, so the current one runs out of frames while the new
                        one buffers. The new dream must still fade in, not cut in: its crossfade
                        must take its full length, fading from the old dream's last frame. It
-                       used to jump to the end on its first frame (#890).
+                       used to jump to the end on its first frame (#890). The old dream's
+                       last frame must hold still, not stutter between two frames (#936).
   launch-metadata-stall
                        A fresh client resuming a dream at launch, with the server holding the
                        dream metadata request. The render loop must keep going while it waits:
@@ -195,6 +196,13 @@ def switch_as_dream_ends(run):
     # A cut ends the fade on the frame it starts; held or not, a real fade takes its length.
     h.check(f"{b[:8]} faded in rather than cutting in", took >= 0.8 * planned,
             f"the crossfade took {took:.2f}s of {planned:.2f}s")
+    # The held frame must stay still (#936). A's clock used to keep running, so every frame
+    # period it tried for a frame, failed and logged this again, and the cubic blend slid
+    # toward the next frame and snapped back: a 20 Hz stutter for the rest of the fade.
+    tries = log().count(ran_out)
+    h.check(f"{a[:8]}'s last frame held still through the fade", tries == 1,
+            f"it ran out {tries} times" + ("" if tries == 1 else
+                                           ", once a frame period: its clock kept running"))
     wait_for_dream(run, f"the client to settle on {b[:8]}", lambda u: u == b)
 
 
