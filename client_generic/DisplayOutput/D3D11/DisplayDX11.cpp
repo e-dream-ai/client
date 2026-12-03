@@ -1608,6 +1608,18 @@ bool CDisplayDX11::CreateDeviceAndSwapChain() {
             g_Log->Error("Failed to get DXGI adapter: %08X", hr);
             return false;
         }
+        {
+            // Machines with two GPUs: which one renders and decodes.
+            DXGI_ADAPTER_DESC adapterDesc = {};
+            if (SUCCEEDED(adapter->GetDesc(&adapterDesc)))
+            {
+                char name[128] = {};
+                WideCharToMultiByte(CP_UTF8, 0, adapterDesc.Description, -1, name,
+                                    sizeof(name) - 1, nullptr, nullptr);
+                g_Log->Info("D3D11 adapter: %s (%llu MB video memory)", name,
+                            (unsigned long long)(adapterDesc.DedicatedVideoMemory >> 20));
+            }
+        }
 
         ComPtr<IDXGIFactory> factory;
         hr = adapter->GetParent(IID_PPV_ARGS(&factory));
