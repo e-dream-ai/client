@@ -154,19 +154,51 @@ void PathManager::initializePaths() {
     // drive is most likely not connected, and creating it would put the dreams on the
     // boot disk, e.g. in an empty /Volumes/<drive> (#925). Use the default folder until
     // it's back, and keep the setting.
-    {
+    if (!SameFolder(m_rootPath, defaultRoot)) {
         std::error_code ec;
-        if (!SameFolder(m_rootPath, defaultRoot) && !fs::is_directory(m_rootPath, ec)) {
-            g_Log->Error("Content folder %s can't be found; using %s for now",
-                         m_rootPath.string().c_str(), defaultRoot.string().c_str());
-            m_folderError = "The content folder " + m_rootPath.string() +
-                            " can't be found. If it's on a drive, connect the drive and "
-                            "restart infinidream. Until then, dreams are kept in " +
-                            defaultRoot.string() + ".";
+        const bool exists = fs::exists(m_rootPath, ec);
+        if (!fs::is_directory(m_rootPath, ec)) {
+            g_Log->Error("Content folder %s %s; using %s for now", m_rootPath.string().c_str(),
+                         exists ? "isn't a folder" : "can't be found",
+                         defaultRoot.string().c_str());
+            m_folderError = exists
+                ? "The content folder " + m_rootPath.string() + " isn't a folder. "
+                : "The content folder " + m_rootPath.string() +
+                      " can't be found. If it's on a drive, connect the drive and restart "
+                      "infinidream. ";
+            m_folderError += "Until then, dreams are kept in " + defaultRoot.string() + ".";
             m_rootPath = defaultRoot;
         }
     }
 
+    m_storageReady = prepareFolders();
+
+    // A chosen folder that can't be written and has no dreams to play would leave
+    // nothing to play at all: nothing cached, and no streaming without a place to save.
+    // Use the default folder instead, as for a missing one. One with dreams (say a full
+    // drive) is used read-only, as a full disk is (#903).
+    if (!m_storageReady && !SameFolder(m_rootPath, defaultRoot) && !hasContent(m_rootPath)) {
+        g_Log->Error("Content folder %s can't be written and has no dreams; using %s for now",
+                     m_rootPath.string().c_str(), defaultRoot.string().c_str());
+        m_folderError = "Can't write to the content folder " + m_rootPath.string() +
+                        ". Until it can be written, dreams are kept in " +
+                        defaultRoot.string() + ".";
+        m_rootPath = defaultRoot;
+        m_storageReady = prepareFolders();
+    }
+
+    if (!m_storageReady) {
+        g_Log->Error("Storage initialization failed (disk full or unwritable). "
+                     "Content downloads will be disabled.");
+        if (m_folderError.empty())
+            m_folderError = "Can't write to the content folder " + m_rootPath.string() +
+                            ", so no new dreams can be downloaded.";
+    }
+}
+
+// Sets the paths under m_rootPath and makes the folders; false if they can't be made
+// or written.
+bool PathManager::prepareFolders() {
     m_mp4Path = m_rootPath / "mp4";
     m_jsonDreamPath = m_rootPath / "json" / "dream";
     m_jsonPlaylistPath = m_rootPath / "json" / "playlist";
@@ -179,14 +211,14 @@ void PathManager::initializePaths() {
         &m_rootPath, &m_mp4Path, &m_jsonDreamPath, &m_jsonPlaylistPath
     };
 
-    m_storageReady = true;
+    bool ready = true;
     for (const auto* dir : dirs) {
         std::error_code ec;
         fs::create_directories(*dir, ec);
         // create_directories returns false (no error) when the directory
         // already exists; only a non-empty error_code is an actual failure.
         if (ec) {
-            m_storageReady = false;
+            ready = false;
             g_Log->Error("Failed to create directory %s: %s",
                          dir->string().c_str(), ec.message().c_str());
         }
@@ -195,26 +227,19 @@ void PathManager::initializePaths() {
     // Existing directories aren't necessarily writable, e.g. a data folder another
     // macOS user created (#902). Check by creating a file, so a read-only tree
     // disables content I/O rather than failing at the first write.
-    if (m_storageReady) {
+    if (ready) {
         const fs::path probe = m_rootPath / ".write-test";
         if (FILE* file = std::fopen(probe.string().c_str(), "wb")) {
             std::fclose(file);
             std::error_code ec;
             fs::remove(probe, ec);
         } else {
-            m_storageReady = false;
+            ready = false;
             g_Log->Error("Content folder %s isn't writable: %s",
                          m_rootPath.string().c_str(), std::strerror(errno));
         }
     }
-
-    if (!m_storageReady) {
-        g_Log->Error("Storage initialization failed (disk full or unwritable). "
-                     "Content downloads will be disabled.");
-        if (m_folderError.empty())
-            m_folderError = "Can't write to the content folder " + m_rootPath.string() +
-                            ", so no new dreams can be downloaded.";
-    }
+    return ready;
 }
 
 // MARK: - Changing the content folder (#603)

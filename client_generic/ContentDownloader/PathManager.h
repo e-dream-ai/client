@@ -86,6 +86,7 @@ private:
     PathManager& operator=(const PathManager&) = delete;
 
     void initializePaths();
+    bool prepareFolders();
 
     mutable std::mutex m_mutex;
     std::filesystem::path m_rootPath;

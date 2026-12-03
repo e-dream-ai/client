@@ -8,6 +8,12 @@
            boot disk and fill it), must say so in the log, and must play anyway, keeping
            dreams in the default folder (data/content) until the folder is back. The
            setting stays as it was.
+  file     it names a file, not a folder: the same, and the log says it isn't a folder.
+  readonly it names an empty folder that can't be written. With nothing cached and nowhere
+           to save a stream, the client used to play nothing at all; it must fall back to
+           the default folder as for a missing one, and leave the folder alone.
+  readonly-dreams  a read-only folder with dreams cached in it, like a full drive. It must
+           not fall back: it plays those dreams, read-only, and changes nothing there.
 
 Moving the content to a new folder is tested by ../content-folder/run.py.
 
@@ -18,6 +24,7 @@ Mac only for now. The client opens a window, and the screen must stay unlocked.
 """
 import argparse
 import json
+import shutil
 import sys
 import tempfile
 import time
@@ -72,9 +79,104 @@ def missing(run, folder):
     h.check("The missing folder still wasn't created", not folder.exists(), str(folder))
 
 
+def falls_back(run, folder, log_says):
+    run.wait_until_ready()
+    beat = run.wait_until_playing()
+    h.check("Client is playing", True, f"{beat['current'][:8]} at frame {beat['frame']}")
+    h.check("The log says why", f"Content folder {folder} {log_says}" in run.log_text())
+    default = run.data / "content"
+    h.check("Dreams are saved in the default folder", wait_for_mp4(default),
+            f"{default / 'mp4'}: {mp4s(default)}")
+
+
+def not_a_folder(run, folder):
+    falls_back(run, folder, "isn't a folder")
+    h.check("The file is untouched", folder.is_file() and folder.read_text() == "not a folder")
+
+
+def read_only(run, folder):
+    falls_back(run, folder, "can't be written and has no dreams")
+    h.check("Nothing was written in the read-only folder", not any(folder.iterdir()),
+            str(sorted(p.name for p in folder.iterdir())))
+
+
+def read_only_with_dreams(run, folder):
+    before = snapshot(folder)
+    cached = {Path(name).stem for name in mp4s(folder)}
+    run.wait_until_ready()
+    beat = run.wait_until_playing()
+    h.check("Plays a dream from the read-only folder", beat["current"] in cached,
+            f"{beat['current'][:8]}; cached: {', '.join(sorted(u[:8] for u in cached))}")
+    log = run.log_text()
+    h.check("Uses the folder read-only, not the default",
+            f"Content folder {folder} isn't writable" in log and "has no dreams" not in log)
+    default = run.data / "content"
+    h.check("Nothing was saved in the default folder", not mp4s(default),
+            f"{default / 'mp4'}: {mp4s(default)}")
+    h.check("The read-only folder is unchanged", snapshot(folder) == before)
+
+
+def snapshot(folder):
+    return sorted((str(p.relative_to(folder)), p.stat().st_size, p.stat().st_mtime_ns)
+                  for p in folder.rglob("*"))
+
+
+def set_writable(folder, writable):
+    paths = [folder, *folder.rglob("*")]
+    for path in paths if writable else reversed(paths):  # a folder's contents before it
+        if path.is_dir():
+            path.chmod(0o755 if writable else 0o555)
+        else:
+            path.chmod(0o644 if writable else 0o444)
+
+
+def make_custom(work, args):
+    path = work / "custom"
+    path.mkdir(parents=True)
+    return path
+
+
+def make_file(work, args):
+    work.mkdir(parents=True)
+    path = work / "notafolder"
+    path.write_text("not a folder")
+    return path
+
+
+def make_read_only(work, args):
+    path = work / "readonly"
+    path.mkdir(parents=True)
+    set_writable(path, False)
+    return path
+
+
+def make_read_only_with_dreams(work, args):
+    """A content folder filled by a client run, then made read-only."""
+    dreams = 3
+    warm = h.Run(work / "warm-up", args.app, args.media_dir, screenshots=False,
+                 server_args=("--dreams", str(dreams)))
+    mp4 = warm.data / "content" / "mp4"
+    try:
+        warm.start()
+        warm.wait_until_ready()
+        h.wait_for(f"{dreams} dreams to be cached",
+                   lambda: warm.require_alive() or len(list(mp4.glob("*.mp4"))) >= dreams, 180)
+    finally:
+        warm.stop()
+    if not warm.quit_cleanly:
+        raise h.Failed("The warm-up client didn't quit cleanly")
+    path = work / "readonly-dreams"
+    shutil.copytree(warm.data / "content", path)
+    set_writable(path, False)
+    return path
+
+
 CASES = {
-    "custom": (lambda work: work / "custom", custom),
-    "missing": (lambda work: work / "Volumes" / "unplugged", missing),
+    "custom": (make_custom, custom),
+    "missing": (lambda work, args: work / "Volumes" / "unplugged", missing),
+    "file": (make_file, not_a_folder),
+    "readonly": (make_read_only, read_only),
+    "readonly-dreams": (make_read_only_with_dreams, read_only_with_dreams),
 }
 
 
@@ -96,9 +198,11 @@ def main():
     for name in args.case or list(CASES):
         make_folder, scenario = CASES[name]
         work = root / name
-        folder = make_folder(work)
-        if name == "custom":
-            folder.mkdir(parents=True)
+        try:
+            folder = make_folder(work, args)
+        except h.Failed as failure:
+            h.check(f"{name} setup", False, str(failure))
+            continue
         print(f"\n== {name}: content folder {folder}", flush=True)
         run = h.Run(work, args.app, args.media_dir, screenshots=False,
                     content_settings={"sheepdir": str(folder)})
@@ -109,6 +213,8 @@ def main():
             h.check(f"{name} scenario", False, str(failure))
         finally:
             run.stop()
+        if name.startswith("readonly"):
+            set_writable(folder, True)  # so the run folder can be removed
         if run.client:
             h.verify_process(run)
             h.check("The content folder setting is unchanged", stored_sheepdir(run) == str(folder),
