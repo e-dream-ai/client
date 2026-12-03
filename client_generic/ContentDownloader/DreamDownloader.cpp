@@ -161,6 +161,14 @@ void DreamDownloader::Wake() {
     m_wakeCondition.notify_all();
 }
 
+void DreamDownloader::SetPaused(bool paused) {
+    if (m_paused.exchange(paused) == paused)
+        return;
+    g_Log->Info(paused ? "New downloads paused" : "New downloads resumed");
+    if (!paused)
+        Wake();
+}
+
 void DreamDownloader::WaitForWork() {
     // Nothing to download, or no room for it. Look again in a minute, or as soon as Wake()
     // says something changed, such as the playlist. It used to sleep 10 s with no way to wake
@@ -210,9 +218,16 @@ void DreamDownloader::FindDreamsThread() {
         while (isRunning.load()) {
             // Check for thread interruption
             boost::this_thread::interruption_point();
-            
+
+            // Paused (the settings are open): start nothing, and evict nothing, until
+            // SetPaused(false) wakes the wait below.
+            if (m_paused.load()) {
+                SetDownloadStatus("Downloads paused");
+                break;
+            }
+
             // Preflight checklist
- 
+
             // Check quota status
             bool hasEnoughQuota = cm.hasQuotaToDownload();
 

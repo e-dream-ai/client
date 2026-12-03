@@ -364,6 +364,9 @@ static void QuitCallback()
     {
         // Pause animation only (no full shutdown). Closing the sheet will resume.
         [mESView pauseAnimationForSheet];
+        // No new downloads while the settings are open: they could change the storage
+        // limit or the content folder under a download. One under way finishes.
+        g_ContentDownloader().m_gDownloader.SetPaused(true);
 
         mInSheet = YES;
         [self beginSheet:[mESView configureSheet]
@@ -383,6 +386,7 @@ static void QuitCallback()
     [sheet orderOut:self];
 
     mInSheet = NO;
+    g_ContentDownloader().m_gDownloader.SetPaused(false);
 
     // Restore key window so Metal view gets draw callbacks and OSD/HUD render correctly after sheet
     [self makeKeyWindow];

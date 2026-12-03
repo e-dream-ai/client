@@ -1,5 +1,8 @@
 static void ApplyDialogPauseState(bool visible)
 {
+    // No new downloads while the settings are open: they could change the storage limit
+    // or the content folder under a download. One under way finishes.
+    g_ContentDownloader().m_gDownloader.SetPaused(visible);
     if (visible)
     {
         const bool wasPaused = g_Player().IsPaused();
