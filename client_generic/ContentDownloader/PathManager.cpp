@@ -307,6 +307,15 @@ std::string PathManager::checkMoveDestination(const fs::path& from, const fs::pa
 PathManager::MoveResult PathManager::moveContent(const fs::path& from, const fs::path& to,
                                                  const MoveProgress& progress) {
     MoveResult result;
+    // An error, as one sentence and in parts (see MoveResult).
+    auto fail = [&result](std::string error, std::string lead, const fs::path& path,
+                          std::string detail, bool noSpace = false) {
+        result.error = std::move(error);
+        result.errorLead = std::move(lead);
+        result.errorPath = path;
+        result.errorDetail = std::move(detail);
+        result.noSpace = noSpace;
+    };
     if (auto error = checkMoveDestination(from, to); !error.empty()) {
         result.error = error;
         return result;
@@ -342,7 +351,8 @@ PathManager::MoveResult PathManager::moveContent(const fs::path& from, const fs:
         }
         g_Log->Error("Moving %s failed: %s; putting it back", (from / entry).string().c_str(),
                      ec.message().c_str());
-        result.error = "Couldn't move " + (from / entry).string() + ": " + ec.message() + ".";
+        fail("Couldn't move " + (from / entry).string() + ": " + ec.message() + ".",
+             "Couldn't move:", from / entry, ec.message() + ".");
         for (const auto& done : renamed) {
             std::error_code backEc;
             fs::rename(to / done, from / done, backEc);
@@ -361,10 +371,12 @@ PathManager::MoveResult PathManager::moveContent(const fs::path& from, const fs:
     const std::uintmax_t total = contentSize(from);
     const fs::space_info space = fs::space(to, ec);
     if (!ec && space.available < total + kMoveMarginBytes) {
-        result.error = "There isn't enough room in " + to.string() + ". Moving the dreams (" +
-                       FormatBytes(total) + ") needs " + FormatBytes(total + kMoveMarginBytes) +
-                       " free, to leave some to spare, and only " +
-                       FormatBytes(space.available) + " is free.";
+        const std::string detail = "Moving the dreams (" + FormatBytes(total) + ") needs " +
+                                   FormatBytes(total + kMoveMarginBytes) +
+                                   " free, to leave some to spare, and only " +
+                                   FormatBytes(space.available) + " is free.";
+        fail("There isn't enough room in " + to.string() + ". " + detail,
+             "There isn't enough room in:", to, detail, /*noSpace=*/true);
         g_Log->Error("Move: %s", result.error.c_str());
         return result;
     }
@@ -381,10 +393,13 @@ PathManager::MoveResult PathManager::moveContent(const fs::path& from, const fs:
         fs::copy_file(src, dst, fs::copy_options::none, copyEc);
         if (copyEc) {
             if (copyEc == std::errc::no_space_on_device)
-                result.error = to.string() + " ran out of space while copying. Nothing was moved.";
+                fail(to.string() + " ran out of space while copying. Nothing was moved.",
+                     "This folder ran out of space while copying:", to,
+                     "Nothing was moved.", /*noSpace=*/true);
             else
-                result.error = "Couldn't copy " + src.string() + " to " + to.string() + ": " +
-                               copyEc.message() + ". Nothing was moved.";
+                fail("Couldn't copy " + src.string() + " to " + to.string() + ": " +
+                         copyEc.message() + ". Nothing was moved.",
+                     "Couldn't copy:", src, copyEc.message() + ". Nothing was moved.");
             g_Log->Error("Move: copying %s failed: %s", src.string().c_str(),
                          copyEc.message().c_str());
             return false;
@@ -406,7 +421,8 @@ PathManager::MoveResult PathManager::moveContent(const fs::path& from, const fs:
         if (fs::is_directory(src, ec)) {
             fs::create_directories(dst, ec);
             if (ec) {
-                result.error = "Couldn't create " + dst.string() + ": " + ec.message() + ".";
+                fail("Couldn't create " + dst.string() + ": " + ec.message() + ".",
+                     "Couldn't create:", dst, ec.message() + ".");
                 ok = false;
             }
             for (fs::recursive_directory_iterator it(src, ec), end; ok && !ec && it != end;
@@ -416,8 +432,9 @@ PathManager::MoveResult PathManager::moveContent(const fs::path& from, const fs:
                 if (it->is_directory(entryEc)) {
                     fs::create_directories(target, entryEc);
                     if (entryEc) {
-                        result.error = "Couldn't create " + target.string() + ": " +
-                                       entryEc.message() + ".";
+                        fail("Couldn't create " + target.string() + ": " + entryEc.message() +
+                                 ".",
+                             "Couldn't create:", target, entryEc.message() + ".");
                         ok = false;
                     }
                 } else if (it->is_regular_file(entryEc)) {
@@ -425,7 +442,8 @@ PathManager::MoveResult PathManager::moveContent(const fs::path& from, const fs:
                 }
             }
             if (ok && ec) {
-                result.error = "Couldn't read " + src.string() + ": " + ec.message() + ".";
+                fail("Couldn't read " + src.string() + ": " + ec.message() + ".",
+                     "Couldn't read:", src, ec.message() + ".");
                 ok = false;
             }
         } else {

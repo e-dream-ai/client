@@ -59,8 +59,13 @@ static void SaveSettings()
     g_Settings()->Set("settings.player.blackout_monitors", g_blackoutMonitors);
 
     // The field shows the folder in use when none was chosen: save it only if it changed.
+    // The default folder is saved as none chosen, so it stays the default.
     if (ContentFolderChanged())
-        g_Settings()->Set("settings.content.sheepdir", std::string(g_contentDirBuf));
+        g_Settings()->Set("settings.content.sheepdir",
+                          Cache::PathManager::sameFolder(ChosenContentFolder(),
+                                                         Cache::PathManager::defaultRootPath())
+                              ? std::string()
+                              : std::string(g_contentDirBuf));
     g_Settings()->Set("settings.content.unlimited_cache", g_unlimitedCache);
     g_Settings()->Set("settings.content.cache_size", g_cacheSizeGb);
 

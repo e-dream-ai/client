@@ -97,20 +97,37 @@ enum class Ask
     Restarting,     // no buttons: the app is quitting
 };
 
+// A paragraph of the question, and the folder it's about, if any, on its own line below it.
+// A path is never part of a sentence: ImGui only wraps at spaces, so a long one would wrap
+// at an arbitrary character, and leave the full stop after it alone on the next line.
+struct AskParagraph
+{
+    std::string text;
+    std::string path;
+};
+
 static Ask g_ask = Ask::None;
 static std::string g_askTitle;
-static std::string g_askMessage;
+static std::vector<AskParagraph> g_askParagraphs;
 
 static bool AskingSomething()
 {
     return g_ask != Ask::None;
 }
 
-static void AskUser(Ask ask, std::string title, std::string message)
+static void AskUser(Ask ask, std::string title, std::vector<AskParagraph> paragraphs)
 {
     g_ask = ask;
     g_askTitle = std::move(title);
-    g_askMessage = std::move(message);
+    g_askParagraphs = std::move(paragraphs);
+}
+
+static void AskUser(Ask ask, std::string title, std::string message)
+{
+    std::vector<AskParagraph> paragraphs;
+    if (!message.empty())
+        paragraphs.push_back({std::move(message), ""});
+    AskUser(ask, std::move(title), std::move(paragraphs));
 }
 
 static std::string FormatBytes(std::uintmax_t bytes)
@@ -139,8 +156,27 @@ struct ContentMove
 };
 static ContentMove g_move;
 
+// The storage limit the form will save, in bytes; 0 for unlimited.
+static std::uintmax_t FormStorageLimitBytes()
+{
+    if (g_unlimitedCache || g_cacheSizeGb <= 0)
+        return 0;
+    return static_cast<std::uintmax_t>(g_cacheSizeGb) * 1024ull * 1024ull * 1024ull;
+}
+
+// What the move will take: the content, less what a lower storage limit deletes first.
+static std::uintmax_t ContentSizeToMove(const std::filesystem::path& from)
+{
+    const std::uintmax_t size = Cache::PathManager::contentSize(from);
+    const std::uintmax_t limit = FormStorageLimitBytes();
+    const std::uintmax_t evicted =
+        limit ? Cache::CacheManager::getInstance().estimateEviction(limit).bytes : 0;
+    return size > evicted ? size - evicted : 0;
+}
+
 static void StartContentMove(std::filesystem::path from, std::filesystem::path to)
 {
+    const std::uintmax_t limit = FormStorageLimitBytes();
     if (g_move.thread.joinable())
         g_move.thread.join();
     g_move.cancel = false;
@@ -150,7 +186,7 @@ static void StartContentMove(std::filesystem::path from, std::filesystem::path t
     g_move.result = {};
     AskUser(Ask::Moving, "Moving dreams", "");
 
-    g_move.thread = std::thread([from = std::move(from), to = std::move(to)] {
+    g_move.thread = std::thread([from = std::move(from), to = std::move(to), limit] {
         // Nothing may write to the folder, or hold a file open in it, while it moves:
         // Windows can't rename or delete an open file.
         auto& downloader = g_ContentDownloader().m_gDownloader;
@@ -158,6 +194,11 @@ static void StartContentMove(std::filesystem::path from, std::filesystem::path t
         downloader.StopFindingDreams();
         Cache::PathManager::getInstance().setContentMoving(true);
         g_move.playing = g_Player().ReleaseClips();
+        // A lower storage limit, which OK already asked about, deletes dreams before the
+        // move rather than after it, so the move takes only what's kept: otherwise it
+        // may not fit in the new folder when the dreams to keep would.
+        if (limit)
+            Cache::CacheManager::getInstance().resizeCache(limit);
         g_move.result = Cache::PathManager::moveContent(
             from, to, [](std::uintmax_t done, std::uintmax_t total) {
                 g_move.done = done;
@@ -275,8 +316,9 @@ static void ConfirmContentFolderThenClose()
     {
         // Dreams can't be merged into another collection, so it's that folder as it is.
         AskUser(Ask::Switch, "Switch to a folder that already has dreams?",
-                PathText(to) + " already has infinidream dreams in it. infinidream will restart "
-                "and use them. The dreams in " + PathText(from) + " stay there.");
+                {{"This folder already has infinidream dreams in it:", PathText(to)},
+                 {"infinidream will restart and use them. Your current dreams stay in:",
+                  PathText(from)}});
         return;
     }
     if (const std::string error = Cache::PathManager::checkMoveDestination(from, to);
@@ -285,11 +327,12 @@ static void ConfirmContentFolderThenClose()
         AskUser(Ask::FolderError, "Can't use that content folder", error);
         return;
     }
-    AskUser(Ask::Move, "Move your dreams to the new folder?",
-            "\"Move\" takes your downloaded dreams (" +
-                FormatBytes(Cache::PathManager::contentSize(from)) + ") to " + PathText(to) +
-                ".\n\n\"Use As Is\" starts there with no dreams and leaves them in " +
-                PathText(from) + ".\n\nEither way, infinidream restarts to use the new folder.");
+    AskUser(Ask::Move, "Move your dreams?",
+            {{"\"Move\" takes your downloaded dreams (" +
+                  FormatBytes(ContentSizeToMove(from)) + ") to:",
+              PathText(to)},
+             {"\"Use As Is\" starts fresh there and leaves your current dreams in:", PathText(from)},
+             {"Either way, infinidream restarts to use the new folder.", ""}});
 }
 
 // OK: asks before a lower storage limit deletes dreams, then before changing the content
@@ -328,6 +371,72 @@ static void RevertContentFolder()
 }
 
 // MARK: Drawing the question
+
+static bool IsPathSeparator(char c)
+{
+    return c == '\\' || c == '/';
+}
+
+// The path, shortened to fit `width` as Windows shortens one (DT_PATH_ELLIPSIS): it keeps
+// the start and the last folder and drops whole folders from the middle, so
+// "C:\Users\scott\...\dreams". If even "C:\...\dreams" is too wide, the end of it.
+static std::string FitPath(const std::string& path, float width)
+{
+    const auto fits = [width](const std::string& text) {
+        return ImGui::CalcTextSize(text.c_str()).x <= width;
+    };
+    if (fits(path))
+        return path;
+    static const std::string dots = "...";
+
+    // The last folder, from the separator before it (a trailing separator stays with it).
+    size_t end = path.size();
+    while (end > 0 && IsPathSeparator(path[end - 1]))
+        end--;
+    size_t last = end;
+    while (last > 0 && !IsPathSeparator(path[last - 1]))
+        last--;
+    const std::string tail = last > 0 ? path.substr(last - 1) : path;
+
+    // Drop folders from the middle, one at a time, keeping as much of the start as fits.
+    if (last > 1)
+        for (size_t cut = last - 1; cut > 0;)
+        {
+            while (cut > 0 && !IsPathSeparator(path[cut - 1]))
+                cut--;
+            if (cut == 0)
+                break;
+            // path[cut - 1] is a separator, kept: "C:\Users\" + "..." + "\dreams".
+            if (const std::string shown = path.substr(0, cut) + dots + tail; fits(shown))
+                return shown;
+            cut--;
+        }
+
+    // The end of the last folder, cut at a character (UTF-8) boundary.
+    for (size_t from = 0; from < tail.size(); from++)
+        if ((static_cast<unsigned char>(tail[from]) & 0xC0) != 0x80)
+            if (const std::string shown = dots + tail.substr(from); fits(shown))
+                return shown;
+    return dots;
+}
+
+// A folder, indented on its own line, never more than one line: shortened when it doesn't
+// fit, with the whole path on hover.
+static void DrawPathLine(const std::string& path)
+{
+    const float indent = S(16.f);
+    ImGui::Indent(indent);
+    const std::string shown = FitPath(path, ImGui::GetContentRegionAvail().x);
+    ImGui::TextUnformatted(shown.c_str());
+    if (shown != path && ImGui::IsItemHovered() && ImGui::BeginTooltip())
+    {
+        ImGui::PushTextWrapPos(ImGui::GetMainViewport()->WorkSize.x * 0.6f);
+        ImGui::TextUnformatted(path.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+    }
+    ImGui::Unindent(indent);
+}
 
 static bool AskButton(const char* label, bool primary, float width)
 {
@@ -395,7 +504,15 @@ static void FinishContentMove()
     if (g_move.result.cancelled)
         g_ask = Ask::None;
     else
-        AskUser(Ask::MoveError, "Couldn't move the dreams", g_move.result.error);
+    {
+        const auto& result = g_move.result;
+        const char* title = result.noSpace ? "Not Enough Disk Space" : "Couldn't move the dreams";
+        if (result.errorLead.empty())
+            AskUser(Ask::MoveError, title, result.error);
+        else
+            AskUser(Ask::MoveError, title,
+                    {{result.errorLead, PathText(result.errorPath)}, {result.errorDetail, ""}});
+    }
 }
 
 static void DrawAskPopup(float viewportW)
@@ -426,13 +543,20 @@ static void DrawAskPopup(float viewportW)
                                ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                                    ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize))
     {
-        if (g_boldUiFont)
-            ImGui::PushFont(g_boldUiFont);
+        // The title, larger than the bold headings in the settings (17), with room below it.
+        ImGui::PushFont(g_boldUiFont, S(21.f));
         ImGui::TextWrapped("%s", g_askTitle.c_str());
-        if (g_boldUiFont)
-            ImGui::PopFont();
-        if (!g_askMessage.empty())
-            ImGui::TextWrapped("%s", g_askMessage.c_str());
+        ImGui::PopFont();
+        ImGui::Dummy(ImVec2(0.f, S(4.f)));
+        for (size_t i = 0; i < g_askParagraphs.size(); i++)
+        {
+            if (i > 0)
+                ImGui::Spacing();
+            const AskParagraph& paragraph = g_askParagraphs[i];
+            ImGui::TextWrapped("%s", paragraph.text.c_str());
+            if (!paragraph.path.empty())
+                DrawPathLine(paragraph.path);
+        }
         ImGui::Spacing();
 
         const Ask asked = g_ask;

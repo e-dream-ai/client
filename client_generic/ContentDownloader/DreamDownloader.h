@@ -54,6 +54,12 @@ public:
     // Ends the downloader's idle wait now, e.g. when the playlist changes and there may be
     // new dreams to fetch (client#835).
     void Wake();
+
+    // While the settings are open, no new download starts and nothing is evicted to make
+    // room for one; a download under way finishes. Unpausing looks for work at once.
+    // Playback's own streaming isn't affected.
+    void SetPaused(bool paused);
+    bool IsPaused() const { return m_paused.load(); }
     
     // Check if a dream is currently being downloaded, by us or by the player
     bool IsDreamBeingDownloaded(const std::string& uuid) const; 
@@ -89,6 +95,7 @@ private:
                        std::shared_ptr<Network::ProgressiveHttpStream>& stream,
                        bool playlistPrefetch);
     std::atomic<bool> m_stopping{false};
+    std::atomic<bool> m_paused{false};
     
     boost::thread thread;
     std::atomic<bool> isRunning;

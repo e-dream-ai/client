@@ -60,6 +60,12 @@ public:
         bool ok = false;
         bool cancelled = false;
         std::string error;  // for the user, when !ok
+        // The same error in parts, for a dialog that shows the path on a line of its
+        // own: `errorLead` (ending in a colon), then `errorPath`, then `errorDetail`.
+        std::string errorLead;
+        std::filesystem::path errorPath;
+        std::string errorDetail;
+        bool noSpace = false;  // the destination is too small, or filled up
     };
     // Called after each file is copied: bytes done and in all. Return false to
     // cancel, which puts everything back.

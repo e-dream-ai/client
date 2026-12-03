@@ -1826,13 +1826,17 @@ void CPlayer::ApplyPreparedDream(
     m_PreloadingNextClip = false;
     m_PreloadingDreamUUID.clear();
     m_transitionDuration = 1.0f;
-    m_pendingSeekCrossfade = true;
+    // With nothing playing there's nothing to crossfade from: play the dream as the
+    // current clip. As a pending seek it would wait for good, since only the update of a
+    // current clip starts one (as after ReleaseClips, when a content move fails).
+    const bool crossfade = m_currentClip != nullptr;
+    m_pendingSeekCrossfade = crossfade;
 
-    if (PlayClip(dream, m_TimelineTime, frameNumber, true))
+    if (PlayClip(dream, m_TimelineTime, frameNumber, crossfade))
     {
         MarkPlayEnd(endReason);
-        if (m_nextClip)
-            m_nextClip->SetTransitionLength(1.0f, NaturalFadeSeconds(m_nextClip));
+        if (auto& clip = crossfade ? m_nextClip : m_currentClip)
+            clip->SetTransitionLength(1.0f, NaturalFadeSeconds(clip));
     }
     else
     {
