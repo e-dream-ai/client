@@ -303,11 +303,11 @@ static void ConfirmContentFolderThenClose()
         AskUser(Ask::FolderError, "Can't use that content folder", error);
         return;
     }
-    AskUser(Ask::Move, "Move your dreams to the new folder?",
+    AskUser(Ask::Move, "Move your dreams?",
             {{"\"Move\" takes your downloaded dreams (" +
                   FormatBytes(Cache::PathManager::contentSize(from)) + ") to:",
               PathText(to)},
-             {"\"Use As Is\" starts there with no dreams and leaves them in:", PathText(from)},
+             {"\"Use As Is\" starts fresh there and leaves your current dreams in:", PathText(from)},
              {"Either way, infinidream restarts to use the new folder.", ""}});
 }
 
@@ -511,11 +511,11 @@ static void DrawAskPopup(float viewportW)
                                ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                                    ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize))
     {
-        if (g_boldUiFont)
-            ImGui::PushFont(g_boldUiFont);
+        // The title, larger than the bold headings in the settings (17), with room below it.
+        ImGui::PushFont(g_boldUiFont, S(21.f));
         ImGui::TextWrapped("%s", g_askTitle.c_str());
-        if (g_boldUiFont)
-            ImGui::PopFont();
+        ImGui::PopFont();
+        ImGui::Dummy(ImVec2(0.f, S(4.f)));
         for (size_t i = 0; i < g_askParagraphs.size(); i++)
         {
             if (i > 0)
