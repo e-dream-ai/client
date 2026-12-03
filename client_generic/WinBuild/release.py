@@ -313,12 +313,31 @@ def verify_signatures(paths: list[Path]) -> None:
         sys.exit(1)
 
 
+def has_valid_signature(path: Path) -> bool:
+    signtool = find_signtool()
+    if not signtool:
+        return False
+    result = subprocess.run(
+        [str(signtool), "verify", "/pa", "/q", str(path)], capture_output=True, check=False
+    )
+    return result.returncode == 0
+
+
 def app_binaries(repo: Path, configuration: str) -> list[Path]:
-    """The exe and scr the installer packs, under the names check_msvc_output uses."""
+    """The exe and scr the installer packs, under the names check_msvc_output uses, and
+    every DLL it packs that isn't already signed (the vcpkg ones: FFmpeg, Boost, OpenSSL,
+    curl...). Smart App Control refuses to load an unsigned DLL with "Bad Image" 0xc0e90002
+    (#930). The Microsoft runtime DLLs keep their own signatures."""
     out = msvc_out_dir(repo, configuration)
     debug = configuration.lower().startswith("debug")
     names = ("infinidreamd.exe", "infinidreamd.scr") if debug else ("infinidream.exe", "infinidream.scr")
-    return [out / n for n in names if (out / n).is_file()]
+    binaries = [out / n for n in names if (out / n).is_file()]
+    for dll in sorted(out.glob("*.dll")):
+        if has_valid_signature(dll):
+            print_blue(f"Already signed, leaving as is: {dll.name}")
+        else:
+            binaries.append(dll)
+    return binaries
 
 
 def find_makensis() -> Optional[Path]:
@@ -451,7 +470,7 @@ def main() -> None:
         "--sign",
         action="store_true",
         help=(
-            "Authenticode-sign the exe, scr, uninstaller and setup exe with Azure Artifact "
+            "Authenticode-sign the exe, scr, unsigned DLLs, uninstaller and setup exe with Azure Artifact "
             "Signing (needs `az login`), or with SIGN_THUMBPRINT / SIGN_PFX if set."
         ),
     )
