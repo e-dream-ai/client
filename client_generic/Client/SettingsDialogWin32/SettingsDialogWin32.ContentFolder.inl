@@ -480,7 +480,15 @@ static void FinishContentMove()
     if (g_move.result.cancelled)
         g_ask = Ask::None;
     else
-        AskUser(Ask::MoveError, "Couldn't move the dreams", g_move.result.error);
+    {
+        const auto& result = g_move.result;
+        const char* title = result.noSpace ? "Not Enough Disk Space" : "Couldn't move the dreams";
+        if (result.errorLead.empty())
+            AskUser(Ask::MoveError, title, result.error);
+        else
+            AskUser(Ask::MoveError, title,
+                    {{result.errorLead, PathText(result.errorPath)}, {result.errorDetail, ""}});
+    }
 }
 
 static void DrawAskPopup(float viewportW)

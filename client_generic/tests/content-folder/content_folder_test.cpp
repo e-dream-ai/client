@@ -216,6 +216,8 @@ static void TestNotEnoughRoom(const fs::path& work, const fs::path& volume) {
     });
     CHECK(!result.ok);
     CHECK(Contains(result.error, "isn't enough room"));
+    CHECK(result.noSpace);
+    CHECK(result.errorPath == to);
     CHECK(!copied);
     CHECK(HasNoContent(to));
     CHECK(fs::exists(from / "mp4" / "c.mp4"));
@@ -245,6 +247,8 @@ static void TestRunsOutPartway(const fs::path& work, const fs::path& volume) {
     CHECK(!result.ok);
     CHECK(!result.cancelled);
     CHECK(Contains(result.error, "ran out of space"));
+    CHECK(result.noSpace);
+    CHECK(result.errorPath == to);
     CHECK(HasNoContent(to));       // the partial copy is gone
     CHECK(HasAllContent(from, 4 * MB));  // and the originals untouched
     const auto filledFree = fs::space(volume).available;
