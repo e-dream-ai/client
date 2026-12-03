@@ -495,6 +495,25 @@ static NSScreen* ESScreenForWindow(NSWindow* window)
     //g_Log->Error("Test error 2");
     if (view == NULL)
     {
+        // Without a Metal device we can't render: on a Mac whose GPU has no Metal
+        // driver, MTLCopyAllDevices is empty and MTLCreateSystemDefaultDevice is
+        // nil (#929). The saver logs it and stays black; the app says so and quits.
+        id<MTLDevice> defaultDevice = MTLCreateSystemDefaultDevice();
+        if (defaultDevice == nil)
+        {
+            g_Log->Error("No Metal device found: can't render");
+#ifdef SCREEN_SAVER
+            return;
+#else
+            NSAlert* alert = [[NSAlert alloc] init];
+            alert.alertStyle = NSAlertStyleCritical;
+            alert.messageText = @"No Metal-capable GPU was found";
+            alert.informativeText = @"infinidream needs a Metal-capable graphics card to run.";
+            [alert addButtonWithTitle:@"Quit"];
+            [alert runModal];
+            exit(EXIT_FAILURE);
+#endif
+        }
 #ifdef SCREEN_SAVER
         ESMetalView* metalView =
 
@@ -511,7 +530,7 @@ static NSScreen* ESScreenForWindow(NSWindow* window)
             }
         }
         if (selectedDevice == nil)
-            selectedDevice = devices[0];
+            selectedDevice = defaultDevice;
 
         MTKView* metalView =
 
