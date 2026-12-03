@@ -480,7 +480,6 @@ static NSArray<NSArray<NSString*>*>* MoveErrorParagraphs(const Cache::PathManage
 - (void)saveAndRestart
 {
     [self saveSettings];
-    g_Settings()->Storage()->Commit();
     g_Log->Info("Content folder changed; restarting");
 
 #ifdef SCREEN_SAVER
@@ -1049,6 +1048,9 @@ static NSArray<NSArray<NSString*>*>* MoveErrorParagraphs(const Cache::PathManage
     if (keepScreensaverEnabledButton.state == NSControlStateValueOn && !keptScreensaverEnabled)
         [[ScreensaverInstaller sharedInstaller] enableScreensaverIfNeeded];
 #endif
+    // Set*Setting only changes the settings in memory: write them now, not at the next
+    // commit from elsewhere or at quit, so a crash doesn't lose them (#941).
+    g_Settings()->Storage()->Commit();
     [self rememberSavedValues];
 }
 
