@@ -26,6 +26,9 @@ void ESScreensaver_ClaimInstance(void);
 /// e.g. the extra legacyScreenSaver that opening System Settings spawns.
 /// False when we hold it, or when the app holds it (then we play offline).
 bool ESScreensaver_IsGhostInstance(void);
+/// Give up the instance lock, if held, for a saver that can't render: the app
+/// would otherwise run busy behind it.
+void ESScreensaver_ReleaseInstance(void);
 void ESScreensaver_ForceWidthAndHeight(uint32_t _width, uint32_t _height);
 /// Set one display's size, in points (ForceWidthAndHeight only sets display 0).
 void ESScreensaver_SetDisplaySize(int _displayIdx, uint32_t _width, uint32_t _height);

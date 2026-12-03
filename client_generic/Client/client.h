@@ -180,7 +180,7 @@ class CElectricSheep
     bool m_PrevWebsocketUp = true;    // Previous websocket state for transition detection
     double m_NetworkIndicatorEndTime = 0.0;  // When to hide the Net indicator (0 = hidden)
     double m_RemoteIndicatorEndTime = 0.0;   // When to hide the Remote indicator (0 = hidden)
-    double m_RemoteIndicatorGraceEndTime = 0.0; // Suppress Remote indicator during initial auth (seconds since startup)
+    double m_RemoteIndicatorGraceEndTime = 0.0; // Remote stays hidden until the websocket first connects or this time passes (#934)
     bool m_NetworkIndicatorShowGreen = false; // True when showing recovery (green) indicator
     bool m_NetworkWasDown = false;    // True if network has been down since startup (for green recovery)
     bool m_RemoteWasDown = false;     // True if remote has been down since startup (for green recovery)
@@ -1042,9 +1042,9 @@ class CElectricSheep
 
         //	And we're off.
         m_Timer.Reset();
-        // For the first few seconds while the initial auth refresh is in flight,
-        // suppress the Remote indicator so brief startup delays don't flash errors.
-        m_RemoteIndicatorGraceEndTime = m_Timer.Time() + 5.0;
+        // Auth refresh, then the websocket connect, take a moment at startup:
+        // don't flash Remote meanwhile (#934).
+        m_RemoteIndicatorGraceEndTime = m_Timer.Time() + 10.0;
         g_Player().Start();
         m_F1F4Timer.Reset();
         m_LastCPUCheckTime = m_Timer.Time();
@@ -1752,14 +1752,17 @@ class CElectricSheep
                         awaitingContent = !g_Player().IsIncomingClipLocal() ||
                                           m_Timer.Time() - m_AwaitContentStart >= kAwaitLocalGrace;
                 }
+                // Opening the first clip often buffers for most of a second,
+                // which isn't worth a moon (#934).
+                const bool inMoonStartupGrace = m_Timer.Time() < kMoonStartupGrace;
                 if (m_spBufferingIndicator)
                     m_spBufferingIndicator->SetStalled(
                         ((isStreamingCurrent && isBuffering) ||
                          g_Player().IsCurrentClipRebuffering() ||
                          g_Player().IsStalledAtTransition() ||
                          g_Player().IsPlaybackSlowed()) &&
-                            !IsPreview(),
-                        awaitingContent && !IsPreview());
+                            !IsPreview() && !inMoonStartupGrace,
+                        awaitingContent && !IsPreview() && !inMoonStartupGrace);
 
                 // Simple pause/unpause logic - any buffering means pause
                 if (isBuffering && !g_Player().IsPausedForBuffering()) {
@@ -1789,6 +1792,14 @@ class CElectricSheep
                 bool netWentUp = !m_PrevNetworkUp && internetConnected;
                 bool remoteWentDown = m_PrevWebsocketUp && !wsConnected;
                 bool remoteWentUp = !m_PrevWebsocketUp && wsConnected;
+
+                // At startup the websocket opens only after the first auth
+                // refresh, a moment after the HUD is first drawn (#934). Hide
+                // Remote until it first connects, for up to the grace period,
+                // unless the network is down: then Net and Remote show at once.
+                bool inInitialConnectWindow =
+                    !m_RemoteFirstConnected && !wsConnected && internetConnected &&
+                    (m_Timer.Time() < m_RemoteIndicatorGraceEndTime);
                 
                 // Handle Net transitions
                 if (netWentDown) {
@@ -1815,8 +1826,9 @@ class CElectricSheep
                     }
                     m_RemoteWasDown = false;
                     m_RemoteFirstConnected = true;  // Mark that we've connected at least once
-                } else if (!m_RemoteFirstConnected && !wsConnected && !m_RemoteInitialIndicatorShown) {
-                    // Initial connection not yet established - show indicator once
+                } else if (!m_RemoteFirstConnected && !wsConnected && !m_RemoteInitialIndicatorShown &&
+                           !inInitialConnectWindow) {
+                    // No connection by the end of the grace period - show indicator once
                     ShowRemoteIndicator(30.0);
                     m_RemoteInitialIndicatorShown = true;
                 }
@@ -1863,13 +1875,6 @@ class CElectricSheep
                     m_DiskIndicatorEndTime = 0.0;
                 }
 
-                // During the very first auth refresh request, suppress the Remote
-                // indicator for up to 5 seconds after startup so short-lived
-                // startup hiccups don't show as a Remote error.
-                bool inInitialAuthWindow =
-                    !EDreamClient::HasCompletedInitialAuth() &&
-                    (m_Timer.Time() < m_RemoteIndicatorGraceEndTime);
-
                 // Check if busy indicator timer has expired
                 if (m_BusyIndicatorEndTime > 0.0 && m_Timer.Time() >= m_BusyIndicatorEndTime) {
                     m_BusyIndicatorEndTime = 0.0;
@@ -1882,7 +1887,7 @@ class CElectricSheep
                                  (diskSpaceLow && !g_Player().HasStarted())) && !IsPreview();
                 bool showBusy = m_BusyIndicatorEndTime > 0.0 && !IsPreview();
                 bool showNet = m_NetworkIndicatorEndTime > 0.0 && !IsPreview();
-                bool showRemote = m_RemoteIndicatorEndTime > 0.0 && !IsPreview() && !inInitialAuthWindow;
+                bool showRemote = m_RemoteIndicatorEndTime > 0.0 && !IsPreview() && !inInitialConnectWindow;
                 bool showUpdate = m_UpdateIndicatorEndTime > 0.0;
                 
                 bool shouldShowIndicatorHUD = !creditsVisible &&
@@ -2003,7 +2008,7 @@ class CElectricSheep
                     bool showDisk = diskSpaceLow && !IsPreview();
                     showBusy = m_MultipleInstancesMode && !m_OfflineDueToNoInternetOnly && !IsPreview();
                     showNet = !internetConnected && !IsPreview();
-                    showRemote = !wsConnected && !IsPreview() && !inInitialAuthWindow;
+                    showRemote = !wsConnected && !IsPreview() && !inInitialConnectWindow;
                     showUpdate = updateAvailable;
 
                     // Disk needs spacing for: Busy (if shown) + Net (if shown) + Remote (if shown) + Update (if shown)
@@ -2310,6 +2315,8 @@ class CElectricSheep
     // A seek into a cached dream can take ~2 s to decode up to the target
     // frame, so the moon waits this long before counting a local load as slow.
     static constexpr double kAwaitLocalGrace = 1.5;
+    // No moon for this long after startup, while the first clip opens (#934).
+    static constexpr double kMoonStartupGrace = 5.0;
     void BeginAwaitingContent()
     {
         m_AwaitContentBaseline = g_Player().GetContentSettledCount();
