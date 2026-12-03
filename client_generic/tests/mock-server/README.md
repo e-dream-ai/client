@@ -38,7 +38,8 @@ Windows (see "On Windows").
 - `repro_test.py` reproduces client bugs found with these tests, one fresh client per case:
   `seek-past-end` (#775), `seek-near-end` (its control), `previous-after-wrap` and
   `previous-two-dreams` (#776), and `switch-as-dream-ends`, a `play_dream` to an uncached dream
-  over a slow link just before the current dream ends, which must still fade in (#890);
+  over a slow link just before the current dream ends, which must still fade in (#890), from
+  a last frame that holds still (#936: it stuttered between two frames);
   `launch-metadata-stall`, where the server holds the dream metadata request a resuming client
   makes at launch and the render loop must keep going (#913: it froze the Mac app's main
   thread); and `previous-empty-playlist` and `previous-at-launch`, a `previous` on an empty
