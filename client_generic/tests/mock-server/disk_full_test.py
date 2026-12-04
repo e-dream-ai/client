@@ -62,7 +62,7 @@ def link_logs(data, logs):
         import _winapi
         _winapi.CreateJunction(str(logs), str(data / "Logs"))  # no admin needed, unlike a symlink
     else:
-        link_logs(data, logs)
+        (data / "Logs").symlink_to(logs)
 
 
 def fill(path, leave):
