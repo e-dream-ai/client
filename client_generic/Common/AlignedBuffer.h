@@ -61,8 +61,6 @@ class CReusableAlignedBuffers : public CSingleton<CReusableAlignedBuffers>
 
     static void RealFree(uint8_t* ptr, uint32_t size);
 
-    uint8_t* Reallocate(uint8_t* ptr, uint32_t size);
-
     static inline uint32_t GetPageSize(void)
     {
         if (s_PageSize == 0)
@@ -126,8 +124,6 @@ class CAlignedBuffer
     ~CAlignedBuffer();
 
     bool Allocate(uint32_t size);
-
-    bool Reallocate(uint32_t size);
 
     void Free(void);
 

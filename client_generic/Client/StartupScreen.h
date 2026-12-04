@@ -27,8 +27,7 @@ class CStartupScreen : public CHudEntry
                              true);
         if (!m_spImageRef->Load(
                 g_Settings()->Get("settings.app.InstallDir", PlatformUtils::GetWorkingDir()) +
-                    "logo.png",
-                false))
+                    "logo.png"))
         {
             // Logo not found — skip rendering it rather than showing a white square.
             m_spImageRef = nullptr;

@@ -692,7 +692,6 @@ copy /y "..\runtime\*.ttf" "$(OutDir)"
       <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <ClCompile Include="..\TupleStorage\JSONStorage.cpp" />
-    <ClCompile Include="msvc_fix.cpp" />
     <ClCompile Include="..\Client\Player.cpp" />
     <ClCompile Include="..\Client\AboutDialogWin32.cpp" />
     <ClCompile Include="..\Client\FirstTimeSetupWin32.cpp" />
@@ -764,7 +763,6 @@ copy /y "..\runtime\*.ttf" "$(OutDir)"
     <ClInclude Include="..\Common\md5.h" />
     <ClInclude Include="..\Common\MTimer.h" />
     <ClInclude Include="..\Common\pool.h" />
-    <ClInclude Include="..\Common\ProcessForker.h" />
     <ClInclude Include="..\Common\Singleton.h" />
     <ClInclude Include="..\Common\SmartPtr.h" />
     <ClInclude Include="..\Common\Timer.h" />

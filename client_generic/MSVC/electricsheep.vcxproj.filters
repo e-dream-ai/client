@@ -90,9 +90,6 @@
     <ClCompile Include="..\Client\main.cpp">
       <Filter>Client\Code</Filter>
     </ClCompile>
-    <ClCompile Include="msvc_fix.cpp">
-      <Filter>Client\Code</Filter>
-    </ClCompile>
     <ClCompile Include="..\Client\Player.cpp">
       <Filter>Client\Code</Filter>
     </ClCompile>
@@ -267,9 +264,6 @@
       <Filter>Common\Headers</Filter>
     </ClInclude>
     <ClInclude Include="..\Common\pool.h">
-      <Filter>Common\Headers</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Common\ProcessForker.h">
       <Filter>Common\Headers</Filter>
     </ClInclude>
     <ClInclude Include="..\Common\Singleton.h">
