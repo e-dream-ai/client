@@ -20,6 +20,7 @@
 #include "NetworkConfig.h"
 #include "PlaylistManager.h"
 #include "ProgressiveHttpStream.h"
+#include "ClientIdentity.h"
 
 namespace ContentDownloader
 {
@@ -386,6 +387,10 @@ bool DreamDownloader::DownloadDream(const std::string& uuid, const std::string& 
 
     if (uuid.empty() || downloadLink.empty() || savePath.empty()) {
         g_Log->Error("Invalid input parameters for DownloadDream");
+        return false;
+    }
+    if (!ClientIdentity::IsSafeId(uuid)) {
+        g_Log->Warning("Not downloading dream %.60s: its id isn't a UUID", uuid.c_str());
         return false;
     }
 

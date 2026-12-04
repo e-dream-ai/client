@@ -21,6 +21,9 @@ server over HTTP:
 ends in *) for SECONDS before answering it (0: until /control/release), like a server or link that has stopped responding.
 Each held request is logged as "stall" when it arrives and "stall_end" when it is answered.
 
+--hostile-dream-uuid TEXT adds a dream whose uuid is TEXT, first in every playlist, with a
+record copied from a real dream: for an id that is a path, such as ../../x.
+
 --malformed PATH answers every API request for PATH with text that isn't JSON and is full of
 printf directives (MALFORMED_BODY), as a broken or hostile server might. Each is logged as
 "malformed".
@@ -580,6 +583,8 @@ def main():
     parser.add_argument("--stall", action="append", default=[], metavar="PATH=SECONDS",
                         help="hold API requests for PATH (a prefix if it ends in *) for SECONDS "
                         "before answering (0: until POST /control/release); repeatable")
+    parser.add_argument("--hostile-dream-uuid", default="", metavar="TEXT",
+                        help="add a dream with this text as its uuid, first in every playlist")
     parser.add_argument("--malformed", action="append", default=[], metavar="PATH",
                         help="answer API requests for PATH with text that isn't JSON and is "
                         "full of printf directives; repeatable")
@@ -604,6 +609,9 @@ def main():
     dreams = load_dreams(args.media_dir, args.dreams, args.min_frames, args.pick, args.playlist)
     for record in dreams.values():
         record["frontendUrl"] = args.frontend_url
+    if args.hostile_dream_uuid:
+        copied = {**next(iter(dreams.values())), "uuid": args.hostile_dream_uuid}
+        dreams = {args.hostile_dream_uuid: copied, **dreams}
     with open(args.event_log, "w", buffering=1) as event_log:
         server = MockServer(args.media_dir, dreams, event_log, args.port, args.media_rate,
                             args.default_playlist or args.playlist or PLAYLIST_UUID,

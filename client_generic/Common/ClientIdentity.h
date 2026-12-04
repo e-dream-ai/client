@@ -89,6 +89,11 @@ inline bool IsUuid(const std::string& text)
     return true;
 }
 
+// Whether a dream's or playlist's id, which comes from the server (and from files it was
+// saved in), is safe to put in a file name or a URL: only a UUID is. Anything else could
+// hold "../" or be an absolute path, and name a file outside the content folder.
+inline bool IsSafeId(std::string_view id) { return IsUuid(std::string(id)); }
+
 inline void SetId(const std::string& id)
 {
     std::scoped_lock lock(Mutex());
