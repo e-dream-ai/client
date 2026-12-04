@@ -103,7 +103,7 @@ ImGui::SetCursorPos(ImVec2(horizontalInset, groupTop));
 if (g_boldUiFont)
     ImGui::PushFont(g_boldUiFont);
 ImGui::AlignTextToFramePadding();
-ImGui::TextUnformatted("Content Folder");
+ImGui::TextUnformatted("Storage Location");
 if (g_boldUiFont)
     ImGui::PopFont();
 
@@ -129,7 +129,7 @@ if (ImGui::Button("Use Default", ImVec2(chooseButtonWidth, 0.f)))
     std::error_code ec;
     std::filesystem::create_directories(defaultFolder, ec);
     SetContentFolderField(defaultFolder);
-    SetStatus("Content folder set to the default.");
+    SetStatus("Storage location set to the default.");
 }
 ImGui::EndDisabled();
 
@@ -137,6 +137,6 @@ ImGui::SetCursorPos(ImVec2(buttonX, fieldRowY));
 if (ImGui::Button("Choose...", ImVec2(chooseButtonWidth, 0.f)))
 {
     if (ChooseContentFolder(g_contentDirBuf, sizeof g_contentDirBuf))
-        SetStatus("Content folder updated.");
+        SetStatus("Storage location updated.");
 }
 ImGui::EndChild();

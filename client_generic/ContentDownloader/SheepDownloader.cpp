@@ -752,7 +752,7 @@ void SheepDownloader::FindSheepToDownload()
             {
                 if (incorrect_folder)
                 {
-                    const char* err = "Content folder is not working.  "
+                    const char* err = "Storage location is not working.  "
                                       "Downloading disabled.\n";
                     Shepherd::addMessageText(err, 180); // 3 minutes
 

@@ -114,7 +114,7 @@ static void SaveAndRestart()
     if (!CFC::ScheduleRelaunch())
     {
         AskUser({CFC::Ask::MoveError, "Restart infinidream",
-                 {{"The new content folder is saved. Quit infinidream and open it again to "
+                 {{"The new storage location is saved. Quit infinidream and open it again to "
                    "use it.", {}}}});
         return;
     }

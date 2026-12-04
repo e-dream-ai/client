@@ -109,7 +109,7 @@ ImGui::BeginChild("disk_content_folder_group", ImVec2(contentWidth, groupHeight)
 ImGui::SetCursorPos(ImVec2(horizontalInset, groupTop));
 if (g_boldUiFont) ImGui::PushFont(g_boldUiFont);
 ImGui::AlignTextToFramePadding();
-ImGui::TextUnformatted("Content Folder");
+ImGui::TextUnformatted("Storage Location");
 if (g_boldUiFont) ImGui::PopFont();
 
 // The input field, the full width.

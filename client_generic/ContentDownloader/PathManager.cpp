@@ -163,8 +163,8 @@ void PathManager::initializePaths() {
                          defaultRoot.string().c_str());
             // Shown under the settings' content folder field, which names the folder.
             m_folderError = exists
-                ? std::string("This content folder isn't a folder. ")
-                : std::string("This content folder can't be found. If it's on a drive, "
+                ? std::string("This storage location isn't a folder. ")
+                : std::string("This storage location can't be found. If it's on a drive, "
                               "connect it and restart infinidream. ");
             m_folderError += "Until then, dreams are kept in " + defaultRoot.string() + ".";
             m_rootPath = defaultRoot;
@@ -180,7 +180,7 @@ void PathManager::initializePaths() {
     if (!m_storageReady && !SameFolder(m_rootPath, defaultRoot) && !hasContent(m_rootPath)) {
         g_Log->Error("Content folder %s can't be written and has no dreams; using %s for now",
                      m_rootPath.string().c_str(), defaultRoot.string().c_str());
-        m_folderError = "Can't write to the content folder " + m_rootPath.string() +
+        m_folderError = "Can't write to the storage location " + m_rootPath.string() +
                         ". Until it can be written, dreams are kept in " +
                         defaultRoot.string() + ".";
         m_rootPath = defaultRoot;
@@ -191,7 +191,7 @@ void PathManager::initializePaths() {
         g_Log->Error("Storage initialization failed (disk full or unwritable). "
                      "Content downloads will be disabled.");
         if (m_folderError.empty())
-            m_folderError = "Can't write to the content folder " + m_rootPath.string() +
+            m_folderError = "Can't write to the storage location " + m_rootPath.string() +
                             ", so no new dreams can be downloaded.";
     }
 }
@@ -304,12 +304,12 @@ std::uintmax_t PathManager::contentSize(const fs::path& folder) {
 std::string PathManager::checkMoveDestination(const fs::path& from, const fs::path& to,
                                               MessageParts* parts) {
     if (SameFolder(from, to))
-        return Message(parts, "That's already the content folder.",
-                       "That's already the content folder.");
+        return Message(parts, "That's already the storage location.",
+                       "That's already the storage location.");
     // A new folder inside the current one is fine, but not inside what moves.
     for (const char* entry : kContentEntries)
         if (SameFolder(to, from / entry) || IsInside(to, from / entry)) {
-            const std::string text = "Choose a folder outside the current content folder's " +
+            const std::string text = "Choose a folder outside the current storage location's " +
                                      std::string(entry) + " folder.";
             return Message(parts, text, text);
         }

@@ -407,7 +407,7 @@ static NSString* StoredContentFolder()
 #ifdef SCREEN_SAVER
     NSAlert* alert = [[NSAlert alloc] init];
     alert.messageText = @"The screensaver will restart";
-    alert.informativeText = @"It restarts to use the new content folder.";
+    alert.informativeText = @"It restarts to use the new storage location.";
     [alert addButtonWithTitle:@"OK"];
     [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse) {
         dispatch_async(dispatch_get_main_queue(), ^{

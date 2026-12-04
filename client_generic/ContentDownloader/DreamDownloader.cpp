@@ -94,7 +94,7 @@ void DreamDownloader::SetDiskState(DiskState state, const std::string& why) {
         break;
     case DiskState::Unwritable:
         g_Log->Warning("Disk state: can't write to the content folder (%s)", why.c_str());
-        SetDownloadStatus("Can't write to the content folder");
+        SetDownloadStatus("Can't write to the storage location");
         break;
     }
 }
@@ -119,7 +119,7 @@ std::string DreamDownloader::DiskErrorText() const {
                " or more free space.";
     }
     case DiskState::Unwritable:
-        return "Can't write to the content folder, so new dreams won't download.";
+        return "Can't write to the storage location, so new dreams won't download.";
     default: return "";
     }
 }

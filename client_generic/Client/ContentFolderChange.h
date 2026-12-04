@@ -146,7 +146,7 @@ inline Question AskAboutFolder(const std::filesystem::path& to, std::uintmax_t l
         return {};
     Cache::PathManager::MessageParts parts;
     if (!Cache::PathManager::checkFolder(to, &parts).empty())
-        return {Ask::FolderError, "Can't use that content folder", ParagraphsOf(parts)};
+        return {Ask::FolderError, "Can't use that storage location", ParagraphsOf(parts)};
     if (Cache::PathManager::hasContent(to))
         // Dreams can't be merged into another collection, so it's that folder as it is.
         return {Ask::Switch,
@@ -154,7 +154,7 @@ inline Question AskAboutFolder(const std::filesystem::path& to, std::uintmax_t l
                 {{"This folder already has infinidream dreams in it:", to},
                  {"infinidream will restart and use them. Your current dreams stay in:", from}}};
     if (!Cache::PathManager::checkMoveDestination(from, to, &parts).empty())
-        return {Ask::FolderError, "Can't use that content folder", ParagraphsOf(parts)};
+        return {Ask::FolderError, "Can't use that storage location", ParagraphsOf(parts)};
     return {Ask::Move,
             "Move your dreams?",
             {{"\"Move\" takes your downloaded dreams (" +
