@@ -71,7 +71,34 @@ private:
     static std::future<std::string> GetDreamDownloadLinkAsync(const std::string& uuid);
     static std::future<void> SendPlayingDreamAsync(const std::string& uuid);
     
-    static void ParseAndSaveCookies(const Network::spCFileDownloader& spDownload); 
+    static void ParseAndSaveCookies(const Network::spCFileDownloader& spDownload);
+
+    // Why PerformAuthenticated gave up.
+    enum class RequestFailure {
+        None,
+        Aborted,          // shutting down
+        Failed,           // no answer, or an error that isn't about the session
+        SessionRejected,  // still refused after refreshing
+        RefreshRejected,  // the refresh itself was refused: the session is dead
+        RefreshFailed,    // the refresh couldn't be made (network, server error)
+    };
+    struct AuthenticatedResponse {
+        Network::spCFileDownloader download;  // the last attempt; null if none was made
+        RequestFailure failure = RequestFailure::Failed;
+        long httpCode = 0;
+        explicit operator bool() const { return failure == RequestFailure::None; }
+    };
+    struct AuthenticatedOptions {
+        int attempts = 3;
+        bool any4xxIsAuth = false;  // refresh on every 4xx, not only 400 and 401
+    };
+    // A request to an authenticated endpoint, as a POST of postBody when given. See the
+    // definition. Use this for every such endpoint instead of calling Perform directly.
+    static AuthenticatedResponse PerformAuthenticated(
+        const char* name, const std::string& url, const std::string* postBody,
+        const AuthenticatedOptions& options);
+    static AuthenticatedResponse PerformAuthenticated(
+        const char* name, const std::string& url, const std::string* postBody = nullptr);
 
   public:
     static void EnsureIOContext();
@@ -121,13 +148,14 @@ private:
     static std::pair<bool, std::string> SendVerificationCodeOutcome();
     static bool ValidateCode(const std::string& code);
     enum class AuthRefreshResult { Success, InvalidSession, TransientFailure };
-    static AuthRefreshResult RefreshSealedSession();
+    static AuthRefreshResult RefreshSealedSession(const std::string& rejectedSession = std::string());
     static bool SignInWithApiKey(const std::string& apiKey);
     static bool LoginWithMagicLinkCode();
 
     // Appends the appropriate auth header to a request: wos-session cookie if we
     // have a sealed session, Api-Key header if we have an API key, nothing otherwise.
-    static void AppendAuthHeader(Network::spCFileDownloader& spDownload);
+    // Returns the sealed session it sent, or "".
+    static std::string AppendAuthHeader(Network::spCFileDownloader& spDownload);
     
     static constexpr int DREAMS_PER_PAGE = 10;
 

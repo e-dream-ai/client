@@ -324,54 +324,14 @@ void EDreamClient::UpdateQuota()
     // Grab the CacheManager
     Cache::CacheManager& cm = Cache::CacheManager::getInstance();
 
-    Network::spCFileDownloader spDownload;
-
-    int maxAttempts = 3;
-    int currentAttempt = 0;
-    while (currentAttempt++ < maxAttempts)
+    const AuthenticatedResponse reply = PerformAuthenticated("UpdateQuota", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::QUOTA));
+    if (!reply)
     {
-        spDownload = std::make_shared<Network::CFileDownloader>("UpdateQuota");
-        Network::NetworkHeaders::addStandardHeaders(spDownload);
-        spDownload->AppendHeader("Content-Type: application/json");
-
-        AppendAuthHeader(spDownload);
-
-        std::string url{ ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::QUOTA) };
-
-        if (spDownload->Perform(url))
-        {
-            break;
-        }
-        else
-        {
-            if (spDownload->ResponseCode() == 400 ||
-                spDownload->ResponseCode() == 401)
-            {
-                if (currentAttempt == maxAttempts) {
-                    g_Log->Error("UpdateQuota: Failed after %d attempts", maxAttempts);
-                    ScheduleNextQuotaUpdate();
-                    return;
-                }
-                if (RefreshSealedSession() != AuthRefreshResult::Success) {
-                    g_Log->Error("UpdateQuota: Failed to refresh session");
-                    ScheduleNextQuotaUpdate();
-                    return;
-                }
-            }
-            else
-            {
-                g_Log->Error("UpdateQuota: Failed to get quota. Server returned %i: %s",
-                             spDownload->ResponseCode(),
-                             spDownload->Data().c_str());
-            }
-        }
+        g_Log->Error("UpdateQuota: Failed to get quota");
+        ScheduleNextQuotaUpdate();
+        return;
     }
-
-    // FIX (issue #656): the backend silently rotates the session and returns the new
-    // sealed session only as a Set-Cookie header on an otherwise-200 response. This
-    // endpoint previously never called ParseAndSaveCookies, so that rotation was dropped
-    // and the stored session went stale, causing a delayed sign-out. Persist it here.
-    ParseAndSaveCookies(spDownload);
+    const Network::spCFileDownloader& spDownload = reply.download;
 
     // Parse the quota response
     try
@@ -554,11 +514,41 @@ static void OnWebSocketReconnect(unsigned _num, unsigned _delay)
 // Over plain http a real login must never leave the machine, even if a stray setting
 // points an everyday install at an http server: stored credentials read as absent and
 // only the env key is used.
+//
+// A test of session refresh (#901) needs a session all the same. Like the key, it comes
+// from the environment (INFINIDREAM_TEST_SESSION), and what the server sends to replace it
+// is kept here in memory: over plain http the stored session is neither read nor written.
+static std::mutex s_testSessionMutex;
+static std::string s_testSession;
+static bool s_testSessionLoaded = false;
+
 static std::string StoredSealedSession()
 {
     if (ServerConfig::ServerConfigManager::getInstance().isPlaintext())
-        return "";
+    {
+        std::scoped_lock lock(s_testSessionMutex);
+        if (!s_testSessionLoaded)
+        {
+            const char* envSession = getenv("INFINIDREAM_TEST_SESSION");
+            s_testSession = envSession ? envSession : "";
+            s_testSessionLoaded = true;
+        }
+        return s_testSession;
+    }
     return g_Settings()->Get("settings.content.sealed_session", std::string(""));
+}
+
+// Every change of the session goes through here; "" signs out. The caller commits.
+static void StoreSealedSession(const std::string& session)
+{
+    if (ServerConfig::ServerConfigManager::getInstance().isPlaintext())
+    {
+        std::scoped_lock lock(s_testSessionMutex);
+        s_testSession = session;
+        s_testSessionLoaded = true;
+        return;
+    }
+    g_Settings()->Set("settings.content.sealed_session", session);
 }
 
 static std::string CurrentApiKey()
@@ -691,19 +681,93 @@ void EDreamClient::DeinitializeClient()
 
 // Appends the appropriate auth header to a request.
 // Prefers wos-session cookie (sealed session), falls back to Api-Key header.
-void EDreamClient::AppendAuthHeader(Network::spCFileDownloader& spDownload)
+// Returns the sealed session it sent, or "" when it sent an API key or nothing.
+std::string EDreamClient::AppendAuthHeader(Network::spCFileDownloader& spDownload)
 {
     std::string sealedSession = StoredSealedSession();
     if (!sealedSession.empty())
     {
         spDownload->AppendHeader("Cookie: wos-session=" + sealedSession);
-        return;
+        return sealedSession;
     }
     std::string apiKey = CurrentApiKey();
     if (!apiKey.empty())
     {
         spDownload->AppendHeader("Api-Key: " + apiKey);
     }
+    return "";
+}
+
+EDreamClient::AuthenticatedResponse EDreamClient::PerformAuthenticated(
+    const char* name, const std::string& url, const std::string* postBody)
+{
+    return PerformAuthenticated(name, url, postBody, AuthenticatedOptions());
+}
+
+// One request to an authenticated endpoint (#901): auth header, Perform, a session refresh
+// and another try when the server rejects the session, and saving the session the server
+// may rotate on a good answer (#656). Every authenticated endpoint goes through here, so
+// none can leave a step out.
+EDreamClient::AuthenticatedResponse EDreamClient::PerformAuthenticated(
+    const char* name, const std::string& url, const std::string* postBody,
+    const AuthenticatedOptions& options)
+{
+    AuthenticatedResponse reply;
+    for (int attempt = 1; attempt <= options.attempts; ++attempt)
+    {
+        // Lets a shutdown through between attempts.
+        if (g_NetworkManager->IsAborted())
+        {
+            g_Log->Info("%s: aborted due to shutdown", name);
+            reply.failure = RequestFailure::Aborted;
+            return reply;
+        }
+
+        reply.download = std::make_shared<Network::CFileDownloader>(name);
+        Network::NetworkHeaders::addStandardHeaders(reply.download);
+        reply.download->AppendHeader("Content-Type: application/json");
+        const std::string sessionSent = AppendAuthHeader(reply.download);
+        // curl keeps the pointer, not a copy: the caller's string outlives Perform.
+        if (postBody)
+            reply.download->SetPostFields(postBody->c_str());
+
+        if (reply.download->Perform(url))
+        {
+            ParseAndSaveCookies(reply.download);
+            reply.httpCode = reply.download->ResponseCode();
+            reply.failure = RequestFailure::None;
+            return reply;
+        }
+
+        reply.httpCode = reply.download->ResponseCode();
+        const bool sessionRejected = options.any4xxIsAuth
+            ? (reply.httpCode >= 400 && reply.httpCode < 500)
+            : (reply.httpCode == 400 || reply.httpCode == 401);
+        if (!sessionRejected)
+        {
+            g_Log->Error("%s: request failed. Server returned %ld: %s", name, reply.httpCode,
+                         reply.download->Data().c_str());
+            reply.failure = RequestFailure::Failed;
+            continue;
+        }
+
+        reply.failure = RequestFailure::SessionRejected;
+        if (attempt == options.attempts)
+            break;
+        const AuthRefreshResult refreshed = RefreshSealedSession(sessionSent);
+        if (refreshed == AuthRefreshResult::InvalidSession)
+        {
+            reply.failure = RequestFailure::RefreshRejected;
+            return reply;
+        }
+        if (refreshed == AuthRefreshResult::TransientFailure)
+        {
+            reply.failure = RequestFailure::RefreshFailed;
+            return reply;
+        }
+    }
+    g_Log->Error("%s: failed after %d attempts", name, options.attempts);
+    return reply;
 }
 
 // Marks the client as authenticated using a bare API key (no session exchange needed —
@@ -973,7 +1037,7 @@ bool EDreamClient::Authenticate()
         }
 
         fIsLoggedIn.exchange(false);
-        g_Settings()->Set("settings.content.sealed_session", std::string(""));
+        StoreSealedSession(std::string(""));
         g_Settings()->Storage()->Commit();
         fInitialAuthComplete.store(true);
         fAuthCV.notify_one();
@@ -1046,7 +1110,7 @@ bool EDreamClient::Authenticate()
                 return true;
             }
 
-            g_Settings()->Set("settings.content.sealed_session", std::string(""));
+            StoreSealedSession(std::string(""));
             g_Settings()->Storage()->Commit();
             return false;
         }
@@ -1157,7 +1221,7 @@ void EDreamClient::SignOut()
     {
         std::lock_guard<std::mutex> lock(fAuthMutex);
         fIsLoggedIn.exchange(false);
-        g_Settings()->Set("settings.content.sealed_session", std::string(""));
+        StoreSealedSession(std::string(""));
         g_Settings()->Set("settings.content.refresh_token", std::string(""));
         g_Settings()->Storage()->Commit();
     }  // Release lock before external calls
@@ -1474,7 +1538,7 @@ EDreamClient::ValidateCodeResult EDreamClient::ValidateCodeDetailed(const std::s
                 
                 if (dataObj.contains("sealedSession") && dataObj["sealedSession"].is_string()) {
                     std::string sealedSession = dataObj["sealedSession"].as_string().c_str();
-                    g_Settings()->Set("settings.content.sealed_session", sealedSession);
+                    StoreSealedSession(sealedSession);
                     g_Settings()->Storage()->Commit();
                     
                     g_Log->Info("Sealed session saved successfully");
@@ -1553,10 +1617,26 @@ EDreamClient::ValidateCodeResult EDreamClient::ValidateCodeDetailed(const std::s
     return result;
 }
 
-EDreamClient::AuthRefreshResult EDreamClient::RefreshSealedSession()
+// rejectedSession: the session a request was just refused with, when the caller has one.
+EDreamClient::AuthRefreshResult EDreamClient::RefreshSealedSession(const std::string& rejectedSession)
 {
+    // One refresh at a time (#901). A refresh token works once, and requests run on several
+    // threads: when the session expires they are all refused together, and without this
+    // each would refresh with the same stored session, and all but the first be rejected.
+    static std::mutex refreshMutex;
+    std::scoped_lock lock(refreshMutex);
+
     // Retrieve the current sealed session from settings
     std::string currentSealedSession = StoredSealedSession();
+
+    // Another thread refreshed while this one waited for the lock: the caller retries
+    // with the session that is stored now.
+    if (!rejectedSession.empty() && !currentSealedSession.empty() &&
+        currentSealedSession != rejectedSession)
+    {
+        g_Log->Info("Sealed session was already refreshed by another request");
+        return AuthRefreshResult::Success;
+    }
     
     if (currentSealedSession.empty())
     {
@@ -1608,7 +1688,7 @@ EDreamClient::AuthRefreshResult EDreamClient::RefreshSealedSession()
                 if (dataObj.contains("sealedSession") && dataObj["sealedSession"].is_string())
                 {
                     std::string newSealedSession = dataObj["sealedSession"].as_string().c_str();
-                    g_Settings()->Set("settings.content.sealed_session", newSealedSession);
+                    StoreSealedSession(newSealedSession);
                     g_Settings()->Storage()->Commit();  // Save the settings
 
                     g_Log->Info("New sealed session saved successfully");
@@ -1653,6 +1733,7 @@ EDreamClient::AuthRefreshResult EDreamClient::RefreshSealedSession()
 
 void EDreamClient::ParseAndSaveCookies(const Network::spCFileDownloader& spDownload) {
     std::vector<std::string> setCookieHeaders = spDownload->GetResponseHeaders("set-cookie");
+    bool changed = false;
 
     for (const auto& setCookieHeader : setCookieHeaders) {
         size_t pos = setCookieHeader.find('=');
@@ -1673,18 +1754,27 @@ void EDreamClient::ParseAndSaveCookies(const Network::spCFileDownloader& spDownl
             value.erase(value.find_last_not_of(" \t") + 1);
             
             if (name == "wos-session") {
-                g_Settings()->Set("settings.content.sealed_session", value);
+                // On a 401 the backend clears the cookie ("wos-session=;"). That is not a
+                // new session: storing it would sign the user out (#901). Whoever decides
+                // the session is dead wipes it explicitly.
+                if (value.empty()) {
+                    g_Log->Info("Ignored cleared wos-session cookie");
+                    continue;
+                }
+                StoreSealedSession(value);
                 g_Log->Info("Updated wos-session cookie");
+                changed = true;
             } else if (name == "connect.sid") {
                 g_Settings()->Set("settings.content.connect_sid", value);
                 g_Log->Info("Updated connect.sid cookie");
+                changed = true;
             } else {
                 g_Log->Info("Other cookie : %s", name.c_str());
             }
         }
     }
 
-    if (!setCookieHeaders.empty()) {
+    if (changed) {
         g_Settings()->Storage()->Commit();
     }
 }
@@ -1702,71 +1792,38 @@ EDreamClient::HelloResult EDreamClient::HelloDetailed() {
     // Grab the CacheManager
     Cache::CacheManager& cm = Cache::CacheManager::getInstance();
 
-    Network::spCFileDownloader spDownload;
-
-    int maxAttempts = 3;
-    int currentAttempt = 0;
-    while (currentAttempt++ < maxAttempts)
+    // Hello treats every 4xx as a rejected session, not only 400 and 401.
+    AuthenticatedOptions options;
+    options.any4xxIsAuth = true;
+    const AuthenticatedResponse reply =
+        PerformAuthenticated("Hello!", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::HELLO), nullptr, options);
+    if (!reply)
     {
-        // Check for abort before each attempt to allow fast shutdown
-        if (g_NetworkManager->IsAborted()) {
-            g_Log->Info("Hello() aborted due to shutdown");
-            result.reason = HelloFailureReason::TransientFailure;
-            result.message = "Client is shutting down";
-            return result;
-        }
-        
-        spDownload = std::make_shared<Network::CFileDownloader>("Hello!");
-        Network::NetworkHeaders::addStandardHeaders(spDownload);
-        spDownload->AppendHeader("Content-Type: application/json");
-        
-        // Retrieve the sealed session from settings (falls back to API key for Linux/headless)
-        AppendAuthHeader(spDownload);
-        std::string url{ ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::HELLO) };
-        
-        if (spDownload->Perform(url))
+        result.httpCode = static_cast<int>(reply.httpCode);
+        switch (reply.failure)
         {
+        case RequestFailure::Aborted:
+            result.httpCode = 0;
+            result.message = "Client is shutting down";
+            break;
+        case RequestFailure::SessionRejected:
+            result.reason = HelloFailureReason::InvalidSession;
+            result.message = "Session token rejected by backend";
+            break;
+        case RequestFailure::RefreshRejected:
+            result.reason = HelloFailureReason::InvalidSession;
+            result.message = "Session refresh rejected by backend";
+            break;
+        case RequestFailure::RefreshFailed:
+            result.message = "Session refresh failed transiently";
+            break;
+        default:
+            result.message = "Backend unavailable for hello handshake";
             break;
         }
-        else
-        {
-            int responseCode = static_cast<int>(spDownload->ResponseCode());
-            result.httpCode = responseCode;
-            if (responseCode >= 400 && responseCode < 500)
-            {
-                if (currentAttempt == maxAttempts) {
-                    result.reason = HelloFailureReason::InvalidSession;
-                    result.message = "Session token rejected by backend";
-                    return result;
-                }
-                AuthRefreshResult refreshResult = RefreshSealedSession();
-                if (refreshResult == AuthRefreshResult::Success) {
-                    continue;
-                }
-                if (refreshResult == AuthRefreshResult::InvalidSession) {
-                    result.reason = HelloFailureReason::InvalidSession;
-                    result.message = "Session refresh rejected by backend";
-                    return result;
-                }
-                result.reason = HelloFailureReason::TransientFailure;
-                result.message = "Session refresh failed transiently";
-                return result;
-            }
-            else
-            {
-                g_Log->Error("Failed to handshake. Server returned %i: %s",
-                             spDownload->ResponseCode(),
-                             spDownload->Data().c_str());
-                if (currentAttempt == maxAttempts) {
-                    result.reason = HelloFailureReason::TransientFailure;
-                    result.message = "Backend unavailable for hello handshake";
-                    return result;
-                }
-            }
-        }
+        return result;
     }
-    
-    ParseAndSaveCookies(spDownload);
+    const Network::spCFileDownloader& spDownload = reply.download;
     
     // Grab the ID and quota
     try
@@ -1886,7 +1943,7 @@ std::string EDreamClient::GetCurrentServerPlaylist() {
         } catch (...) {
             // Defensive: if something throws, still clear local auth state.
             fIsLoggedIn.exchange(false);
-            g_Settings()->Set("settings.content.sealed_session", std::string(""));
+            StoreSealedSession(std::string(""));
             g_Settings()->Set("settings.content.refresh_token", std::string(""));
             g_Settings()->Storage()->Commit();
             g_Player().SetOfflineMode(true);
@@ -1949,30 +2006,19 @@ std::string EDreamClient::GetCurrentServerPlaylist() {
 
 // MARK: - Telemetry functions
 void EDreamClient::SendTelemetry(const std::string& eventType, const boost::json::object& eventData) {
-    Network::spCFileDownloader spDownload = std::make_shared<Network::CFileDownloader>("Telemetry");
-    Network::NetworkHeaders::addStandardHeaders(spDownload);
-    spDownload->AppendHeader("Content-Type: application/json");
-    
-        AppendAuthHeader(spDownload);
-
-
     boost::json::object payload;
     payload["eventType"] = eventType;
     payload["eventData"] = eventData;
     payload["clientVersion"] = PlatformUtils::GetAppVersion();
     payload["clientPlatform"] = PlatformUtils::GetPlatformName();
-    
-    std::string jsonBody = boost::json::serialize(payload);
-    spDownload->SetPostFields(jsonBody.c_str());
+    const std::string jsonBody = boost::json::serialize(payload);
 
-    std::string url = ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::TELEMETRY);
-    
-    if (!spDownload->Perform(url)) {
-        g_Log->Error("Failed to send telemetry. Server returned %i", spDownload->ResponseCode());
-    }
-    // FIX (issue #656): persist any rotated session the backend returned via Set-Cookie,
-    // otherwise telemetry (like UpdateQuota) silently drops the rotation.
-    ParseAndSaveCookies(spDownload);
+    // Two attempts: enough to retry once after a session refresh, without holding the
+    // caller (the decoder or the downloader) through three tries at a server that is down.
+    AuthenticatedOptions options;
+    options.attempts = 2;
+    if (!PerformAuthenticated("Telemetry", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::TELEMETRY), &jsonBody, options))
+        g_Log->Error("Failed to send telemetry");
 }
 
 void EDreamClient::ReportMD5Failure(const std::string& uuid, const std::string& foundMd5, bool isStreaming) {
@@ -2081,60 +2127,27 @@ std::future<bool> EDreamClient::EnqueuePlaylistAsync(const std::string& uuid) {
 // MARK: - Synchroneous functions
 std::vector<std::string> EDreamClient::FetchUserDislikes() {
     std::vector<std::string> dislikes;
-    Network::spCFileDownloader spDownload;
 
-    int maxAttempts = 3;
-    int currentAttempt = 0;
-    while (currentAttempt++ < maxAttempts)
+    const AuthenticatedResponse reply = PerformAuthenticated(
+        "Fetch User Dislikes", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDISLIKES));
+    if (!reply)
+        return dislikes;
+
+    try
     {
-        spDownload = std::make_shared<Network::CFileDownloader>("Fetch User Dislikes");
-        Network::NetworkHeaders::addStandardHeaders(spDownload);
-        spDownload->AppendHeader("Content-Type: application/json");
-        // Retrieve the sealed session from settings
-        AppendAuthHeader(spDownload);
-        std::string url = ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDISLIKES);
-        
-        if (spDownload->Perform(url))
-        {
-            ParseAndSaveCookies(spDownload);
-            
-            try
-            {
-                json::value response = json::parse(spDownload->Data());
-                json::value data = response.at("data");
-                json::array dislikesArray = data.at("dislikes").as_array();
+        json::value response = json::parse(reply.download->Data());
+        json::value data = response.at("data");
+        json::array dislikesArray = data.at("dislikes").as_array();
 
-                for (const auto& dislike : dislikesArray) {
-                    dislikes.push_back(dislike.as_string().c_str());
-                }
-
-                return dislikes;
-            }
-            catch (const boost::system::system_error& e)
-            {
-                JSONUtil::LogException(e, spDownload->Data());
-            }
-            break;
-        }
-        else
-        {
-            if (spDownload->ResponseCode() == 400 ||
-                spDownload->ResponseCode() == 401)
-            {
-                if (currentAttempt == maxAttempts)
-                    return dislikes;
-                if (RefreshSealedSession() != AuthRefreshResult::Success)
-                    return dislikes;
-            }
-            else
-            {
-                g_Log->Error("Failed to fetch user dislikes. Server returned %i: %s",
-                             spDownload->ResponseCode(),
-                             spDownload->Data().c_str());
-            }
+        for (const auto& dislike : dislikesArray) {
+            dislikes.push_back(dislike.as_string().c_str());
         }
     }
-    
+    catch (const boost::system::system_error& e)
+    {
+        JSONUtil::LogException(e, reply.download->Data());
+    }
+
     return dislikes;
 }
 
@@ -2152,54 +2165,13 @@ bool EDreamClient::FetchPlaylist(std::string_view uuid) {
         return FetchDefaultPlaylist();
     }
     
-    Network::spCFileDownloader spDownload;
     auto jsonPath = Cache::PathManager::getInstance().jsonPlaylistPath();
 
-    int maxAttempts = 3;
-    int currentAttempt = 0;
-    while (currentAttempt++ < maxAttempts)
-    {
-        // Check for abort before each attempt to allow fast shutdown
-        if (g_NetworkManager->IsAborted()) {
-            g_Log->Info("FetchPlaylist() aborted due to shutdown");
-            return false;
-        }
-        
-        spDownload = std::make_shared<Network::CFileDownloader>("Playlist");
-        Network::NetworkHeaders::addStandardHeaders(spDownload);
-        spDownload->AppendHeader("Content-Type: application/json");
-        
-        // Retrieve the sealed session from settings
-        AppendAuthHeader(spDownload);
-        std::string url{string_format(
-            "%s/%s", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETPLAYLIST).c_str(), std::string(uuid).c_str())};
-
-        printf("url : %s\n", url.c_str());
-        
-        if (spDownload->Perform(url))
-        {
-            break;
-        }
-        else
-        {
-            if (spDownload->ResponseCode() == 400 ||
-                spDownload->ResponseCode() == 401)
-            {
-                if (currentAttempt == maxAttempts)
-                    return false;
-                if (RefreshSealedSession() != AuthRefreshResult::Success)
-                    return false;
-            }
-            else
-            {
-                g_Log->Error("Failed to get playlist. Server returned %i: %s",
-                             spDownload->ResponseCode(),
-                             spDownload->Data().c_str());
-            }
-        }
-    }
-
-    ParseAndSaveCookies(spDownload);
+    const AuthenticatedResponse reply = PerformAuthenticated(
+        "Playlist", string_format("%s/%s", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETPLAYLIST).c_str(), std::string(uuid).c_str()));
+    if (!reply)
+        return false;
+    const Network::spCFileDownloader& spDownload = reply.download;
     
     auto filename = jsonPath / ("playlist_" + std::string(uuid) + ".json");
     if (!spDownload->Save(filename.string()))
@@ -2212,53 +2184,13 @@ bool EDreamClient::FetchPlaylist(std::string_view uuid) {
 }
 
 bool EDreamClient::FetchDefaultPlaylist() {
-    Network::spCFileDownloader spDownload;
     auto jsonPath = Cache::PathManager::getInstance().jsonPlaylistPath();
 
-    int maxAttempts = 3;
-    int currentAttempt = 0;
-    while (currentAttempt++ < maxAttempts)
-    {
-        // Check for abort before each attempt to allow fast shutdown
-        if (g_NetworkManager->IsAborted()) {
-            g_Log->Info("FetchDefaultPlaylist() aborted due to shutdown");
-            return false;
-        }
-        
-        spDownload = std::make_shared<Network::CFileDownloader>("Default Playlist");
-        Network::NetworkHeaders::addStandardHeaders(spDownload);
-        spDownload->AppendHeader("Content-Type: application/json");
-        
-        // Retrieve the sealed session from settings
-        AppendAuthHeader(spDownload);
-        std::string url{ ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDEFAULTPLAYLIST) };
-        
-        printf("url : %s\n", url.c_str());
-        
-        if (spDownload->Perform(url))
-        {
-            break;
-        }
-        else
-        {
-            if (spDownload->ResponseCode() == 400 ||
-                spDownload->ResponseCode() == 401)
-            {
-                if (currentAttempt == maxAttempts)
-                    return false;
-                if (RefreshSealedSession() != AuthRefreshResult::Success)
-                    return false;
-            }
-            else
-            {
-                g_Log->Error("Failed to get default playlist. Server returned %i: %s",
-                             spDownload->ResponseCode(),
-                             spDownload->Data().c_str());
-            }
-        }
-    }
-
-    ParseAndSaveCookies(spDownload);
+    const AuthenticatedResponse reply = PerformAuthenticated(
+        "Default Playlist", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDEFAULTPLAYLIST));
+    if (!reply)
+        return false;
+    const Network::spCFileDownloader& spDownload = reply.download;
     
     auto filename = jsonPath / "playlist_0.json";
     if (!spDownload->Save(filename.string())) {
@@ -2270,48 +2202,13 @@ bool EDreamClient::FetchDefaultPlaylist() {
 }
 
 bool EDreamClient::FetchDreamMetadata(std::string uuid) {
-    Network::spCFileDownloader spDownload;
     auto jsonPath = Cache::PathManager::getInstance().jsonDreamPath();
 
-    int maxAttempts = 3;
-    int currentAttempt = 0;
-    while (currentAttempt++ < maxAttempts)
-    {
-        spDownload = std::make_shared<Network::CFileDownloader>("Metadata");
-        Network::NetworkHeaders::addStandardHeaders(spDownload);
-        spDownload->AppendHeader("Content-Type: application/json");
-        
-        // Retrieve the sealed session from settings
-        AppendAuthHeader(spDownload);
-        std::string url = ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDREAM) +
-        "?uuids=" + uuid;
-       
-        printf("url : %s\n", url.c_str());
-        
-        if (spDownload->Perform(url))
-        {
-            break;
-        }
-        else
-        {
-            if (spDownload->ResponseCode() == 400 ||
-                spDownload->ResponseCode() == 401)
-            {
-                if (currentAttempt == maxAttempts)
-                    return false;
-                if (RefreshSealedSession() != AuthRefreshResult::Success)
-                    return false;
-            }
-            else
-            {
-                g_Log->Error("Failed to get playlist. Server returned %i: %s",
-                             spDownload->ResponseCode(),
-                             spDownload->Data().c_str());
-            }
-        }
-    }
-
-    ParseAndSaveCookies(spDownload);
+    const AuthenticatedResponse reply = PerformAuthenticated(
+        "Metadata", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDREAM) + "?uuids=" + uuid);
+    if (!reply)
+        return false;
+    const Network::spCFileDownloader& spDownload = reply.download;
     
     auto filename = jsonPath / (uuid + ".json");
     if (!spDownload->Save(filename.string()))
@@ -2366,48 +2263,21 @@ bool EDreamClient::FetchDreamsMetadataBatch(const std::vector<std::string>& uuid
     }
 
     auto jsonPath = Cache::PathManager::getInstance().jsonDreamPath();
-    Network::spCFileDownloader spDownload;
-    int maxAttempts = 3;
-    int currentAttempt = 0;
-        
-    while (currentAttempt++ < maxAttempts) {
-        spDownload = std::make_shared<Network::CFileDownloader>("Metadata");
-        Network::NetworkHeaders::addStandardHeaders(spDownload);
-        spDownload->AppendHeader("Content-Type: application/json");
-        
-        // Retrieve the sealed session from settings
-        AppendAuthHeader(spDownload);
-        // Create request body
-        boost::json::object requestBody;
-        boost::json::array uuidArray;
-        for (const auto& uuid : uuids) {
-            uuidArray.emplace_back(boost::json::string(uuid));
-        }
-        requestBody["uuids"] = uuidArray;
-        std::string jsonBody = boost::json::serialize(requestBody);
-        spDownload->SetPostFields(jsonBody.c_str());
-       
-        std::string url = ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDREAM);
-        g_Log->Info("Fetching metadata for %zu dreams", uuids.size());
-               
-        if (spDownload->Perform(url)) {
-            break;
-        } else {
-            if (spDownload->ResponseCode() == 400 ||
-                spDownload->ResponseCode() == 401) {
-                if (currentAttempt == maxAttempts)
-                    return false;
-                if (RefreshSealedSession() != AuthRefreshResult::Success)
-                    return false;
-            } else {
-                g_Log->Error("Failed to get metadata. Server returned %i: %s",
-                             spDownload->ResponseCode(),
-                             spDownload->Data().c_str());
-            }
-        }
-    }
 
-    ParseAndSaveCookies(spDownload);
+    boost::json::object requestBody;
+    boost::json::array uuidArray;
+    for (const auto& uuid : uuids) {
+        uuidArray.emplace_back(boost::json::string(uuid));
+    }
+    requestBody["uuids"] = uuidArray;
+    const std::string jsonBody = boost::json::serialize(requestBody);
+
+    g_Log->Info("Fetching metadata for %zu dreams", uuids.size());
+    const AuthenticatedResponse reply = PerformAuthenticated(
+        "Metadata", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDREAM), &jsonBody);
+    if (!reply)
+        return false;
+    const Network::spCFileDownloader& spDownload = reply.download;
         
     try {
         boost::json::value response = boost::json::parse(spDownload->Data());
@@ -2442,52 +2312,22 @@ bool EDreamClient::FetchDreamsMetadataBatch(const std::vector<std::string>& uuid
 }
 
 std::string EDreamClient::GetDreamDownloadLink(const std::string& uuid) {
-    Network::spCFileDownloader spDownload;
-    int maxAttempts = 3;
-    int currentAttempt = 0;
+    const AuthenticatedResponse reply = PerformAuthenticated(
+        "Dream Link", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDREAM) + "/" + uuid + "/url");
+    if (!reply)
+        return "";
 
-    while (currentAttempt++ < maxAttempts) {
-        spDownload = std::make_shared<Network::CFileDownloader>("Dream Link");
-        Network::NetworkHeaders::addStandardHeaders(spDownload);
-        spDownload->AppendHeader("Content-Type: application/json");
-        // Retrieve the sealed session from settings
-        AppendAuthHeader(spDownload);
-        std::string url = ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDREAM) +
-                          "/" + uuid + "/url";
+    try {
+        boost::property_tree::ptree pt;
+        std::istringstream is(reply.download->Data());
+        boost::property_tree::read_json(is, pt);
 
-        if (spDownload->Perform(url)) {
-            ParseAndSaveCookies(spDownload);
-            
-            try {
-                boost::property_tree::ptree pt;
-                std::istringstream is(spDownload->Data());
-                boost::property_tree::read_json(is, pt);
-
-                bool success = pt.get<bool>("success", false);
-                if (success) {
-                    return pt.get<std::string>("data.url", "");
-                } else {
-                    g_Log->Error("JSON response indicates failure");
-                    return "";
-                }
-            } catch (const boost::property_tree::json_parser_error& e) {
-                g_Log->Error("Failed to parse JSON response: %s", e.what());
-                return "";
-            }
-        } else {
-            if (spDownload->ResponseCode() == 400 || spDownload->ResponseCode() == 401) {
-                if (currentAttempt == maxAttempts)
-                    return "";
-                if (RefreshSealedSession() != AuthRefreshResult::Success)
-                    return "";
-            } else {
-                g_Log->Error("Failed to get dream download link. Server returned %i: %s",
-                             spDownload->ResponseCode(),
-                             spDownload->Data().c_str());
-            }
-        }
+        if (pt.get<bool>("success", false))
+            return pt.get<std::string>("data.url", "");
+        g_Log->Error("JSON response indicates failure");
+    } catch (const boost::property_tree::json_parser_error& e) {
+        g_Log->Error("Failed to parse JSON response: %s", e.what());
     }
-
     return "";
 }
 
