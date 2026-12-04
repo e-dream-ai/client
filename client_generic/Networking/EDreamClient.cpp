@@ -726,6 +726,7 @@ EDreamClient::AuthenticatedResponse EDreamClient::PerformAuthenticated(
         reply.download = std::make_shared<Network::CFileDownloader>(name);
         Network::NetworkHeaders::addStandardHeaders(reply.download);
         reply.download->AppendHeader("Content-Type: application/json");
+        reply.download->SetTimeouts(options.timeouts);
         const std::string sessionSent = AppendAuthHeader(reply.download);
         // curl keeps the pointer, not a copy: the caller's string outlives Perform.
         if (postBody)
@@ -748,6 +749,15 @@ EDreamClient::AuthenticatedResponse EDreamClient::PerformAuthenticated(
             g_Log->Error("%s: request failed. Server returned %ld: %s", name, reply.httpCode,
                          reply.download->Data().c_str());
             reply.failure = RequestFailure::Failed;
+            // A server that didn't answer in time won't answer a moment later: trying
+            // again now would only make the caller wait as long again (#894). The
+            // caller's own later retry, if it has one, is soon enough.
+            if (reply.download->TimedOut())
+            {
+                reply.timedOut = true;
+                g_Log->Error("%s: timed out, not retrying now", name);
+                return reply;
+            }
             continue;
         }
 
@@ -1000,6 +1010,7 @@ bool EDreamClient::Authenticate()
         {
             auto spValidate = std::make_shared<Network::CFileDownloader>("ValidateSession");
             Network::NetworkHeaders::addStandardHeaders(spValidate);
+            spValidate->SetTimeouts(Network::kQuickTimeouts);
             AppendAuthHeader(spValidate);
             const bool reachable = spValidate->Perform(
                 ServerConfig::ServerConfigManager::getInstance().getEndpoint(
@@ -1080,6 +1091,7 @@ bool EDreamClient::Authenticate()
             // Same validation approach as the initial auth attempt above.
             auto spValidate = std::make_shared<Network::CFileDownloader>("ValidateSession");
             Network::NetworkHeaders::addStandardHeaders(spValidate);
+            spValidate->SetTimeouts(Network::kQuickTimeouts);
             AppendAuthHeader(spValidate);
             const bool reachable = spValidate->Perform(
                 ServerConfig::ServerConfigManager::getInstance().getEndpoint(
@@ -1196,6 +1208,7 @@ void EDreamClient::SignOut()
     }  // Release lock before network operations
 
     Network::spCFileDownloader spDownload = std::make_shared<Network::CFileDownloader>("Sign out Sealed Session");
+    spDownload->SetTimeouts(Network::kQuickTimeouts);
     Network::NetworkHeaders::addStandardHeaders(spDownload);
     spDownload->AppendHeader("Content-Type: application/json");
 
@@ -1260,6 +1273,26 @@ static size_t WriteCallback(void *contents, size_t size, size_t nmemb, void *use
 }
 
 namespace {
+
+// Shown in the sign-in window when the server doesn't answer in time.
+static const char* const kServerSilentMessage =
+    "The server didn't answer. Check your connection and try again.";
+
+static int SignInProgressCallback(void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
+{
+    // Non-zero stops the request, so quitting doesn't wait for it.
+    return (g_NetworkManager && g_NetworkManager->IsAborted()) ? 1 : 0;
+}
+
+// The two sign-in requests use curl directly. They get the same limits as every other
+// small API call (#894): without them a silent server held the sign-in window for five
+// minutes or for ever.
+static void ApplySignInLimits(CURL* curl)
+{
+    Network::ApplyTimeouts(curl, Network::kQuickTimeouts);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, SignInProgressCallback);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+}
 
 struct MagicLinkHeaderCtx {
     int retryAfterSeconds = -1;
@@ -1382,6 +1415,7 @@ EDreamClient::SendCodeResult EDreamClient::SendCode() {
         curl_easy_setopt(curl.get(), CURLOPT_HEADERFUNCTION, MagicLinkHeaderCallback);
         curl_easy_setopt(curl.get(), CURLOPT_HEADERDATA, &hdrCtx);
         curl_easy_setopt(curl.get(), CURLOPT_ERRORBUFFER, errorBuffer);
+        ApplySignInLimits(curl.get());
 #ifdef _WIN32
         // Schannel hard-fails the TLS handshake when certificate revocation
         // servers are unreachable (common behind AV TLS interception or
@@ -1401,6 +1435,8 @@ EDreamClient::SendCodeResult EDreamClient::SendCode() {
         if(res != CURLE_OK) {
             const char* detail = errorBuffer[0] ? errorBuffer : curl_easy_strerror(res);
             g_Log->Error("Failed to send verification code. Curl error: %s", detail);
+            if (res == CURLE_OPERATION_TIMEDOUT)
+                return SendCodeResult{false, 0, kServerSilentMessage};
             return SendCodeResult{false, 0, std::string("Error: ") + detail};
         }
         
@@ -1475,6 +1511,7 @@ EDreamClient::ValidateCodeResult EDreamClient::ValidateCodeDetailed(const std::s
         curl_easy_setopt(curl.get(), CURLOPT_HEADERFUNCTION, MagicLinkHeaderCallback);
         curl_easy_setopt(curl.get(), CURLOPT_HEADERDATA, &hdrCtx);
         curl_easy_setopt(curl.get(), CURLOPT_ERRORBUFFER, errorBuffer);
+        ApplySignInLimits(curl.get());
 #ifdef _WIN32
         // Schannel hard-fails the TLS handshake when certificate revocation
         // servers are unreachable (common behind AV TLS interception or
@@ -1495,7 +1532,9 @@ EDreamClient::ValidateCodeResult EDreamClient::ValidateCodeDetailed(const std::s
             const char* detail = errorBuffer[0] ? errorBuffer : curl_easy_strerror(res);
             g_Log->Error("Failed to validate code. Curl error: %s", detail);
             result.reason = ValidationFailureReason::TransientFailure;
-            result.message = std::string("Network error: ") + detail;
+            result.message = res == CURLE_OPERATION_TIMEDOUT
+                ? std::string(kServerSilentMessage)
+                : std::string("Network error: ") + detail;
             return result;
         }
 
@@ -1645,6 +1684,7 @@ EDreamClient::AuthRefreshResult EDreamClient::RefreshSealedSession(const std::st
     }
 
     Network::spCFileDownloader spDownload = std::make_shared<Network::CFileDownloader>("Refresh Sealed Session");
+    spDownload->SetTimeouts(Network::kQuickTimeouts);
     Network::NetworkHeaders::addStandardHeaders(spDownload);
     spDownload->AppendHeader("Content-Type: application/json");
     
@@ -2167,8 +2207,10 @@ bool EDreamClient::FetchPlaylist(std::string_view uuid) {
     
     auto jsonPath = Cache::PathManager::getInstance().jsonPlaylistPath();
 
+    AuthenticatedOptions options;
+    options.timeouts = Network::kLargeTimeouts;
     const AuthenticatedResponse reply = PerformAuthenticated(
-        "Playlist", string_format("%s/%s", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETPLAYLIST).c_str(), std::string(uuid).c_str()));
+        "Playlist", string_format("%s/%s", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETPLAYLIST).c_str(), std::string(uuid).c_str()), nullptr, options);
     if (!reply)
         return false;
     const Network::spCFileDownloader& spDownload = reply.download;
@@ -2186,8 +2228,10 @@ bool EDreamClient::FetchPlaylist(std::string_view uuid) {
 bool EDreamClient::FetchDefaultPlaylist() {
     auto jsonPath = Cache::PathManager::getInstance().jsonPlaylistPath();
 
+    AuthenticatedOptions options;
+    options.timeouts = Network::kLargeTimeouts;
     const AuthenticatedResponse reply = PerformAuthenticated(
-        "Default Playlist", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDEFAULTPLAYLIST));
+        "Default Playlist", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDEFAULTPLAYLIST), nullptr, options);
     if (!reply)
         return false;
     const Network::spCFileDownloader& spDownload = reply.download;
@@ -2204,8 +2248,10 @@ bool EDreamClient::FetchDefaultPlaylist() {
 bool EDreamClient::FetchDreamMetadata(std::string uuid) {
     auto jsonPath = Cache::PathManager::getInstance().jsonDreamPath();
 
+    AuthenticatedOptions options;
+    options.timeouts = Network::kLargeTimeouts;
     const AuthenticatedResponse reply = PerformAuthenticated(
-        "Metadata", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDREAM) + "?uuids=" + uuid);
+        "Metadata", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDREAM) + "?uuids=" + uuid, nullptr, options);
     if (!reply)
         return false;
     const Network::spCFileDownloader& spDownload = reply.download;
@@ -2273,8 +2319,10 @@ bool EDreamClient::FetchDreamsMetadataBatch(const std::vector<std::string>& uuid
     const std::string jsonBody = boost::json::serialize(requestBody);
 
     g_Log->Info("Fetching metadata for %zu dreams", uuids.size());
+    AuthenticatedOptions options;
+    options.timeouts = Network::kLargeTimeouts;
     const AuthenticatedResponse reply = PerformAuthenticated(
-        "Metadata", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDREAM), &jsonBody);
+        "Metadata", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDREAM), &jsonBody, options);
     if (!reply)
         return false;
     const Network::spCFileDownloader& spDownload = reply.download;

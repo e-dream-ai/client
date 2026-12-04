@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -390,6 +391,11 @@ class Run:
     def control(self, action):
         """POSTs /control/<action>, such as expire-sessions (see server.py)."""
         self._control(f"/control/{action}")
+
+    def stall(self, path, seconds=0):
+        """Has the server hold requests for path (a prefix if it ends in *) from now on:
+        for seconds, or until release() if 0."""
+        self._control(f"/control/stall?path={urllib.parse.quote(path)}&seconds={seconds}")
 
     def release(self):
         """Answers every API request the server is holding for --stall, and stops holding more."""

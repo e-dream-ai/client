@@ -30,6 +30,32 @@ namespace Network
         CCurlTransfer.
         Baseclass for curl handled transfers.
 */
+// How long a request may take, in seconds (#894). libcurl's own defaults are 300 s to
+// connect and no limit after that, so a server or link that goes silent held a request
+// for ever. Every request gets one of these three; all the values are here.
+//   connect: DNS, TCP and TLS together.
+//   stall:   with less than a byte a second for this long, the transfer is dropped. The
+//            wait for the server's first byte counts, so this is also how long the server
+//            may take to start answering. A slow transfer that keeps moving is left alone.
+//   total:   the whole request; 0 for no limit.
+struct Timeouts
+{
+    long connect;
+    long stall;
+    long total;
+};
+// What a transfer gets unless it says otherwise: anything that may be large.
+constexpr Timeouts kDefaultTimeouts{10, 30, 0};
+// Small API calls (hello, quota, links, sign-in): these normally answer in under 2 s.
+constexpr Timeouts kQuickTimeouts{10, 20, 30};
+// Playlists and dream records: a playlist can have thousands of entries, so the server
+// gets a minute to start answering and the transfer as long as it needs.
+constexpr Timeouts kLargeTimeouts{10, 60, 0};
+
+// Sets them on a curl handle, with CURLOPT_NOSIGNAL (needed for timeouts on any thread
+// but the main one).
+CURLcode ApplyTimeouts(CURL* _pCurl, const Timeouts& _timeouts);
+
 class CCurlTransfer
 {
     friend class CManager;
@@ -40,6 +66,10 @@ class CCurlTransfer
     std::string m_AverageSpeed;
     long m_HttpCode;
     char errorBuffer[CURL_ERROR_SIZE];
+    Timeouts m_Timeouts = kDefaultTimeouts;
+    // How the last Perform ended for curl; CURLE_OK when the server answered, whatever
+    // its HTTP status.
+    CURLcode m_CurlCode = CURLE_OK;
 
     //	Map of respons codes allowed. This is checkd on failed perform's.
     std::vector<uint32_t> m_AllowedResponses;
@@ -73,6 +103,11 @@ class CCurlTransfer
     const std::string& Name() const { return m_Name; };
     const std::string& Status() const { return m_Status; };
     long ResponseCode() const { return m_HttpCode; };
+
+    void SetTimeouts(const Timeouts& _timeouts) { m_Timeouts = _timeouts; }
+    // The last Perform gave up on a timeout (connect, stall or total): the server or the
+    // link isn't answering, and asking again right away would only wait as long again.
+    bool TimedOut() const { return m_CurlCode == CURLE_OPERATION_TIMEDOUT; }
     const std::string SpeedString() const { return m_AverageSpeed; };
 };
 

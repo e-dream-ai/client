@@ -14,6 +14,8 @@ server over HTTP:
 - POST /control/media-rate?bytes_per_second=N limits media downloads to N bytes a second in
   total, like one shared link. 0 means no limit.
 - POST /control/release answers every API request held by --stall now, and stops holding more.
+- POST /control/stall?path=PATH&seconds=N holds requests for PATH from now on, as --stall does,
+  in place of any earlier stall.
 
 --stall PATH=SECONDS holds every API request for PATH (or whose path starts with PATH, if it
 ends in *) for SECONDS before answering it (0: until /control/release), like a server or link that has stopped responding.
@@ -341,6 +343,12 @@ class MockServer:
         self.clear_cookie_next = True
         return web.json_response({})
 
+    async def control_stall(self, request):
+        self.stalls = {request.query["path"]: float(request.query.get("seconds", 0))}
+        self.released.clear()
+        self.log("stall_set", path=request.query["path"], seconds=self.stalls[request.query["path"]])
+        return web.json_response({})
+
     async def control_release(self, request):
         self.released.set()
         self.log("release")
@@ -525,6 +533,7 @@ class MockServer:
             web.post("/control/emit", self.control_emit),
             web.post("/control/media-rate", self.control_media_rate),
             web.post("/control/release", self.control_release),
+            web.post("/control/stall", self.control_stall),
             web.post("/api/v2/auth/refresh", self.refresh),
             web.post("/control/expire-sessions", self.control_expire_sessions),
             web.post("/control/rotate-session", self.control_rotate_session),

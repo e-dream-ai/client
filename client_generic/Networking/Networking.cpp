@@ -155,6 +155,22 @@ void CManager::Proxy(const std::string& _url, const std::string& _userName,
     m_ProxyUserPass = pu.str();
 }
 
+CURLcode ApplyTimeouts(CURL* _pCurl, const Timeouts& _timeouts)
+{
+    CURLcode code = curl_easy_setopt(_pCurl, CURLOPT_CONNECTTIMEOUT, _timeouts.connect);
+    if (code == CURLE_OK)
+        code = curl_easy_setopt(_pCurl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+    if (code == CURLE_OK)
+        code = curl_easy_setopt(_pCurl, CURLOPT_LOW_SPEED_TIME, _timeouts.stall);
+    if (code == CURLE_OK)
+        code = curl_easy_setopt(_pCurl, CURLOPT_TIMEOUT, _timeouts.total);
+    // Without this curl times out name lookups with a signal, which is not safe with
+    // threads.
+    if (code == CURLE_OK)
+        code = curl_easy_setopt(_pCurl, CURLOPT_NOSIGNAL, 1L);
+    return code;
+}
+
 bool CCurlTransfer::InterruptiblePerform()
 {
     CURLMcode _code;
@@ -320,25 +336,32 @@ bool CCurlTransfer::Perform(const std::string& _url)
     if (!Verify(curl_easy_setopt(m_pCurl, CURLOPT_MAXREDIRS, 5)))
         return false;
 
-    // Never wait forever on a server that has stopped answering (#913): give up on a
-    // connection that can't be made in 30 s, or a transfer that moves less than a byte
-    // a second for a minute. Slow but moving downloads are left alone.
-    if (!Verify(curl_easy_setopt(m_pCurl, CURLOPT_CONNECTTIMEOUT, 30L)))
-        return false;
-    if (!Verify(curl_easy_setopt(m_pCurl, CURLOPT_LOW_SPEED_LIMIT, 1L)))
-        return false;
-    if (!Verify(curl_easy_setopt(m_pCurl, CURLOPT_LOW_SPEED_TIME, 60L)))
-        return false;
-
-    // Prevent CURL from installing signal handlers (important for multi-threaded apps)
-    if (!Verify(curl_easy_setopt(m_pCurl, CURLOPT_NOSIGNAL, 1L)))
+    // Never wait forever on a server that has stopped answering (#913, #894).
+    if (!Verify(ApplyTimeouts(m_pCurl, m_Timeouts)))
         return false;
 
     if (!Verify(curl_easy_setopt(m_pCurl, CURLOPT_HTTPHEADER, m_Headers)))
         return false;
 
     Status("Active");
+    m_CurlCode = CURLE_OK;
     bool success = InterruptiblePerform();
+    if (success)
+    {
+        // The multi interface reports how the transfer ended in a message, not a result.
+        int queued = 0;
+        while (CURLMsg* message = curl_multi_info_read(m_pCurlM, &queued))
+        {
+            if (message->msg == CURLMSG_DONE && message->easy_handle == m_pCurl)
+                m_CurlCode = message->data.result;
+        }
+        if (m_CurlCode != CURLE_OK)
+        {
+            g_Log->Warning("Transfer failed%s: %s (%s)", TimedOut() ? " on a timeout" : "",
+                           errorBuffer[0] ? errorBuffer : curl_easy_strerror(m_CurlCode),
+                           url.c_str());
+        }
+    }
     if (m_Headers)
     {
         curl_slist_free_all(m_Headers);
