@@ -40,7 +40,7 @@ ImGui::TextUnformatted(usageText);
 
 // In red: a disk problem the downloader found, and one with the content folder, the one
 // in use or the one just chosen (#603, #925).
-const DiskErrors diskErrors = CurrentDiskErrors();
+const CFC::DiskErrors diskErrors = CurrentDiskErrors();
 for (const std::string* error : {&diskErrors.disk, &diskErrors.folder})
 {
     if (error->empty())
