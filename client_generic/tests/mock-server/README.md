@@ -110,14 +110,15 @@ Windows (see "On Windows").
   `infinidream.ai/` for the first user, `infinidream.ai-<username>/` for any other. Also that it
   makes the folder private, takes its lock in `lock`, and survives a read-only content folder
   (#902). About two minutes.
-- `disk_full_test.py` (Mac and Windows) puts the data folder on a small volume from
-  `small_volume.py`: a RAM disk on the Mac, a VHDX on Windows (see "On Windows"). Full at launch: the
+- `disk_full_test.py` puts the data folder on a small volume from `small_volume.py`: a RAM
+  disk on the Mac, a VHDX on Windows (see "On Windows"), a loop-mounted ext4 image in RAM on
+  Linux (see "On Linux"). Full at launch: the
   client must keep running, connect, and show the logo with the red "Disk full" indicator (#664).
   Filling up while playing: it must keep playing (#669), leave no truncated video or broken
   JSON, stop downloading until its next check, and download again once space is freed (#903).
   `INFINIDREAM_MIN_FREE_BYTES` lowers the 5 GB free-space floor so a small disk can fill up.
   About four minutes.
-- `content_folder_test.py` (Mac and Windows) sets the content folder (`settings.content.sheepdir`).
+- `content_folder_test.py` sets the content folder (`settings.content.sheepdir`).
   An existing folder must get the dreams. A missing one, like a folder on an unplugged drive,
   must not be created; the client logs it, plays anyway, and keeps dreams in the default folder
   until it's back (#603, #925). The same for a file in place of the folder, and for an empty
@@ -205,8 +206,8 @@ Until that's fixed (#800), the harness prints a `NOTE` for it on Windows instead
 
 ### On Linux
 
-All the tests except `chaos_test.py`, `navigation_chaos_test.py` and `keyframe_test.py` have
-been run on Linux (Ubuntu 26.04, Vulkan build). You need `ffmpeg` (for `ffprobe`) and
+All the tests run on Linux (Ubuntu 26.04, Vulkan build) except `data_root_test.py`, which is
+Mac only (Linux keeps each user's data in `~/.config` already) and which `run_all.py` skips. You need `ffmpeg` (for `ffprobe`) and
 `python3-venv`. The video cache defaults to `~/.config/infinidream/content/mp4`, and the
 real-installs check looks at `~/.config/infinidream` and `~/.config/infinidream-stage`.
 
@@ -223,7 +224,15 @@ Run folders, including each test client's video cache, go in the temp folder. On
 is a RAM disk of half the memory, and a few kept runs fill it past the client's 5 GB
 low-disk limit, which turns on the red Disk light. Set `TMPDIR` to a folder on disk.
 
-Crash reports, stack samples, screenshots and the screen-lock check are Mac only.
+The disk tests (`disk_full_test.py`, `content_folder_test.py`, `../content-folder/run.py`)
+get small volumes from `small_volume.py`: ext4 images in `/dev/shm`, mounted with `udisksctl`
+under `/run/media/<user>/`. That needs `udisks2` and `e2fsprogs`, and no password in a local
+desktop session (not over ssh). A killed test's volumes are removed by the next run.
+
+A hang saves every thread's stack with `gdb` (install it): in a test run the client lets the
+harness's own children attach, which Ubuntu's `ptrace_scope=1` would otherwise refuse. The
+screen-lock check asks GNOME (`org.gnome.ScreenSaver`), or the session's `LockedHint`. Crash
+reports and screenshots are Mac only; a crash shows as the client killed by a signal.
 A `.tmp` can be left after a clean quit here too (#800), and the harness only notes it, as on
 Windows. On Linux it has been seen with a streamed download that had finished well before the
 quit, mostly in `bad_setting_test.py`.

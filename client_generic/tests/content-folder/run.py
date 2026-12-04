@@ -3,13 +3,12 @@
 and Settings.h) and run it: changing the content folder (#603, #925).
 
     ./run.py
-    ./run.py --volume /mnt/small     a folder on another, small volume (needed on Linux)
+    ./run.py --volume /mnt/small     a folder on another, small volume of your own
 
 For the cases that need another disk (copying, running out of room partway, cancelling)
 it uses a 320 MB volume (small_volume.py: a RAM disk on macOS; on Windows a VHDX, which
-asks for administrator rights once per boot). A move
-leaves 200 MB free, so a --volume needs more room than that. On Linux those cases run
-only with --volume.
+asks for administrator rights once per boot; on Linux an ext4 image in RAM, mounted with
+udisksctl). A move leaves 200 MB free, so a --volume needs more room than that.
 
 Builds with ASan and UBSan; needs clang++ or g++ (or $CXX) with C++17. On Windows, with
 neither, it uses MSVC (ASan only).

@@ -9,7 +9,7 @@ report and web are left out: the first three need server endpoints the mock lack
 opens a browser.
 
 The run is random but replayable: --seed picks the same commands, gaps and rates again.
-Every action is written to actions.jsonl in the run folder. Mac only for now.
+Every action is written to actions.jsonl in the run folder.
 
     venv/bin/python chaos_test.py --app ".../infinidream.app/Contents/MacOS/infinidream"
     venv/bin/python chaos_test.py --app ... --seed 1234 --seconds 120
@@ -106,6 +106,8 @@ def chaos(run, rng, seconds, actions, commands=COMMANDS, rate_seconds=RATE_SECON
         run.require_alive()
         if time.time() >= next_rate:
             rate = rng.choice(RATES)
+            if not rates:
+                rate = min(rate, MAX_EARLY_RATE)
             run.set_media_rate(rate)
             rates.append(rate)
             actions.log("media_rate", bytes_per_second=rate)
@@ -120,6 +122,11 @@ def chaos(run, rng, seconds, actions, commands=COMMANDS, rate_seconds=RATE_SECON
 
 # Not below this at launch, or the first dream may not start before wait_until_playing gives up.
 MIN_START_RATE = 500_000
+# Not above this at launch or in the first rate window either: at 20 MB/s a few seconds fetch
+# every dream, before the commands start, and then nothing is left to stream (seeds 278131
+# and 700626 did that). The rate is still drawn at random, so every seed replays as before
+# except for this cap.
+MAX_EARLY_RATE = 2_000_000
 MIN_STREAMED = 3  # plays that must start from a dream still downloading, or the run tested little
 
 
@@ -229,7 +236,7 @@ def main(description=__doc__, commands=COMMANDS, rate_seconds=RATE_SECONDS, pref
     print(f"Run folder: {work}", flush=True)
     print(f"Seed {seed} (replay with --seed {seed})", flush=True)
     before = h.snapshot_real_installs()
-    start_rate = rng.choice([r for r in RATES if r >= MIN_START_RATE])
+    start_rate = min(rng.choice([r for r in RATES if r >= MIN_START_RATE]), MAX_EARLY_RATE)
     print(f"Starting with media limited to {start_rate / 1e3:.0f} KB/s", flush=True)
     cache = {"cache_size": args.cache_gb, "unlimited_cache": False} if args.cache_gb else {}
     run = h.Run(work, args.app, args.media_dir, server_args=(

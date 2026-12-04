@@ -22,7 +22,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
-# (name, extra options). Every test also gets --app and the options passed to run_all.py.
+# (name, extra options[, platforms]). Every test also gets --app and the options passed to
+# run_all.py. One with platforms (sys.platform prefixes) is skipped elsewhere.
 TESTS = [
     ("e2e", []),
     ("commands", []),
@@ -42,14 +43,15 @@ TESTS = [
     ("resume_past_end", []),
     ("bad_setting", []),
     ("zero_quota", []),
-    ("data_root", []),  # Mac only
-    ("disk_full", []),  # Mac only
-    ("content_folder", []),  # Mac only
+    # Mac only: the other platforms keep each user's data in their own folder already.
+    ("data_root", [], ("darwin",)),
+    ("disk_full", []),
+    ("content_folder", []),
 ]
 
 
 def unlisted():
-    listed = {name for name, _ in TESTS}
+    listed = {t[0] for t in TESTS}
     return sorted(p.name for p in HERE.glob("*_test.py")
                   if p.name[:-len("_test.py")] not in listed)
 
@@ -70,7 +72,7 @@ def main():
 
     tests = TESTS
     if args.only:
-        names = {name for name, _ in TESTS}
+        names = {t[0] for t in TESTS}
         bad = [n for n in args.only if n not in names]
         if bad:
             print("Unknown tests: " + ", ".join(bad))
@@ -81,8 +83,12 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     print(f"Logs: {out}\n")
 
-    results = []
-    for name, extra in tests:
+    results, skipped = [], 0
+    for name, extra, *platforms in tests:
+        if platforms and not sys.platform.startswith(platforms[0]):
+            print(f"{name:20s} SKIP             (only on {', '.join(platforms[0])})")
+            skipped += 1
+            continue
         log = out / f"{name}.log"
         cmd = [sys.executable, str(HERE / f"{name}_test.py"), "--app", args.app,
                *extra, *passthrough]
@@ -103,7 +109,8 @@ def main():
         results.append(code == 0)
 
     passed = sum(results)
-    print(f"\n{passed} of {len(results)} tests passed")
+    print(f"\n{passed} of {len(results)} tests passed"
+          + (f" ({skipped} skipped on this platform)" if skipped else ""))
     return 0 if passed == len(results) else 1
 
 
