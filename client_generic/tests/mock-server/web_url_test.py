@@ -3,17 +3,20 @@
 
 The URL comes from the server's dream metadata, and the server can send the web command
 itself. The client used to hand it to the system unchecked: on Linux through a shell, so a
-quote in it ran a command, and on Windows to ShellExecute, which runs a program if that is
-what the string names.
+quote in it ran a command; on Windows to ShellExecute, which runs a program if that is what
+the string names; and on the Mac to NSWorkspace, which opens a file: URL, and Terminal runs
+a .command file that is opened.
 
 Serves every dream with a frontendUrl that would create a marker file if the client did
 either, sends `web`, and checks the client logs that it refused and that no marker appears.
-The Windows URL is the path of a script; elsewhere it's an https URL that closes the shell's
-quote. A good URL isn't tested, since it would open the browser. A few seconds.
+The Windows URL is the path of a script, the Mac one a file: URL to a script, and the Linux
+one an https URL that closes the shell's quote. A good URL isn't tested, since it would open
+the browser. A few seconds.
 
     venv/bin/python web_url_test.py --app ".../infinidream.app/Contents/MacOS/infinidream"
 """
 import argparse
+import os
 import sys
 import tempfile
 import time
@@ -34,6 +37,11 @@ def hostile_url(work):
         script = Path(work) / "web-url.cmd"
         script.write_text(f'@echo ran> "{marker}"\r\n')
         return str(script), marker
+    if sys.platform == "darwin":
+        script = Path(os.path.realpath(work)) / "web-url.command"
+        script.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+        script.chmod(0o755)
+        return script.as_uri(), marker
     return f"https://example.invalid/'; touch '{marker}'; '", marker
 
 
