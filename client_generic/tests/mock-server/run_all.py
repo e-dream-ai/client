@@ -49,6 +49,7 @@ TESTS = [
     ("content_folder", []),
     ("auth", []),
     ("timeout", []),
+    ("web_url", []),
 ]
 
 
