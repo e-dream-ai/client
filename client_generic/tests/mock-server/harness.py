@@ -410,7 +410,10 @@ class Run:
 
     # Starting and stopping.
 
-    def start(self):
+    def start(self, before_client=None):
+        """Starts the server, then the client. before_client, if given, is called once
+        settings.json is written and the server is up, just before the client starts: the
+        place to fill the disk, so the client never sees it with room left."""
         self.work.mkdir(parents=True, exist_ok=True)
         self.data.mkdir(parents=True, exist_ok=self.data_dir_given)
         if self.seed_content:
@@ -455,6 +458,8 @@ class Run:
                 if path.exists():
                     # Quoted, because a Windows path has a colon, which separates options.
                     env[variable] = env.get(variable, "") + f":suppressions='{path}'"
+        if before_client:
+            before_client()
         self.started_at = time.time()
         with open(self.client_output, "w") as output:
             command = [str(self.app), *(["--fullscreen"] if FULLSCREEN else [])]

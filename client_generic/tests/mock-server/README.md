@@ -124,7 +124,7 @@ Windows (see "On Windows").
 - `disk_full_test.py` puts the data folder on a small volume from `small_volume.py`: a RAM
   disk on the Mac, a VHDX on Windows (see "On Windows"), a loop-mounted ext4 image in RAM on
   Linux (see "On Linux"). Full at launch: the
-  client must keep running, connect, and show the logo with the red "Disk full" indicator (#664).
+  client must keep running, connect, and show the red "Disk full" indicator (#664).
   Filling up while playing: it must keep playing (#669), leave no truncated video or broken
   JSON, stop downloading until its next check, and download again once space is freed (#903).
   `INFINIDREAM_MIN_FREE_BYTES` lowers the 5 GB free-space floor so a small disk can fill up.
