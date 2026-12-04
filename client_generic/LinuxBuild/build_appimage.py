@@ -15,7 +15,8 @@ in this directory.
 
 Requirements:
   - Build tools: cmake, gcc, g++, make, perl
-  - curl / Python urllib  (downloads sources + linuxdeploy / appimagetool on first run)
+  - curl / Python urllib  (downloads sources, linuxdeploy, appimagetool and the AppImage
+                           runtime on first run; all pinned and checksummed)
   - zig         (used ONLY to compile OpenSSL, libcurl and FFmpeg against glibc 2.35;
                  the main binary uses system g++)
                  Install: pacman -S zig  OR  apt install zig
@@ -26,6 +27,7 @@ Requirements:
 """
 
 import argparse
+import hashlib
 import os
 import platform
 import shutil
@@ -84,10 +86,16 @@ def require_cmd(name: str) -> None:
 # ---------------------------------------------------------------------------
 # Download helpers
 # ---------------------------------------------------------------------------
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def download_file(url: str, dest: Path) -> None:
     """Download url → dest with a simple progress indicator."""
-    log(f"Downloading {dest.name} ...")
-
     def _reporthook(block_num, block_size, total_size):
         if total_size > 0:
             pct = min(100, block_num * block_size * 100 // total_size)
@@ -97,19 +105,40 @@ def download_file(url: str, dest: Path) -> None:
     print()  # newline after progress
 
 
-def download_tool(url: str, dest: Path) -> None:
-    if dest.exists() and os.access(dest, os.X_OK):
-        log(f"{dest.name} already present, skipping download.")
-        return
-    download_file(url, dest)
-    dest.chmod(0o755)
+def fetch_verified(url: str, dest: Path, sha256: str, *, executable: bool = False) -> None:
+    """
+    Make dest the file with this SHA-256, downloading it from url if needed.
 
-
-def download_source(url: str, dest: Path) -> None:
+    Everything fetched here is either run on the build machine or built into
+    the AppImage, so nothing is used unchecked: a cached file is checked on
+    every run too, and replaced if it is not the pinned one.
+    """
     if dest.exists():
-        log(f"{dest.name} already downloaded, skipping.")
-        return
-    download_file(url, dest)
+        if sha256_of(dest) == sha256:
+            log(f"{dest.name} already downloaded and verified.")
+            return
+        log(f"Cached {dest.name} is not the pinned file — downloading it again ...")
+        dest.unlink()
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    log(f"Downloading {dest.name} ...")
+    partial = dest.with_name(dest.name + ".part")
+    download_file(url, partial)
+    actual = sha256_of(partial)
+    if actual != sha256:
+        partial.unlink()
+        die(f"Checksum mismatch for {url}\n"
+            f"  expected {sha256}\n"
+            f"  got      {actual}")
+    if executable:
+        partial.chmod(0o755)
+    partial.replace(dest)
+
+
+def pinned_for_arch(what: str, by_arch: dict[str, str]) -> str:
+    if ARCH not in by_arch:
+        die(f"No pinned {what} checksum for {ARCH}.")
+    return by_arch[ARCH]
 
 
 # ---------------------------------------------------------------------------
@@ -160,8 +189,13 @@ TOOLS_DIR    = SCRIPT_DIR / "appimage-tools"
 DEPS_SRC     = SCRIPT_DIR / "deps-src"
 RUNTIME_DIR  = SCRIPT_DIR.parent / "Runtime"
 
-# Dependency versions (pinned for reproducibility)
-OPENSSL_VERSION  = "3.5.0"
+# Dependency versions and SHA-256 checksums: pinned, and every download is
+# checked (see fetch_verified). To bump one, change the version and the
+# checksum together, taking the checksum from what upstream publishes or signs
+# rather than from an unverified download: OpenSSL has a .sha256 file next to
+# the tarball, curl and FFmpeg a PGP signature (.asc).
+OPENSSL_VERSION  = "3.5.10"
+OPENSSL_SHA256   = "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
 OPENSSL_TARBALL  = f"openssl-{OPENSSL_VERSION}.tar.gz"
 OPENSSL_URL      = (f"https://github.com/openssl/openssl/releases/download/"
                     f"openssl-{OPENSSL_VERSION}/{OPENSSL_TARBALL}")
@@ -171,6 +205,7 @@ OPENSSL_INSTALL  = SCRIPT_DIR / "openssl-minimal"
 # The distro libcurl drags in LDAP, RTMP, SSH, SASL, PSL and GnuTLS, all of
 # which need the build host's (newer) glibc (#807). We only need HTTP(S).
 CURL_VERSION     = "8.23.0"
+CURL_SHA256      = "8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5"
 CURL_TARBALL     = f"curl-{CURL_VERSION}.tar.xz"
 CURL_URL         = f"https://curl.se/download/{CURL_TARBALL}"
 CURL_SRC_DIR     = DEPS_SRC / f"curl-{CURL_VERSION}"
@@ -183,6 +218,7 @@ CURL_CONFIG_TAG  = "http-openssl-cafallback"
 # imports (allocates and frees) GPU memory for every decoded frame there.
 # Windows/macOS stay on vcpkg's FFmpeg — they never download Vulkan frames.
 FFMPEG_VERSION   = "9.0.2"
+FFMPEG_SHA256    = "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e"
 FFMPEG_TARBALL   = f"ffmpeg-{FFMPEG_VERSION}.tar.xz"
 FFMPEG_URL       = f"https://ffmpeg.org/releases/{FFMPEG_TARBALL}"
 FFMPEG_SRC_DIR   = DEPS_SRC / f"ffmpeg-{FFMPEG_VERSION}"
@@ -191,13 +227,38 @@ FFMPEG_INSTALL   = SCRIPT_DIR / "ffmpeg-minimal"
 # Bump when FFmpeg configure flags change — forces a clean rebuild
 FFMPEG_CONFIG_TAG = "hevc-h264-mp4-nonet-vulkan"
 
-LINUXDEPLOY_BIN  = f"linuxdeploy-{ARCH}.AppImage"
-APPIMAGETOOL_BIN = f"appimagetool-{ARCH}.AppImage"
+# AppImage tooling: tagged releases, never the mutable "continuous" tag. These
+# run on the build machine, and the runtime is the executable front of the
+# AppImage we ship. Checksums are the asset digests GitHub shows on each
+# release page.
+LINUXDEPLOY_VERSION  = "1-alpha-20251107-1"
+LINUXDEPLOY_BIN      = f"linuxdeploy-{ARCH}.AppImage"
+LINUXDEPLOY_URL      = (f"https://github.com/linuxdeploy/linuxdeploy/releases/"
+                        f"download/{LINUXDEPLOY_VERSION}/{LINUXDEPLOY_BIN}")
+LINUXDEPLOY_SHA256   = {
+    "x86_64":  "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d",
+    "aarch64": "620095110d693282b8ebeb244a95b5e911cf8f65f76c88b4b47d16ae6346fcff",
+}
 
-LINUXDEPLOY_URL  = (f"https://github.com/linuxdeploy/linuxdeploy/releases/"
-                    f"download/continuous/{LINUXDEPLOY_BIN}")
-APPIMAGETOOL_URL = (f"https://github.com/AppImage/appimagetool/releases/"
-                    f"download/continuous/{APPIMAGETOOL_BIN}")
+APPIMAGETOOL_VERSION = "1.9.1"
+APPIMAGETOOL_BIN     = f"appimagetool-{ARCH}.AppImage"
+APPIMAGETOOL_URL     = (f"https://github.com/AppImage/appimagetool/releases/"
+                        f"download/{APPIMAGETOOL_VERSION}/{APPIMAGETOOL_BIN}")
+APPIMAGETOOL_SHA256  = {
+    "x86_64":  "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0",
+    "aarch64": "f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158",
+}
+
+# Without --runtime-file, appimagetool downloads the runtime itself, from
+# type2-runtime's "continuous" tag, every time it packs.
+RUNTIME_VERSION      = "20251108"
+RUNTIME_BIN          = f"runtime-{ARCH}"
+RUNTIME_URL          = (f"https://github.com/AppImage/type2-runtime/releases/"
+                        f"download/{RUNTIME_VERSION}/{RUNTIME_BIN}")
+RUNTIME_SHA256       = {
+    "x86_64":  "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+    "aarch64": "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444",
+}
 
 # Set in main() once the version is known: infinidream-<version>[-stage]-<arch>.AppImage,
 # matching the Mac infinidream-<version>[-stage].dmg and Windows infinidream-<version>.exe.
@@ -260,18 +321,19 @@ def build_openssl(zig_cc: Path, zig_cxx: Path) -> None:
     """
     marker           = OPENSSL_INSTALL / "lib" / "pkgconfig" / "openssl.pc"
     toolchain_marker = OPENSSL_INSTALL / ".toolchain-target"
+    expected_tag     = f"{GLIBC_TARGET}-{OPENSSL_VERSION}"
 
-    if cache_valid(marker, toolchain_marker, GLIBC_TARGET):
+    if cache_valid(marker, toolchain_marker, expected_tag):
         log(f"OpenSSL {OPENSSL_VERSION} already built for {GLIBC_TARGET}, skipping.")
         return
 
-    if marker.exists():
-        log("OpenSSL cache exists but for a different target — rebuilding ...")
+    if OPENSSL_INSTALL.exists():
+        log("OpenSSL cache stale (target or version changed) — rebuilding ...")
         shutil.rmtree(OPENSSL_INSTALL)
 
     log(f"Building OpenSSL {OPENSSL_VERSION} from source ...")
     tarball = DEPS_SRC / OPENSSL_TARBALL
-    download_source(OPENSSL_URL, tarball)
+    fetch_verified(OPENSSL_URL, tarball, OPENSSL_SHA256)
 
     if not OPENSSL_SRC_DIR.exists():
         log("Extracting OpenSSL source ...")
@@ -306,7 +368,7 @@ def build_openssl(zig_cc: Path, zig_cxx: Path) -> None:
         OPENSSL_INSTALL.mkdir(parents=True, exist_ok=True)
         run(["cp", "-r", f"{tmp}{OPENSSL_INSTALL}/.", str(OPENSSL_INSTALL)])
 
-    toolchain_marker.write_text(GLIBC_TARGET)
+    toolchain_marker.write_text(expected_tag)
     log("OpenSSL build complete.")
 
 
@@ -337,7 +399,7 @@ def build_curl(zig_cc: Path, zig_cxx: Path) -> None:
 
     log(f"Building minimal libcurl {CURL_VERSION} from source ...")
     tarball = DEPS_SRC / CURL_TARBALL
-    download_source(CURL_URL, tarball)
+    fetch_verified(CURL_URL, tarball, CURL_SHA256)
 
     if CURL_SRC_DIR.exists():
         # A previous configure may have cached results for other flags.
@@ -413,7 +475,7 @@ def build_ffmpeg(zig_cc: Path, zig_cxx: Path) -> None:
 
     log(f"Building minimal FFmpeg {FFMPEG_VERSION} from source ...")
     tarball = DEPS_SRC / FFMPEG_TARBALL
-    download_source(FFMPEG_URL, tarball)
+    fetch_verified(FFMPEG_URL, tarball, FFMPEG_SHA256)
 
     if not FFMPEG_SRC_DIR.exists():
         log("Extracting FFmpeg source ...")
@@ -494,30 +556,40 @@ def build_ffmpeg(zig_cc: Path, zig_cxx: Path) -> None:
 # ---------------------------------------------------------------------------
 # Download and prepare AppImage toolchain
 # ---------------------------------------------------------------------------
-def prepare_appimage_tools() -> tuple[Path, Path]:
-    """Download linuxdeploy + appimagetool; extract linuxdeploy and patch strip."""
+def prepare_appimage_tools() -> tuple[Path, Path, Path]:
+    """Download linuxdeploy, appimagetool and the runtime; extract linuxdeploy and patch strip."""
     linuxdeploy_appimage = TOOLS_DIR / LINUXDEPLOY_BIN
     appimagetool         = TOOLS_DIR / APPIMAGETOOL_BIN
+    runtime              = TOOLS_DIR / RUNTIME_BIN
+    linuxdeploy_sha256   = pinned_for_arch("linuxdeploy", LINUXDEPLOY_SHA256)
 
-    download_tool(LINUXDEPLOY_URL,  linuxdeploy_appimage)
-    download_tool(APPIMAGETOOL_URL, appimagetool)
+    fetch_verified(LINUXDEPLOY_URL, linuxdeploy_appimage, linuxdeploy_sha256, executable=True)
+    fetch_verified(APPIMAGETOOL_URL, appimagetool,
+                   pinned_for_arch("appimagetool", APPIMAGETOOL_SHA256), executable=True)
+    fetch_verified(RUNTIME_URL, runtime, pinned_for_arch("AppImage runtime", RUNTIME_SHA256))
 
     # linuxdeploy is run from an extracted directory rather than as an AppImage.
     # Its bundled strip is too old to handle .relr.dyn sections (RELR relocations)
     # present in modern distro libs.  Extracting lets us swap in the system strip.
+    # The stamp ties the extracted copy to the AppImage it came from.
     linuxdeploy_dir = TOOLS_DIR / "linuxdeploy-extracted"
-    if not linuxdeploy_dir.exists():
+    stamp           = linuxdeploy_dir / ".source-sha256"
+    if not (stamp.exists() and stamp.read_text().strip() == linuxdeploy_sha256):
         log("Extracting linuxdeploy (one-time setup) ...")
+        for stale in (linuxdeploy_dir, TOOLS_DIR / "squashfs-root"):
+            if stale.exists():
+                shutil.rmtree(stale)
         run([str(linuxdeploy_appimage), "--appimage-extract"],
             cwd=TOOLS_DIR,
             env={"APPIMAGE_EXTRACT_AND_RUN": "1", **os.environ})
         (TOOLS_DIR / "squashfs-root").rename(linuxdeploy_dir)
+        stamp.write_text(linuxdeploy_sha256)
 
     system_strip = shutil.which("strip")
     if system_strip:
         shutil.copy2(system_strip, linuxdeploy_dir / "usr" / "bin" / "strip")
 
-    return linuxdeploy_dir / "AppRun", appimagetool
+    return linuxdeploy_dir / "AppRun", appimagetool, runtime
 
 
 # ---------------------------------------------------------------------------
@@ -752,10 +824,10 @@ def verify_symbols_resolve() -> None:
 # ---------------------------------------------------------------------------
 # Create the AppImage
 # ---------------------------------------------------------------------------
-def create_appimage(appimagetool: Path) -> None:
+def create_appimage(appimagetool: Path, runtime: Path) -> None:
     log("Creating AppImage ...")
     OUTPUT_APPIMAGE.unlink(missing_ok=True)
-    run([str(appimagetool), str(APPDIR), str(OUTPUT_APPIMAGE)])
+    run([str(appimagetool), "--runtime-file", str(runtime), str(APPDIR), str(OUTPUT_APPIMAGE)])
 
 
 # ---------------------------------------------------------------------------
@@ -846,7 +918,7 @@ def main() -> None:
     build_curl(zig_cc, zig_cxx)
     build_ffmpeg(zig_cc, zig_cxx)
 
-    linuxdeploy, appimagetool = prepare_appimage_tools()
+    linuxdeploy, appimagetool, runtime = prepare_appimage_tools()
 
     shim_obj = compile_glibc_shim()
     build_infinidream(shim_obj, args.stage, version)
@@ -859,7 +931,7 @@ def main() -> None:
                      if f.is_file() and not f.is_symlink())
     verify_abi_ceiling(bundled + [APPDIR / "usr" / "bin" / "infinidream"],
                          "bundled libraries")
-    create_appimage(appimagetool)
+    create_appimage(appimagetool, runtime)
 
     if args.github_release:
         github_upload(OUTPUT_APPIMAGE, version)
