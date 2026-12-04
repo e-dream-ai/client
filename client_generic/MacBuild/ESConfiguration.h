@@ -115,6 +115,5 @@
 
 - (void)dealloc;
 - (void)showRestartMessageAndRelaunch;
-- (void)relaunchApplication;
 
 @end

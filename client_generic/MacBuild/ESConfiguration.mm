@@ -1,5 +1,8 @@
 #import "ESConfiguration.h"
 #import "ESScreensaver.h"
+#ifndef SCREEN_SAVER
+#import "ESScreensaverView.h"
+#endif
 #import "clientversion.h"
 #ifndef SCREEN_SAVER
 #import "ScreensaverInstaller.h"
@@ -1224,36 +1227,15 @@ static NSString* StoredContentFolder()
         if (returnCode == NSAlertFirstButtonReturn) {
             // Defer exit to the next run loop so the sheet can fully dismiss (avoids hang).
             dispatch_async(dispatch_get_main_queue(), ^{
+#ifndef SCREEN_SAVER
+                // The settings sheet is still open, so terminate: would refuse. Stop the
+                // engine's threads before exit() runs static destructors (#918).
+                [ESScreensaverView shutDownEngineBeforeExit];
+#endif
                 exit(0);
             });
         }
     }];
-}
-
-- (void)relaunchApplication
-{
-    std::exit(0);
-    
-    NSString *appPath = [NSString stringWithUTF8String:PlatformUtils::GetAppPath().c_str()];
-    NSURL *appURL = [NSURL fileURLWithPath:appPath];
-    
-    NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
-    NSError *error = nil;
-    
-    // Launch the new instance
-    [workspace openApplicationAtURL:appURL
-                      configuration:[NSWorkspaceOpenConfiguration configuration]
-              completionHandler:^(NSRunningApplication * _Nullable app, NSError * _Nullable error) {
-                  if (app) {
-                      // The new instance was launched successfully, now we can exit the current instance
-                      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                          std::exit(0);
-                      });
-                  } else {
-                      // If the launch failed, log an error and don't exit
-                      g_Log->Error("Failed to relaunch the application. Error: %s", error.localizedDescription.UTF8String);
-                  }
-              }];
 }
 
 @end

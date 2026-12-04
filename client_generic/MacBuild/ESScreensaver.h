@@ -33,7 +33,11 @@ void ESScreensaver_ForceWidthAndHeight(uint32_t _width, uint32_t _height);
 /// Set one display's size, in points (ForceWidthAndHeight only sets display 0).
 void ESScreensaver_SetDisplaySize(int _displayIdx, uint32_t _width, uint32_t _height);
 void ESScreensaver_SetVideoRotation(uint32_t _degrees);
+// Shuts the engine down. Does nothing unless it's running, so it's safe to call twice.
 void ESScreensaver_Deinit(void);
+// True from ESScreensaver_Start until ESScreensaver_Deinit, also while the player is
+// paused for the settings sheet.
+bool ESScreensaver_EngineRunning(void);
 
 void ESScreensaver_AppendKeyEvent(DisplayOutput::CKeyEvent::eKeyCode keyCode);
 
