@@ -20,6 +20,7 @@
 #include <netinet/in.h>
 #include <openssl/md5.h>
 #include <pthread.h>
+#include <spawn.h>
 #include <queue>
 #include <sstream>
 #include <string>
@@ -27,6 +28,7 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/utsname.h>
+#include <sys/wait.h>
 #include <thread>
 #include <algorithm>
 #include <cctype>
@@ -249,12 +251,21 @@ std::string PlatformUtils::GetWorkingDir()
 // ---------------------------------------------------------------------------
 // URL, cursor, mouse
 // ---------------------------------------------------------------------------
+// Runs xdg-open with the URL as its one argument, with no shell in between, so nothing in
+// the URL can run a command (#959). A thread waits for it so it doesn't linger as a zombie.
 void PlatformUtils::OpenURLExternally(std::string_view _url)
 {
-    std::string cmd = "xdg-open '";
-    cmd += _url;
-    cmd += "' &";
-    (void)system(cmd.c_str());
+    std::string url(_url);
+    char prog[] = "xdg-open";
+    char* argv[] = {prog, url.data(), nullptr};
+    pid_t child = 0;
+    const int error = posix_spawnp(&child, "xdg-open", nullptr, nullptr, argv, environ);
+    if (error)
+    {
+        g_Log->Error("Couldn't open %s: xdg-open failed to start: %s", url.c_str(), strerror(error));
+        return;
+    }
+    std::thread([child] { (void)waitpid(child, nullptr, 0); }).detach();
 }
 
 static bool s_cursorHidden = false;

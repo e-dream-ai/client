@@ -69,6 +69,26 @@
 inline std::atomic<bool> g_ForceExitStarted{false};
 #endif
 
+// Whether a dream's frontendUrl, which comes from the server (and from the cache), is safe to
+// hand to the browser (#959): https only, and only characters a URL may hold, so no quotes,
+// spaces or control characters.
+inline bool IsSafeWebUrl(std::string_view _url)
+{
+    constexpr std::string_view kScheme = "https://";
+    if (_url.size() <= kScheme.size() || _url.size() > 2048 ||
+        _url.substr(0, kScheme.size()) != kScheme)
+        return false;
+    constexpr std::string_view kAllowed = "-._~:/?#[]@!$&()*+,;=%";
+    for (const char c : _url)
+    {
+        const bool alnum = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                           (c >= '0' && c <= '9');
+        if (!alnum && kAllowed.find(c) == std::string_view::npos)
+            return false;
+    }
+    return true;
+}
+
 // Flag to cancel the shutdown watchdog when restarting (e.g., after wizard)
 static std::atomic<bool> s_shutdownCancelled{false};
 
@@ -2591,7 +2611,12 @@ class CElectricSheep
             case CLIENT_COMMAND_WEBPAGE:
                 if (data && !data->dreamData.frontendUrl.empty())
                 {
-                    PlatformUtils::OpenURLExternally(data->dreamData.frontendUrl);
+                    const std::string& url = data->dreamData.frontendUrl;
+                    if (IsSafeWebUrl(url))
+                        PlatformUtils::OpenURLExternally(url);
+                    else
+                        g_Log->Warning("Not opening dream %s's web page: its URL isn't a plain https link (%zu bytes)",
+                                       data->dreamData.uuid.c_str(), url.size());
                 }
                 return true;
             case CLIENT_COMMAND_BRIGHTNESS_UP:
