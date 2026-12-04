@@ -484,6 +484,7 @@ bool ProgressiveHttpStream::RunTransfer(int64_t startOffset)
     set(curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, &XferInfoCallback));
     set(curl_easy_setopt(curl, CURLOPT_XFERINFODATA, this));
     set(curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L));
+    set(curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, kDefaultTimeouts.connect));
     // Stall detection: abort transfers that make no progress (Wi-Fi drop, sleep).
     set(curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L)); // 1 KB/s
     set(curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L));    // 30 s

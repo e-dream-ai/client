@@ -42,6 +42,10 @@ Windows (see "On Windows").
   requests are under way on several threads: one refresh, none refused, every request retried
   (#901). The client takes the session from `INFINIDREAM_TEST_SESSION` and keeps its
   replacements in memory; over plain http it still never reads or writes the stored login.
+- `timeout_test.py` has the server hold a download link request, then a playlist request,
+  without answering, and checks the client gives up after 20 s and 60 s (the limits in
+  `Networking.h`), doesn't ask again at once, keeps playing, and that the request works once
+  the server answers again (#894). `POST /control/stall` starts a stall during a run.
 - `repro_test.py` reproduces client bugs found with these tests, one fresh client per case:
   `seek-past-end` (#775), `seek-near-end` (its control), `previous-after-wrap` and
   `previous-two-dreams` (#776), and `switch-as-dream-ends`, a `play_dream` to an uncached dream

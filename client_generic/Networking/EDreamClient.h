@@ -86,11 +86,14 @@ private:
         Network::spCFileDownloader download;  // the last attempt; null if none was made
         RequestFailure failure = RequestFailure::Failed;
         long httpCode = 0;
+        bool timedOut = false;  // gave up waiting for the server (see Network::Timeouts)
         explicit operator bool() const { return failure == RequestFailure::None; }
     };
     struct AuthenticatedOptions {
         int attempts = 3;
         bool any4xxIsAuth = false;  // refresh on every 4xx, not only 400 and 401
+        // Quick unless the answer can be large or slow to prepare (kLargeTimeouts).
+        Network::Timeouts timeouts = Network::kQuickTimeouts;
     };
     // A request to an authenticated endpoint, as a POST of postBody when given. See the
     // definition. Use this for every such endpoint instead of calling Perform directly.

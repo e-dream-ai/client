@@ -48,6 +48,7 @@ TESTS = [
     ("disk_full", []),
     ("content_folder", []),
     ("auth", []),
+    ("timeout", []),
 ]
 
 

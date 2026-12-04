@@ -13,8 +13,8 @@ client signs in with a test session instead of the API key. Checks:
 
 The timing that makes the last one happen: each refresh takes REFRESH_DELAY seconds, and the
 link is slow, so most dreams are still not cached when the session expires. The test then
-switches playlist and asks for two uncached dreams, a moment apart: the player and the
-downloader each need a download link, and are refused while the first refresh is under way.
+asks for two uncached dreams and switches playlist, a moment apart: each needs a request on
+a thread of its own, and the later ones are refused while the first refresh is under way.
 
     venv/bin/python auth_test.py --app ".../infinidream.app/Contents/MacOS/infinidream"
 
@@ -115,10 +115,13 @@ def scenario(run):
     refreshes_before = len(run.events("refresh"))
     run.control("expire-sessions")
     expired_at = time.time()
-    run.send("play_playlist", uuid=next(playlists))
+    # The order matters. Commands are handled one at a time, and a playlist switch holds
+    # that thread until its playlist arrives, so it goes last. play_dream hands the work to
+    # other threads, each of which asks for a download link.
     for uuid in uncached[:2]:
-        time.sleep(0.3)
         run.send("play_dream", uuid=uuid)
+        time.sleep(0.3)
+    run.send("play_playlist", uuid=next(playlists))
     refresh = h.wait_for("a refresh after the session expired",
                          lambda: run.require_alive() or run.events("refresh")[refreshes_before:], 30)[0]
     time.sleep(REFRESH_DELAY + SETTLE)
