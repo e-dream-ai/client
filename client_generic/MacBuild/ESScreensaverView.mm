@@ -497,6 +497,9 @@ static NSScreen* ESScreenForWindow(NSWindow* window)
     // close and makes hot-corner continue from the preview position.
     // If the app holds the lock this is a real screensaver: play offline (#756).
     ESScreensaver_ClaimInstance();
+    // The data folder is another user's (#957): stay black; stderr has the reason.
+    if (ESScreensaver_DataRootRefused())
+        return;
     if (!m_isPreview && ESScreensaver_IsGhostInstance()) {
         g_Log->Info("Secondary non-preview screensaver instance — exiting (avoid Settings ghost)");
         [self _forceExitScreensaverWithReason:"secondary-instance" delaySeconds:0];

@@ -7,7 +7,8 @@ The first macOS user keeps /Users/Shared/infinidream.ai/; any other user gets
 folder if it exists; the common folder if it doesn't exist or is its own; else a new
 -<username> folder. Each test points the client at a fresh folder in place of /Users/Shared
 (INFINIDREAM_SHARED_DIR) and checks it took the right one, made it private (0700), and took
-its instance lock there in a file named "lock".
+its instance lock there in a file named "lock". A folder another user made under this user's
+name is never used (#957).
 
 Cases:
   fresh             nothing there yet: creates the common folder.
@@ -16,6 +17,10 @@ Cases:
   own-old-folder    the common folder is this user's, made by an older client: mode 755 and
                     a .instance-lock file. Uses it, makes it 0700, drops .instance-lock, plays.
   own-folder-first  both the common folder and this user's own exist: uses its own, plays.
+  planted           this user's own folder exists but belongs to another user (here a link
+                    to a folder root owns), as when someone made it to read the session or
+                    to supply the settings. The client must say so and exit, without using
+                    that folder or the common one.
   read-only-content the content folder and its subfolders exist but can't be written to, as
                     when another user made them. The client must find that out at launch,
                     keep running and log the failed saves, not crash: saving
@@ -23,7 +28,8 @@ Cases:
                     keeps the playlist in that folder.)
 
 fresh and other-users only start the client until it has taken its lock (it has no settings
-yet, so it shows the first-run wizard); the others are full runs against the mock server.
+yet, so it shows the first-run wizard); planted waits for it to exit; the others are full runs
+against the mock server.
 
     venv/bin/python data_root_test.py --app ".../infinidream.app/Contents/MacOS/infinidream"
 
@@ -89,6 +95,29 @@ def launch_until_locked(name, app, work, shared, expected, unexpected):
     check_folder(name, expected)
     if unexpected is not None:
         h.check(f"{name}: left {unexpected.name} alone", not (unexpected / "lock").exists())
+
+
+def launch_until_refused(name, app, work, shared, planted, common):
+    """Starts the client where its own folder is another user's, and waits for it to exit."""
+    env = {**os.environ, "INFINIDREAM_DATA_DIR": str(work / "unused-data-dir"),
+           "INFINIDREAM_SHARED_DIR": str(shared), "INFINIDREAM_API_KEY": h.API_KEY}
+    output_path = work / f"{name}-client-output.log"
+    with open(output_path, "w") as output:
+        client = subprocess.Popen([str(app)], env=env, stdout=output, stderr=subprocess.STDOUT)
+    try:
+        client.wait(LOCK_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        client.kill()
+        client.wait()
+        h.check(f"{name}: the client exits", False, f"still running after {LOCK_TIMEOUT} s")
+        return
+    h.check(f"{name}: the client exits with an error", client.returncode == 1,
+            f"exit code {client.returncode}")
+    h.check(f"{name}: says whose folder it is",
+            f"{planted} belongs to another user (root)" in output_path.read_text(errors="replace"))
+    h.check(f"{name}: wrote nothing through the planted folder",
+            not (planted / "lock").exists() and not (planted / "settings.json").exists())
+    h.check(f"{name}: didn't fall back to the common folder", not common.exists())
 
 
 def full_run(name, args, work, shared, data_dir, prepare=None, body=None, play=True):
@@ -162,6 +191,12 @@ def main():
              prepare=lambda: (shared / BASE).mkdir(parents=True))
     check_folder("own-folder-first", shared / mine)
     h.check("own-folder-first: left the common folder alone", not (shared / BASE / "lock").exists())
+
+    print("\n== planted", flush=True)
+    shared = work / "planted"
+    shared.mkdir()
+    (shared / mine).symlink_to("/usr")  # owned by root, so not this user's
+    launch_until_refused("planted", args.app, work, shared, shared / mine, shared / BASE)
 
     print("\n== read-only-content", flush=True)
     shared = work / "read-only-content"
