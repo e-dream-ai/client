@@ -846,8 +846,9 @@ def verify_process(run):
             print("\n".join(reports[0].splitlines()[:40]), flush=True)
 
 
-def verify_server(run, before, require_download=True):
-    """What the server saw, credentials, downloads and real installs."""
+def verify_server(run, before, require_download=True, require_media=True):
+    """What the server saw, credentials, downloads and real installs. require_media=False is
+    for a run in which the client is given no dreams, so asks for no video at all."""
     http = run.events("http")
     socket_opens = run.events("ws_open")
 
@@ -892,7 +893,8 @@ def verify_server(run, before, require_download=True):
     check("Client asked for nothing the server lacks", not unhandled,
           ", ".join(sorted({e["path"] for e in unhandled})))
     media = [e for e in http if e["path"].startswith("/media/")]
-    check("Client downloaded media over http", bool(media), f"{len(media)} requests")
+    if require_media:
+        check("Client downloaded media over http", bool(media), f"{len(media)} requests")
 
     records = {}
     for path in (run.data / "content" / "json").rglob("*.json"):

@@ -51,6 +51,7 @@ TESTS = [
     ("timeout", []),
     ("web_url", []),
     ("uuid_path", []),
+    ("format_string", []),
 ]
 
 

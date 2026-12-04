@@ -515,7 +515,7 @@ bool DreamDownloader::DownloadDream(const std::string& uuid, const std::string& 
             return false;
         }
         // TODO : remove that from log at some point
-        g_Log->Info(std::string("md5 match ") + dream->md5);
+        g_Log->Info("md5 match %s", dream->md5.c_str());
     } else {
         // TODO : remove that from log at some point
         g_Log->Info("No md5 in metadata");

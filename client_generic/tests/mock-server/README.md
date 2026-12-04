@@ -144,6 +144,9 @@ Windows (see "On Windows").
 - `uuid_path_test.py` serves a dream whose uuid is a path (`--hostile-dream-uuid ../../../x`)
   and checks the client skips it, names no file after it, and plays the others: the uuid names
   the dream's record and video files (security review, N4). A few seconds.
+- `format_string_test.py` serves the dream records as text that isn't JSON and is full of `%s`
+  and `%n` (`--malformed`), and checks the client logs it as it came and doesn't crash: it used
+  to pass such a reply to the logger as the printf format (security review, N3). A few seconds.
 - `run_all.py` runs every test above in turn and prints a summary (see "Running the tests").
 - `fixtures.py` makes and checks fixture sets (see "Videos").
 - `screens.py` takes about one screenshot of the client's window a second, to catch a black

@@ -124,8 +124,7 @@ class CElectricSheep_Linux : public CElectricSheep
             g_Log->Info("Another copy is running (it holds %slock): running in busy mode",
                         m_AppData.c_str());
 
-        std::string tmp = "Working dir: " + m_WorkingDir;
-        g_Log->Info(tmp.c_str());
+        g_Log->Info("Working dir: %s", m_WorkingDir.c_str());
 
         //	Run gui.
 
