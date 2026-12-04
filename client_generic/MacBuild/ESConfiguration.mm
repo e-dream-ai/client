@@ -12,11 +12,17 @@
 #include "ContentDownloader.h"
 #include "PathManager.h"
 #include "Settings.h"
+#include "ContentFolderChange.h"
 
 #include <atomic>
 #include <memory>
 
 #include "MagicLinkAuthAlertsApple.inl"
+
+namespace CFC = ContentFolderChange;
+
+// The content folder move under way, if any (one settings window at a time).
+static CFC::Move g_contentMove;
 
 //using namespace ContentDownloader;
 
@@ -135,6 +141,34 @@ static void SetAlertParagraphs(NSAlert* alert, NSArray<NSArray<NSString*>*>* par
     alert.accessoryView = container;
 }
 
+// A shared question's paragraphs (ContentFolderChange), for SetAlertParagraphs: folders
+// shortened with ~, and the button names in typographic quotes.
+static NSArray<NSArray<NSString*>*>* AlertParagraphs(const std::vector<CFC::Paragraph>& paragraphs)
+{
+    NSMutableArray* result = [NSMutableArray array];
+    for (const auto& paragraph : paragraphs)
+    {
+        NSString* text = [NSString stringWithUTF8String:paragraph.text.c_str()];
+        text = [text stringByReplacingOccurrencesOfString:@"\"Move\"" withString:@"\u201CMove\u201D"];
+        text = [text stringByReplacingOccurrencesOfString:@"\"Use As Is\""
+                                               withString:@"\u201CUse As Is\u201D"];
+        [result addObject:@[
+            text,
+            paragraph.path.empty() ? @"" : PathString(paragraph.path).stringByAbbreviatingWithTildeInPath,
+        ]];
+    }
+    return result;
+}
+
+// A shared question as an alert: its title and paragraphs, no buttons yet.
+static NSAlert* AlertFor(const CFC::Question& question)
+{
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = [NSString stringWithUTF8String:question.title.c_str()];
+    SetAlertParagraphs(alert, AlertParagraphs(question.paragraphs));
+    return alert;
+}
+
 // The folder infinidream uses when none is chosen, or nil before the settings storage is
 // up (Root() is "?" until then).
 static NSString* DefaultContentFolder()
@@ -174,24 +208,11 @@ static NSString* StoredContentFolder()
     if (g_Settings()->Root() == "?")
         return;
 
-    std::string diskError = g_ContentDownloader().m_gDownloader.DiskErrorText();
-
-    std::string folderError;
-    const std::filesystem::path chosen = PathFromField(contentFldr);
-    NSString* stored = StoredContentFolder();
-    if (!chosen.empty() && ![contentFldr.stringValue.stringByStandardizingPath isEqualToString:stored])
-        folderError = Cache::PathManager::checkFolder(chosen);
-    else if (!Cache::PathManager::sameFolder(chosen,
-                                             Cache::PathManager::getInstance().rootPath()))
-        // The problem found at startup, while the setting still names that folder. Once
-        // it names the folder in use (e.g. after Use Default), there's nothing wrong.
-        folderError = Cache::PathManager::getInstance().folderError();
-
-    // A folder that can't be written is the reason the downloader gives up too: say it once.
-    if (!folderError.empty() &&
-        g_ContentDownloader().m_gDownloader.GetDiskState() ==
-            ContentDownloader::DreamDownloader::DiskState::Unwritable)
-        diskError.clear();
+    NSString* chosenString = contentFldr.stringValue.stringByStandardizingPath;
+    const bool edited = chosenString.length && ![chosenString isEqualToString:StoredContentFolder()];
+    const CFC::DiskErrors errors = CFC::CurrentDiskErrors(PathFromField(contentFldr), edited);
+    const std::string& diskError = errors.disk;
+    const std::string& folderError = errors.folder;
 
     [self setRedText:diskErrorText to:diskError];
     [self setRedText:contentFolderErrorText to:folderError];
@@ -202,34 +223,15 @@ static NSString* StoredContentFolder()
 {
     const bool unlimited = (cacheTypeMatrix.selectedCell.tag == 0);
     const int newLimitGB = cacheSizeField.intValue;
-    const bool wasUnlimited =
-        ESScreensaver_GetBoolSetting("settings.content.unlimited_cache", false) ||
-        ESScreensaver_GetIntSetting("settings.content.cache_size", 10) <= 0;
-    const int oldLimitGB = ESScreensaver_GetIntSetting("settings.content.cache_size", 10);
-
-    // A limit of 0 means unlimited, and only a lower limit deletes anything.
-    if (unlimited || newLimitGB <= 0 || (!wasUnlimited && newLimitGB >= oldLimitGB))
+    const CFC::Question question = CFC::AskAboutStorageLimit(unlimited, newLimitGB);
+    if (question.ask == CFC::Ask::None)
     {
         next();
         return;
     }
 
-    const std::uintmax_t limitBytes = (std::uintmax_t)newLimitGB * 1024 * 1024 * 1024;
-    const auto estimate = Cache::CacheManager::getInstance().estimateEviction(limitBytes);
-    if (estimate.dreams == 0)
-    {
-        next();
-        return;
-    }
-
-    NSAlert* alert = [[NSAlert alloc] init];
+    NSAlert* alert = AlertFor(question);
     alert.alertStyle = NSAlertStyleWarning;
-    alert.messageText = @"Delete downloaded dreams?";
-    alert.informativeText = [NSString
-        stringWithFormat:@"A storage limit of %d GB deletes about %zu %@ (%@), oldest first. "
-                          "They download again when they next play.",
-                         newLimitGB, estimate.dreams, estimate.dreams == 1 ? @"dream" : @"dreams",
-                         FormatBytes(estimate.bytes)];
     NSButton* deleteButton = [alert addButtonWithTitle:@"Delete Dreams"];
     deleteButton.hasDestructiveAction = YES;
     [alert addButtonWithTitle:@"Cancel"];
@@ -243,20 +245,11 @@ static NSString* StoredContentFolder()
     }];
 }
 
-// The folder on its own line, as in the other content-folder alerts.
-- (void)showContentFolderError:(const Cache::PathManager::MessageParts&)parts
+// A question with only OK: a folder that can't be used, or a move that failed.
+- (void)showContentFolderError:(const CFC::Question&)question
 {
-    NSAlert* alert = [[NSAlert alloc] init];
+    NSAlert* alert = AlertFor(question);
     alert.alertStyle = NSAlertStyleWarning;
-    alert.messageText = @"Can't use that content folder";
-    NSMutableArray* paragraphs = [NSMutableArray array];
-    [paragraphs addObject:@[
-        [NSString stringWithUTF8String:parts.lead.c_str()],
-        parts.path.empty() ? @"" : PathString(parts.path).stringByAbbreviatingWithTildeInPath,
-    ]];
-    if (!parts.detail.empty())
-        [paragraphs addObject:@[ [NSString stringWithUTF8String:parts.detail.c_str()] ]];
-    SetAlertParagraphs(alert, paragraphs);
     [alert addButtonWithTitle:@"OK"];
     [alert beginSheetModalForWindow:self.window completionHandler:nil];
 }
@@ -283,36 +276,12 @@ static NSString* StoredContentFolder()
 
     const std::filesystem::path to = PathFromField(contentFldr);
     const std::filesystem::path from = Cache::PathManager::getInstance().rootPath();
-
-    // The folder in use (the default one, when the chosen one went missing): nothing to
-    // move, and no restart needed.
-    if (Cache::PathManager::sameFolder(from, to))
+    const CFC::Question question = CFC::AskAboutFolder(to, [self formStorageLimitBytes]);
+    switch (question.ask)
     {
-        next();
-        return;
-    }
-
-    Cache::PathManager::MessageParts parts;
-    if (const std::string error = Cache::PathManager::checkFolder(to, &parts); !error.empty())
+    case CFC::Ask::Switch:
     {
-        [self showContentFolderError:parts];
-        m_confirming = NO;
-        return;
-    }
-
-    NSString* toName = chosenString.stringByAbbreviatingWithTildeInPath;
-    NSString* fromName =
-        [NSString stringWithUTF8String:from.string().c_str()].stringByAbbreviatingWithTildeInPath;
-
-    NSAlert* alert = [[NSAlert alloc] init];
-    if (Cache::PathManager::hasContent(to))
-    {
-        // Dreams can't be merged into another collection, so it's that folder as it is.
-        alert.messageText = @"Switch to a folder that already has dreams?";
-        SetAlertParagraphs(alert, @[
-            @[ @"This folder already has infinidream dreams in it:", toName ],
-            @[ @"infinidream will restart and use them. Your current dreams stay in:", fromName ],
-        ]);
+        NSAlert* alert = AlertFor(question);
         [alert addButtonWithTitle:@"Switch and Restart"];
         [alert addButtonWithTitle:@"Cancel"];
         [alert beginSheetModalForWindow:self.window
@@ -324,77 +293,46 @@ static NSString* StoredContentFolder()
         }];
         return;
     }
-
-    if (const std::string error = Cache::PathManager::checkMoveDestination(from, to, &parts);
-        !error.empty())
+    case CFC::Ask::Move:
     {
-        [self showContentFolderError:parts];
+        NSAlert* alert = AlertFor(question);
+        [alert addButtonWithTitle:@"Move"];
+        [alert addButtonWithTitle:@"Use As Is"];
+        [alert addButtonWithTitle:@"Cancel"];
+        [alert beginSheetModalForWindow:self.window
+                      completionHandler:^(NSModalResponse response) {
+            if (response == NSAlertFirstButtonReturn)
+                [self moveContentFrom:from to:to];
+            else if (response == NSAlertSecondButtonReturn)
+                [self saveAndRestart];
+            else
+                [self revertContentFolder];
+        }];
+        return;
+    }
+    case CFC::Ask::None:
+        // The folder in use (the default one, when the chosen one went missing): nothing
+        // to move, and no restart needed.
+        next();
+        return;
+    default:
+        [self showContentFolderError:question];
         m_confirming = NO;
         return;
     }
-
-    // What the move takes: a lower storage limit deletes dreams first.
-    std::uintmax_t size = Cache::PathManager::contentSize(from);
-    if (const std::uintmax_t limit = [self formStorageLimitBytes])
-        size -= std::min(size, Cache::CacheManager::getInstance().estimateEviction(limit).bytes);
-    alert.messageText = @"Move your dreams?";
-    SetAlertParagraphs(alert, @[
-        @[ [NSString stringWithFormat:@"“Move” takes your downloaded dreams (%@) to:",
-                                      FormatBytes(size)],
-           toName ],
-        @[ @"“Use As Is” starts fresh there and leaves your current dreams in:", fromName ],
-        @[ @"Either way, infinidream restarts to use the new folder." ],
-    ]);
-    [alert addButtonWithTitle:@"Move"];
-    [alert addButtonWithTitle:@"Use As Is"];
-    [alert addButtonWithTitle:@"Cancel"];
-    [alert beginSheetModalForWindow:self.window
-                  completionHandler:^(NSModalResponse response) {
-        if (response == NSAlertFirstButtonReturn)
-            [self moveContentFrom:from to:to];
-        else if (response == NSAlertSecondButtonReturn)
-            [self saveAndRestart];
-        else
-            [self revertContentFolder];
-    }];
 }
 
 // The storage limit the form will save, in bytes; 0 for unlimited.
 - (std::uintmax_t)formStorageLimitBytes
 {
-    const int gb = cacheSizeField.intValue;
-    if (cacheTypeMatrix.selectedCell.tag == 0 || gb <= 0)
-        return 0;
-    return (std::uintmax_t)gb * 1024 * 1024 * 1024;
+    return CFC::StorageLimitBytes(cacheTypeMatrix.selectedCell.tag == 0, cacheSizeField.intValue);
 }
 
-// A failed move's message, with the folder on its own line, as on Windows.
-static NSArray<NSArray<NSString*>*>* MoveErrorParagraphs(const Cache::PathManager::MoveResult& result)
-{
-    if (result.errorLead.empty())
-        return @[ @[ [NSString stringWithUTF8String:result.error.c_str()] ] ];
-    NSMutableArray* paragraphs = [NSMutableArray array];
-    [paragraphs addObject:@[
-        [NSString stringWithUTF8String:result.errorLead.c_str()],
-        PathString(result.errorPath).stringByAbbreviatingWithTildeInPath,
-    ]];
-    if (!result.errorDetail.empty())
-        [paragraphs addObject:@[ [NSString stringWithUTF8String:result.errorDetail.c_str()] ]];
-    return paragraphs;
-}
-
-// Moves the dreams on a background thread behind a progress sheet; on success saves the
-// settings and restarts, otherwise says why and leaves everything as it was.
+// Moves the dreams on a background thread (ContentFolderChange's Move) behind a progress
+// sheet; on success saves the settings and restarts, otherwise says why and leaves
+// everything as it was. The player keeps its clips: the Mac can move open files.
 - (void)moveContentFrom:(std::filesystem::path)from to:(std::filesystem::path)to
 {
-    const std::uintmax_t limit = [self formStorageLimitBytes];
-    // Nothing may write to the folder while it moves. The player is already paused for
-    // the settings.
-    auto& downloader = g_ContentDownloader().m_gDownloader;
-    const bool wasDownloading = downloader.IsRunning();
-    downloader.StopFindingDreams();
-    Cache::PathManager::getInstance().setContentMoving(true);
-
     NSPanel* panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 400, 110)
                                                 styleMask:NSWindowStyleMaskTitled
                                                   backing:NSBackingStoreBuffered
@@ -409,11 +347,10 @@ static NSArray<NSArray<NSString*>*>* MoveErrorParagraphs(const Cache::PathManage
     [bar startAnimation:nil];
     NSButton* cancel = [NSButton buttonWithTitle:@"Cancel" target:nil action:nil];
     cancel.frame = NSMakeRect(290, 10, 96, 32);
-    auto cancelled = std::make_shared<std::atomic<bool>>(false);
     cancel.target = self;
     cancel.action = @selector(cancelContentMove:);
     m_cancelMove = ^{
-        cancelled->store(true);
+        g_contentMove.Cancel();
         label.stringValue = @"Cancelling…";
         cancel.enabled = NO;
     };
@@ -422,51 +359,36 @@ static NSArray<NSArray<NSString*>*>* MoveErrorParagraphs(const Cache::PathManage
     [panel.contentView addSubview:cancel];
     [self.window beginSheet:panel completionHandler:nil];
 
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        // A lower storage limit, which OK already asked about, deletes dreams before the
-        // move rather than after it, so the move takes only what's kept: otherwise it may
-        // not fit in the new folder when the dreams to keep would.
-        if (limit)
-            Cache::CacheManager::getInstance().resizeCache(limit);
-        const auto result = Cache::PathManager::moveContent(
-            from, to, [cancelled, bar, label](std::uintmax_t done, std::uintmax_t total) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    if (cancelled->load())
-                        return;
-                    bar.indeterminate = NO;
-                    bar.doubleValue = total ? (double)done / (double)total : 1.0;
-                    label.stringValue = [NSString
-                        stringWithFormat:@"Moving dreams… %@ of %@", FormatBytes(done),
-                                         FormatBytes(total)];
-                });
-                return !cancelled->load();
-            });
+    g_contentMove.Start(from, to, [self formStorageLimitBytes]);
 
-        dispatch_async(dispatch_get_main_queue(), ^{
-            self->m_cancelMove = nil;
-            [self.window endSheet:panel];
-            [panel orderOut:nil];
-            if (result.ok)
-            {
-                [self saveAndRestart];
-                return;
-            }
-            Cache::PathManager::getInstance().setContentMoving(false);
-            if (wasDownloading)
-                g_ContentDownloader().m_gDownloader.FindDreamsToDownload();
-            self->m_confirming = NO;
-            if (!result.cancelled)
-            {
-                NSAlert* alert = [[NSAlert alloc] init];
-                alert.alertStyle = NSAlertStyleWarning;
-                alert.messageText =
-                    result.noSpace ? @"Not Enough Disk Space" : @"Couldn't move the dreams";
-                SetAlertParagraphs(alert, MoveErrorParagraphs(result));
-                [alert addButtonWithTitle:@"OK"];
-                [alert beginSheetModalForWindow:self.window completionHandler:nil];
-            }
-        });
-    });
+    // Progress, and the end of the move, as the ImGui dialogs poll them each frame.
+    [NSTimer scheduledTimerWithTimeInterval:0.1
+                                    repeats:YES
+                                      block:^(NSTimer* timer) {
+        if (!g_contentMove.Cancelling() && g_contentMove.Total())
+        {
+            bar.indeterminate = NO;
+            bar.doubleValue = g_contentMove.Fraction();
+            label.stringValue = [NSString
+                stringWithFormat:@"Moving dreams… %@ of %@", FormatBytes(g_contentMove.Done()),
+                                 FormatBytes(g_contentMove.Total())];
+        }
+        if (!g_contentMove.Finished())
+            return;
+        [timer invalidate];
+        self->m_cancelMove = nil;
+        [self.window endSheet:panel];
+        [panel orderOut:nil];
+        CFC::Question error;
+        if (g_contentMove.Finish(error))
+        {
+            [self saveAndRestart];
+            return;
+        }
+        self->m_confirming = NO;
+        if (error.ask != CFC::Ask::None)
+            [self showContentFolderError:error];
+    }];
 }
 
 - (void)cancelContentMove:(id)__unused sender

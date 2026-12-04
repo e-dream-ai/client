@@ -55,7 +55,8 @@ public:
     static std::string checkFolder(const std::filesystem::path& folder,
                                    MessageParts* parts = nullptr);
 
-    // Whether `folder` already holds content: an index or a dream.
+    // Whether `folder` already holds dreams: a video in its mp4 folder. An index or
+    // other files without videos are leftovers, which a move replaces.
     static bool hasContent(const std::filesystem::path& folder);
 
     // Bytes of content in `folder` (what a move would copy).

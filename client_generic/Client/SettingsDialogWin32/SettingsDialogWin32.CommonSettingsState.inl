@@ -39,7 +39,7 @@ static void LoadSettingsForShow()
     g_keepScreensaverEnabled = g_Settings()->Get("settings.app.keep_screensaver_enabled", true);
 
     g_statusBuf[0] = '\0';
-    g_ask = Ask::None;
+    AskNothing();
     LoadContentFolderField();
     RememberSavedValues();
 }
@@ -58,14 +58,15 @@ static void SaveSettings()
     g_Settings()->Set("settings.player.spout_output", g_spoutOutput);
     g_Settings()->Set("settings.player.blackout_monitors", g_blackoutMonitors);
 
+    // A new folder is used from the restart, which applies the storage limit there; a move
+    // already applied it before moving. Applying it here would trim the old folder: gone
+    // after a move, and no longer in use after Use As Is.
+    const bool contentFolderChanged = ContentFolderChanged();
+
     // The field shows the folder in use when none was chosen: save it only if it changed.
     // The default folder is saved as none chosen, so it stays the default.
     if (ContentFolderChanged())
-        g_Settings()->Set("settings.content.sheepdir",
-                          Cache::PathManager::sameFolder(ChosenContentFolder(),
-                                                         Cache::PathManager::defaultRootPath())
-                              ? std::string()
-                              : std::string(g_contentDirBuf));
+        g_Settings()->Set("settings.content.sheepdir", ContentFolderSetting());
     g_Settings()->Set("settings.content.unlimited_cache", g_unlimitedCache);
     g_Settings()->Set("settings.content.cache_size", g_cacheSizeGb);
 
@@ -90,7 +91,7 @@ static void SaveSettings()
     g_contentDirBaseline = g_contentDirBuf;
     RememberSavedValues();
 
-    if (!g_unlimitedCache && g_cacheSizeGb > 0)
+    if (!contentFolderChanged && !g_unlimitedCache && g_cacheSizeGb > 0)
     {
         const std::uintmax_t cacheSize = static_cast<std::uintmax_t>(g_cacheSizeGb) * 1024ull * 1024ull * 1024ull;
         Cache::CacheManager::getInstance().resizeCache(cacheSize);

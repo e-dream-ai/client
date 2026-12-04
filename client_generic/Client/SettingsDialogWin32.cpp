@@ -39,6 +39,7 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 #include "ContentDownloader.h"
 #include "PathManager.h"
 #include "client.h"
+#include "ContentFolderChange.h"
 #include "ThemeWin32.h"
 
 #pragma comment(lib, "ole32.lib")
@@ -767,7 +768,7 @@ void SettingsDialogWin32_DismissWithoutSaveForExternalOverlay()
     if (!g_overlayAllowed.load(std::memory_order_acquire))
         return;
     // A move finishes only while the settings draw; the app is quitting once restarting.
-    if (g_ask == Ask::Moving || g_ask == Ask::Restarting)
+    if (g_asking == Asking::Moving || g_asking == Asking::Restarting)
         return;
     DismissSettingsWithoutSaveImpl();
 }
