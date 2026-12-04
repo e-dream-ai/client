@@ -522,7 +522,7 @@ Overrides: `SIGNTOOL` (x64 `signtool.exe`), `SIGN_DLIB` (`Azure.CodeSigning.Dlib
 - Creates one Start Menu shortcut.
 - The finish page's "Run Infinidream and sign in" launches the app as the user, not elevated, by handing it to Explorer (`explorer.exe <app>`), and lets its window come to the front.
 - The app, not the installer, selects itself as the **current screensaver** on each launch (`HKCU\Control Panel\Desktop\SCRNSAVE.EXE`), unless "keep screensaver enabled" is turned off in its settings.
-- The uninstaller removes the program folder, shortcut and registry entries, and clears `SCRNSAVE.EXE` if it still points at our `.scr` (in either long or 8.3 form). It keeps the user's data in `%LOCALAPPDATA%\Infinidream\` (sign-in, downloaded content, logs), and removes the legacy `%ProgramData%\Infinidream\` from older builds.
+- The uninstaller removes the program folder, shortcut and registry entries, and clears `SCRNSAVE.EXE` if it still points at our `.scr` (in either long or 8.3 form). It keeps the user's data in `%LOCALAPPDATA%\Infinidream\` (sign-in, downloaded content, logs). Neither it nor the installer touches `%ProgramData%\Infinidream\`, where builds 0.14.9 to 0.14.11 kept data: any user can create that folder, so deleting it as administrator isn't safe.
 
 The NSIS script lives at [`client_generic/InstallerMSVC/nsis_installer.nsi`](client_generic/InstallerMSVC/nsis_installer.nsi).
 
