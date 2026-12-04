@@ -369,22 +369,33 @@ std::string PlatformUtils::CalculateFileMD5(const std::string& filepath)
 // CDelayedDispatch
 // ---------------------------------------------------------------------------
 CDelayedDispatch::CDelayedDispatch(std::function<void()> _func)
-    : m_DispatchTime(0), m_Func(std::move(_func))
+    : m_DispatchTime(0), m_Func(std::move(_func)),
+      m_Pending(std::make_shared<std::atomic<uint64_t>>(0))
 {}
+
+// A timer thread still asleep finds its dispatch cancelled: m_Func may capture objects that
+// are going away too.
+CDelayedDispatch::~CDelayedDispatch()
+{
+    Cancel();
+}
 
 void CDelayedDispatch::Cancel()
 {
-    m_DispatchTime = 0;
+    m_Pending->store(0);
 }
 
+// The thread holds the shared m_Pending and its own copy of m_Func, never this: it was a
+// heap-use-after-free (TSan) when the object was deleted at quit while a thread slept.
 void CDelayedDispatch::DispatchAfter(uint64_t seconds)
 {
-    uint64_t dispatchTime = static_cast<uint64_t>(time(nullptr)) + seconds;
-    m_DispatchTime        = dispatchTime;
+    static std::atomic<uint64_t> s_lastNumber{0};
+    const uint64_t number = ++s_lastNumber;  // unique, unlike the time it's due
+    m_Pending->store(number);
 
-    std::thread([this, dispatchTime, seconds]() {
+    std::thread([pending = m_Pending, func = m_Func, number, seconds]() {
         std::this_thread::sleep_for(std::chrono::seconds(seconds));
-        if (m_DispatchTime == dispatchTime)
-            PlatformUtils::DispatchOnMainThread(m_Func);
+        if (pending->load() == number)
+            PlatformUtils::DispatchOnMainThread(func);
     }).detach();
 }

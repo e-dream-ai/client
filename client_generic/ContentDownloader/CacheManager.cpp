@@ -30,7 +30,7 @@ using boost::filesystem::exists;
 namespace fs = std::filesystem;
 
 std::unique_ptr<CacheManager> CacheManager::instance;
-long long CacheManager::remainingQuota = 0;
+std::atomic<long long> CacheManager::remainingQuota{0};
 
 // The storage limit in bytes, or 0 for none. A limit of 0 GB or less means none, as the
 // settings dialogs show it: read as a limit, it deleted every dream at the next launch
@@ -546,21 +546,22 @@ void CacheManager::updateDiskCachedItemMd5(const std::string& uuid, const std::s
 // MARK: - Quota
 
 void CacheManager::setRemainingQuota(long long newQuota) {
-    const bool rose = newQuota > remainingQuota;
-    remainingQuota = newQuota;
+    const bool rose = newQuota > remainingQuota.exchange(newQuota);
     // A downloader stopped for lack of quota otherwise waits up to a minute to notice (#835).
     if (rose)
         g_ContentDownloader().m_gDownloader.Wake();
 }
 
 void CacheManager::decreaseRemainingQuota(long long amount) {
-    g_Log->Info("decreaseRemainingQuota: amount=%lld, before=%lld", amount, remainingQuota);
-    if (amount > remainingQuota) {
-        remainingQuota = 0;
-    } else {
-        remainingQuota -= amount;
-    }
-    g_Log->Info("decreaseRemainingQuota: after=%lld", remainingQuota);
+    // One step, so a setRemainingQuota from the network thread in between isn't lost or
+    // undone: down by amount, but not below 0.
+    long long before = remainingQuota.load();
+    long long after;
+    do {
+        after = amount > before ? 0 : before - amount;
+    } while (!remainingQuota.compare_exchange_weak(before, after));
+    g_Log->Info("decreaseRemainingQuota: amount=%lld, before=%lld, after=%lld", amount, before,
+                after);
 }
 
 // MARK: - Metadata

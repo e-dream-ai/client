@@ -13,6 +13,8 @@
 #include <cstdlib>
 #include <string>
 #include <functional>
+#include <atomic>
+#include <memory>
 
 #ifdef WIN32
 #include <Windows.h>
@@ -87,9 +89,17 @@ class CDelayedDispatch
     static void CALLBACK Win32TimerProc(HWND hwnd, UINT uMsg, UINT_PTR idEvent,
                                         DWORD dwTime);
 #endif
+#if !defined(WIN32) && !defined(MAC)
+    // Linux: each DispatchAfter's timer thread holds this, not the object, which can be
+    // gone by the time it wakes. The pending dispatch's number, or 0 for none.
+    std::shared_ptr<std::atomic<uint64_t>> m_Pending;
+#endif
 
   public:
     CDelayedDispatch(std::function<void()> _func);
+#if !defined(WIN32) && !defined(MAC)
+    ~CDelayedDispatch();
+#endif
     void DispatchAfter(uint64_t _seconds);
     void Cancel();
 };

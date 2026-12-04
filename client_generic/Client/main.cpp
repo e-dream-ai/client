@@ -96,9 +96,12 @@ int32_t main(int argc, char* argv[])
 
     client.Shutdown();
 
-#ifdef INFINIDREAM_LSAN
-    // Leak check here, before static destructors run, rather than in exit()
-    // racing the shutdown watchdog's own check (#871).
+#if !defined(WIN32) && !defined(MAC)
+    // Linux ends here with _exit() (ForceExitProcess), as the shutdown watchdog would 200 ms
+    // later: returning would run static destructors while detached threads still use those
+    // objects (a TSan heap-use-after-free on the main-thread queue). In an ASan build it runs
+    // the leak check first, here rather than racing the watchdog's own (#871).
+    fflush(nullptr);
     ForceExitProcess();
 #endif
 

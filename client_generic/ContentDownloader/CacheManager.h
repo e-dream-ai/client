@@ -78,12 +78,12 @@ public:
     
     // Quota getter/setter
     long long getRemainingQuota() const {
-       return remainingQuota;
+       return remainingQuota.load();
     }
     
     std::string getRemainingQuotaAsString() const {
         const double GB = 1024.0 * 1024.0 * 1024.0;
-        double remainingGB = static_cast<double>(remainingQuota) / GB;
+        double remainingGB = static_cast<double>(remainingQuota.load()) / GB;
 
         std::ostringstream oss;
         oss << std::fixed << std::setprecision(1) << remainingGB << " GB";
@@ -98,7 +98,7 @@ public:
     // and the automatic advance agree (client#710).
     static constexpr long long kMinQuotaToDownload = 1024LL * 1024 * 100;
     bool hasQuotaToDownload() const {
-        return remainingQuota >= kMinQuotaToDownload;
+        return remainingQuota.load() >= kMinQuotaToDownload;
     }
 
     // Whether a download can be saved: false on a full disk or a content folder that
@@ -209,7 +209,9 @@ private:
     // hold this lock. Stored values are shared_ptr so getDream() can hand out an
     // owning handle that outlives any concurrent mutation of the map.
     mutable std::shared_mutex dreamsMutex;
-    static long long remainingQuota;
+    // Atomic: the downloader lowers it while the main thread reads it every frame for the
+    // overlay (a TSan data race).
+    static std::atomic<long long> remainingQuota;
     std::atomic<bool> m_storageWritable{true};
     std::chrono::system_clock::time_point quotaExpiresAt;
     
