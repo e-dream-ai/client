@@ -69,6 +69,11 @@ void ESScreensaver_ReleaseInstance(void)
     gClient.ReleaseLockFile();
 }
 
+bool ESScreensaver_DataRootRefused(void)
+{
+    return gClient.DataRootRefused();
+}
+
 bool ESScreensaver_IsGhostInstance(void)
 {
     // Ask the lock itself, not IsMultipleInstancesMode(): that flag is also set

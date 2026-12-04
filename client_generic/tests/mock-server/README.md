@@ -120,7 +120,8 @@ Windows (see "On Windows").
   /Users/Shared (`INFINIDREAM_SHARED_DIR`) and checks which data folder it picks: the common
   `infinidream.ai/` for the first user, `infinidream.ai-<username>/` for any other. Also that it
   makes the folder private, takes its lock in `lock`, and survives a read-only content folder
-  (#902). About two minutes.
+  (#902), and that it refuses a folder of its own name that another user made (#957). About
+  two minutes.
 - `disk_full_test.py` puts the data folder on a small volume from `small_volume.py`: a RAM
   disk on the Mac, a VHDX on Windows (see "On Windows"), a loop-mounted ext4 image in RAM on
   Linux (see "On Linux"). Full at launch: the

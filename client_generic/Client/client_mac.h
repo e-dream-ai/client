@@ -53,6 +53,7 @@ class CElectricSheep_Mac : public CElectricSheep
     std::string m_LockUnavailable;  // why there's no lock file, for the log; empty if there is
     bool m_InstanceClaimed = false;
     bool m_LockReleasedByShutdown = false;
+    bool m_DataRootRefused = false;  // the data folder is someone else's (#957)
 
   public:
     CElectricSheep_Mac() : CElectricSheep()
@@ -153,6 +154,7 @@ class CElectricSheep_Mac : public CElectricSheep
         // after another as "ghosts" — the flashing thumbnail. So the saver takes
         // the lock in ClaimInstance(), from startAnimation. Until then settings
         // are read-only (initWithFrame reads a few) and the log isn't attached.
+        RefuseDataRootIfNotOurs();
         InitStorage(true);
 #else
         ClaimInstance();
@@ -174,6 +176,12 @@ class CElectricSheep_Mac : public CElectricSheep
         // later becomes the primary instance alongside us).
         std::error_code ec;
         std::filesystem::create_directories(m_AppData, ec);
+        // Checked once the folder exists, so one somebody else made just now counts too.
+        if (RefuseDataRootIfNotOurs()) {
+            m_MultipleInstancesMode = true;
+            InitStorage(true);
+            return;
+        }
         MakeDataRootPrivate();
 
         if (std::filesystem::exists(m_AppData)) {
@@ -191,6 +199,9 @@ class CElectricSheep_Mac : public CElectricSheep
         if (!m_LockUnavailable.empty())
             g_Log->Warning("%s", m_LockUnavailable.c_str());
     }
+
+    // The screensaver found its data folder to be someone else's and must not play.
+    bool DataRootRefused() const { return m_DataRootRefused; }
 
     virtual ~CElectricSheep_Mac() {}
 
@@ -263,6 +274,69 @@ class CElectricSheep_Mac : public CElectricSheep
         if (stat(common.c_str(), &info) != 0 || info.st_uid == me)
             return common + "/";
         return mine + "/";
+    }
+
+    // Whether somebody else made the data folder, or the link that stands for it, and if
+    // so who. False when it's ours or isn't there yet. /Users/Shared is
+    // open to every user, so anyone can make a folder with our name before we do.
+    static bool OwnedByAnother(const std::string& folder, uid_t* owner)
+    {
+        std::string path = folder;
+        while (path.size() > 1 && path.back() == '/')
+            path.pop_back();  // or lstat would follow a link
+        const uid_t me = getuid();
+        struct stat link, target;
+        if (lstat(path.c_str(), &link) != 0)
+            return false;
+        *owner = link.st_uid;
+        if (link.st_uid != me)
+            return true;
+        if (stat(path.c_str(), &target) != 0)
+            return false;  // our own dangling link: nothing to read, and creating it fails
+        *owner = target.st_uid;
+        return target.st_uid != me;
+    }
+
+    // Never use a data folder another user owns (#957): they could read the session we
+    // would save there, and whatever settings.json they left in it would steer us, e.g.
+    // to their own server. The app says so and quits. The screensaver can't quit, as
+    // System Settings loads it too: it reads its settings from a folder nobody can make,
+    // so it has none, and stays black (startAnimation asks DataRootRefused).
+    bool RefuseDataRootIfNotOurs()
+    {
+        if (m_DataRootRefused)
+            return true;
+        uid_t owner = 0;
+        if (!OwnedByAnother(m_AppData, &owner))
+            return false;
+
+        std::string folder = m_AppData;
+        while (folder.size() > 1 && folder.back() == '/')
+            folder.pop_back();
+        const passwd* pw = getpwuid(owner);
+        const std::string who = pw ? pw->pw_name : "user " + std::to_string(owner);
+        const std::string message =
+            folder + " belongs to another user (" + who + "). Ask them or an administrator "
+            "to remove it, then open infinidream again.";
+        fprintf(stderr, "Can't use the data folder: %s\n", message.c_str());
+        m_DataRootRefused = true;
+#ifdef SCREEN_SAVER
+        m_AppData = "/var/empty/infinidream.ai/";
+        return true;
+#else
+        // Not in a test run, where nobody is there to answer.
+        if (PlatformUtils::GetDataDirOverride().empty())
+        {
+            CFStringRef text =
+                CFStringCreateWithCString(kCFAllocatorDefault, message.c_str(), kCFStringEncodingUTF8);
+            CFUserNotificationDisplayAlert(0, kCFUserNotificationStopAlertLevel, NULL, NULL, NULL,
+                                           CFSTR("infinidream can't use its data folder"), text,
+                                           CFSTR("Quit"), NULL, NULL, NULL);
+            if (text)
+                CFRelease(text);
+        }
+        exit(EXIT_FAILURE);
+#endif
     }
 
     // Only its owner can read the data folder: it holds the signed-in session.
