@@ -66,6 +66,22 @@ static std::atomic<int> s_activeEngineViews{0};
     m_isFullScreen = !isPreview;
     m_isStopped = YES;
     m_bPausedForSheet = NO;
+#ifndef SCREEN_SAVER
+    s_appView = self;
+    // Quit normally closes the window, which shuts the engine down (windowWillClose:), but
+    // AppKit doesn't promise to close it, and exit() with the engine running crashes in
+    // the static destructors (#918). Does nothing if the engine is already down.
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        [NSNotificationCenter.defaultCenter
+            addObserverForName:NSApplicationWillTerminateNotification
+                        object:nil
+                         queue:nil
+                    usingBlock:^(NSNotification*) {
+                        [ESScreensaverView shutDownEngineBeforeExit];
+                    }];
+    });
+#endif
     m_displayIdx = 0;
     m_refreshRatePending = NO;
     m_loggedNilScreen = NO;
@@ -626,8 +642,11 @@ static NSScreen* ESScreenForWindow(NSWindow* window)
     // Unregister from the Syphon directory before tearing down Metal/engine.
     SyphonOutput_Stop();
 #endif
+    // Paused for the settings sheet, the player is stopped but the engine is still
+    // running, and needs the same shutdown (#918).
+    BOOL wasPausedForSheet = m_bPausedForSheet;
     m_bPausedForSheet = NO;
-    if (m_bStarted)
+    if (m_bStarted || wasPausedForSheet)
     {
         [self _endThread];
         m_bStarted = NO;
@@ -706,6 +725,7 @@ static NSScreen* ESScreenForWindow(NSWindow* window)
 {
 }
 
+#ifdef SCREEN_SAVER
 static void signnal_handler(int signal)
 {
     if (signal == SIGSEGV || signal == SIGTERM || signal == SIGKILL)
@@ -715,6 +735,23 @@ static void signnal_handler(int signal)
         exit(0);
     }
 }
+#else
+static __weak ESScreensaverView* s_appView = nil;
+
++ (void)shutDownEngineBeforeExit
+{
+    ESScreensaverView* view = s_appView;
+    if (view != nil && (view->m_bStarted || view->m_bPausedForSheet))
+        [view stopAnimation];
+    // Without a started view, the engine itself.
+    if (ESScreensaver_EngineRunning())
+    {
+        g_Log->Info("Shutting the engine down before exit");
+        ESScreensaver_Stop();
+        ESScreensaver_Deinit();
+    }
+}
+#endif
 
 - (void)_beginThread
 {
@@ -754,7 +791,12 @@ static void signnal_handler(int signal)
         g_Log->Info("Watching System Settings terminate (warm non-preview instance)");
     }
 #endif
+#ifdef SCREEN_SAVER
+    // Only in the saver. In the app this replaced Bugsnag's handler, and its exit(0) ran
+    // static destructors under the engine's threads, so every segfault was reported as
+    // "mutex lock failed" from the exit, not from the fault (#918).
     std::signal(SIGSEGV, signnal_handler);
+#endif
 }
 
 #ifdef SCREEN_SAVER

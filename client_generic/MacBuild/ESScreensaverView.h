@@ -69,6 +69,11 @@
 - (void)pauseAnimationForSheet;
 /// Resume after pauseAnimationForSheet. Returns YES if it resumed, NO if no-op (caller should call startAnimation only when NO).
 - (BOOL)resumeAnimationFromSheet;
+#ifndef SCREEN_SAVER
+/// Shuts the engine down if it's still running, paused for the settings sheet or not. Call
+/// on the main thread before any exit() that doesn't go through -[NSApplication terminate:].
++ (void)shutDownEngineBeforeExit;
+#endif
 - (void)animateOneFrame;
 
 - (BOOL)hasConfigureSheet;

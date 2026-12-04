@@ -1,3 +1,4 @@
+#include <atomic>
 #include <sys/stat.h>
 
 #include "ESScreensaver.h"
@@ -97,8 +98,14 @@ bool ESScreensaver_IsGhostInstance(void)
     }
 }
 
+// The engine's threads are up: set by ESScreensaver_Start, cleared by ESScreensaver_Deinit.
+// exit() must not run while it's set, since static destructors would run under those
+// threads (#918).
+static std::atomic<bool> s_engineRunning{false};
+
 bool ESScreensaver_Start(bool _bPreview, uint32 _width, uint32 _height)
 {
+    s_engineRunning.store(true);
 #ifdef SCREEN_SAVER
     // Settings thumbnail: mark preview + offline/busy, but KEEP the instance lock.
     // Releasing it (old behavior) let a second legacyScreenSaver process take the
@@ -203,7 +210,13 @@ void ESScreensaver_SetVideoRotation(uint32 _degrees)
     g_Player().SetVideoRotation(0, _degrees);
 }
 
-void ESScreensaver_Deinit(void) { gClient.Shutdown(); }
+void ESScreensaver_Deinit(void)
+{
+    if (s_engineRunning.exchange(false))
+        gClient.Shutdown();
+}
+
+bool ESScreensaver_EngineRunning(void) { return s_engineRunning.load(); }
 
 void ESScreensaver_AppendKeyEvent(DisplayOutput::CKeyEvent::eKeyCode keyCode)
 {
