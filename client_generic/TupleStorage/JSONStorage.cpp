@@ -46,7 +46,7 @@ bool JSONStorage::Initialise(std::string_view _sRoot,
             str += " contents: ";
             str += fileStr;
             //ContentDownloader::Shepherd::addMessageText(str.data(), 180);
-            g_Log->Error(str.c_str());
+            g_Log->Error("%s", str.c_str());
         }
     }
     m_bReadOnly = _bReadOnly;

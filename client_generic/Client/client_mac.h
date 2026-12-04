@@ -506,8 +506,7 @@ class CElectricSheep_Mac : public CElectricSheep
             // (char*)m_proxyPass ) );
         }
 
-        std::string tmp = "Working dir: " + m_WorkingDir;
-        g_Log->Info(tmp.c_str());
+        g_Log->Info("Working dir: %s", m_WorkingDir.c_str());
 
         std::vector<CGraphicsContext>::const_iterator it =
             m_graphicsContextList.begin();

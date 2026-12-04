@@ -371,7 +371,7 @@ bool CCurlTransfer::Perform(const std::string& _url)
     // if( !Verify( curl_easy_perform( m_pCurl ) ) )
     if (!success)
     {
-        g_Log->Warning(errorBuffer);
+        g_Log->Warning("%s", errorBuffer);
         Status("Failed");
         return false;
     }

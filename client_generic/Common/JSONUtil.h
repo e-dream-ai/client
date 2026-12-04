@@ -33,7 +33,7 @@ class JSONUtil
         str += e.what();
         str += " contents: ";
         str += fileStr;
-        g_Log->Error(str.c_str());
+        g_Log->Error("%s", str.c_str());
     }
 
     static bool DumpError(const boost::system::error_code& e,
@@ -45,7 +45,7 @@ class JSONUtil
         str += e.what();
         str += " contents: ";
         str += fileStr;
-        g_Log->Error(str.c_str());
+        g_Log->Error("%s", str.c_str());
 
         return true;
     }

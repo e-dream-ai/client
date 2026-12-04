@@ -21,6 +21,10 @@ server over HTTP:
 ends in *) for SECONDS before answering it (0: until /control/release), like a server or link that has stopped responding.
 Each held request is logged as "stall" when it arrives and "stall_end" when it is answered.
 
+--malformed PATH answers every API request for PATH with text that isn't JSON and is full of
+printf directives (MALFORMED_BODY), as a broken or hostile server might. Each is logged as
+"malformed".
+
 --unknown-playlist adds a playlist of dreams the server has no records for, so the client
 keeps none of them and its playlist is empty. It is off by default so that the chaos tests,
 which pick from every playlist, don't land on it.
@@ -219,6 +223,11 @@ def parse_range(header, size):
     return (start, end) if start <= end else None
 
 
+# Not JSON, so the client logs it as a reply it couldn't parse. As a printf format it would
+# read arguments that aren't there, and %n would write through one.
+MALFORMED_BODY = '{"success": true, "data": %n%s%s%s%s%s%s%s%s%s%s%s%s}'
+
+
 def ok(data):
     return web.json_response({"success": True, "data": data})
 
@@ -226,7 +235,8 @@ def ok(data):
 class MockServer:
     def __init__(self, media_dir, dreams, event_log, port, media_rate=0, default_playlist=PLAYLIST_UUID,
                  transition_time=2, quota=QUOTA_BYTES, stalls=None, unknown_playlist=False,
-                 sessions=False, refresh_delay=0.0):
+                 sessions=False, refresh_delay=0.0, malformed=()):
+        self.malformed = set(malformed)  # API paths answered with MALFORMED_BODY.
         # Session name -> whether it has ended, and whether it has been refreshed (once only).
         self.sessions = {FIRST_SESSION: {"ended": False, "refreshed": False}} if sessions else None
         self.refresh_delay = refresh_delay
@@ -277,6 +287,9 @@ class MockServer:
                 pass
             self.log("stall_end", method=request.method, path=request.path_qs,
                      seconds=round(time.time() - began, 3))
+        if request.path in self.malformed:
+            self.log("malformed", method=request.method, path=request.path_qs)
+            return web.Response(text=MALFORMED_BODY, content_type="application/json")
         return await handler(request)
 
     def new_session(self):
@@ -567,6 +580,9 @@ def main():
     parser.add_argument("--stall", action="append", default=[], metavar="PATH=SECONDS",
                         help="hold API requests for PATH (a prefix if it ends in *) for SECONDS "
                         "before answering (0: until POST /control/release); repeatable")
+    parser.add_argument("--malformed", action="append", default=[], metavar="PATH",
+                        help="answer API requests for PATH with text that isn't JSON and is "
+                        "full of printf directives; repeatable")
     parser.add_argument("--unknown-playlist", action="store_true",
                         help=f"also serve {UNKNOWN_PLAYLIST}, whose dreams have no records")
     parser.add_argument("--sessions", action="store_true",
@@ -592,7 +608,7 @@ def main():
         server = MockServer(args.media_dir, dreams, event_log, args.port, args.media_rate,
                             args.default_playlist or args.playlist or PLAYLIST_UUID,
                             args.transition_time, args.quota, stalls, args.unknown_playlist,
-                            args.sessions, args.refresh_delay)
+                            args.sessions, args.refresh_delay, args.malformed)
         web.run_app(server.app(), host="127.0.0.1", port=args.port, print=None)
 
 

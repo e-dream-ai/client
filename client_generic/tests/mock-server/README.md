@@ -141,6 +141,9 @@ Windows (see "On Windows").
   something if the client opened it unchecked: a script's path on Windows, a `file:` URL to a
   `.command` script on the Mac, and an https URL that closes a shell quote on Linux. It sends
   `web`, and checks the client refuses it and nothing runs (#959). A few seconds.
+- `format_string_test.py` serves the dream records as text that isn't JSON and is full of `%s`
+  and `%n` (`--malformed`), and checks the client logs it as it came and doesn't crash: it used
+  to pass such a reply to the logger as the printf format (security review, N3). A few seconds.
 - `run_all.py` runs every test above in turn and prints a summary (see "Running the tests").
 - `fixtures.py` makes and checks fixture sets (see "Videos").
 - `screens.py` takes about one screenshot of the client's window a second, to catch a black

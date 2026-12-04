@@ -492,8 +492,7 @@ class CElectricSheep_Win32 : public CElectricSheep
         if (anotherInstance == false)
             AttachLog();
 
-        std::string tmp = "Working dir: " + m_WorkingDir;
-        g_Log->Info(tmp.c_str());
+        g_Log->Info("Working dir: %s", m_WorkingDir.c_str());
         g_Log->Info("Data folder: %s", m_AppData.c_str());
         g_Log->Info("Commandline: %s", GetCommandLineA());
 

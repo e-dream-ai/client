@@ -50,6 +50,7 @@ TESTS = [
     ("auth", []),
     ("timeout", []),
     ("web_url", []),
+    ("format_string", []),
 ]
 
 
