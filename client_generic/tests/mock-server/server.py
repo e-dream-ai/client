@@ -23,6 +23,19 @@ Each held request is logged as "stall" when it arrives and "stall_end" when it i
 keeps none of them and its playlist is empty. It is off by default so that the chaos tests,
 which pick from every playlist, don't land on it.
 
+--sessions makes the server check logins as the real one does (client#901). The client signs in
+with the session mock-session-1 (INFINIDREAM_TEST_SESSION) instead of an API key. A session can
+be refreshed once, at /api/v2/auth/refresh, which ends it and returns the next one. An API
+request with an ended or unknown session gets a 401 that clears the cookie.
+--refresh-delay makes each refresh take that long, so that requests on other threads are
+refused meanwhile.
+- POST /control/expire-sessions ends every session, as when the access token runs out. They can
+  still be refreshed.
+- POST /control/rotate-session ends the session of the next API request and sends its
+  replacement as a Set-Cookie on that request's own, good, answer.
+- POST /control/clear-cookie sends "Set-Cookie: wos-session=;" on the next good API answer,
+  which the client must not take for a session.
+
 --quota sets the download quota the client is told it has (default 50 GB); 0 stops its
 background downloader, as for a user who has used up their quota.
 
@@ -62,6 +75,8 @@ PLAYLIST_UUID = "00000000-0000-4000-8000-000000000001"  # The default playlist.
 TIMESTAMP = 1700000000
 QUOTA_BYTES = 50 * 2**30
 NAMESPACE = "/remote-control"
+SESSION_COOKIE = "wos-session"
+FIRST_SESSION = "mock-session-1"  # What a client of --sessions starts with.
 
 
 def probe(path):
@@ -208,7 +223,13 @@ def ok(data):
 
 class MockServer:
     def __init__(self, media_dir, dreams, event_log, port, media_rate=0, default_playlist=PLAYLIST_UUID,
-                 transition_time=2, quota=QUOTA_BYTES, stalls=None, unknown_playlist=False):
+                 transition_time=2, quota=QUOTA_BYTES, stalls=None, unknown_playlist=False,
+                 sessions=False, refresh_delay=0.0):
+        # Session name -> whether it has ended, and whether it has been refreshed (once only).
+        self.sessions = {FIRST_SESSION: {"ended": False, "refreshed": False}} if sessions else None
+        self.refresh_delay = refresh_delay
+        self.rotate_next = False
+        self.clear_cookie_next = False
         self.stalls = dict(stalls or {})  # API path (a prefix if it ends in *) -> seconds to hold; 0 until released.
         self.released = asyncio.Event()
         self.quota_bytes = quota  # What the hello and quota calls report, in bytes.
@@ -255,6 +276,70 @@ class MockServer:
             self.log("stall_end", method=request.method, path=request.path_qs,
                      seconds=round(time.time() - began, 3))
         return await handler(request)
+
+    def new_session(self):
+        name = f"mock-session-{len(self.sessions) + 1}"
+        self.sessions[name] = {"ended": False, "refreshed": False}
+        return name
+
+    @web.middleware
+    async def check_session(self, request, handler):
+        """With --sessions, refuses API requests whose session has ended, as the real server does."""
+        if self.sessions is None or not request.path.startswith("/api/") \
+                or request.path.startswith("/api/v2/auth/"):
+            return await handler(request)
+        session = request.cookies.get(SESSION_COOKIE)
+        state = self.sessions.get(session)
+        if state is None or state["ended"]:
+            self.log("session_refused", path=request.path_qs, session=session,
+                     reason="unknown" if state is None else "ended")
+            response = web.json_response({"success": False, "message": "Unauthorized"}, status=401)
+            response.headers["Set-Cookie"] = f"{SESSION_COOKIE}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT"
+            return response
+        rotate, self.rotate_next = self.rotate_next, False
+        clear, self.clear_cookie_next = self.clear_cookie_next, False
+        if rotate:
+            # Ended before the answer, as the real server's rotation is.
+            state["ended"] = True
+            replacement = self.new_session()
+        response = await handler(request)
+        if rotate:
+            response.headers["Set-Cookie"] = f"{SESSION_COOKIE}={replacement}; Path=/; HttpOnly"
+            self.log("session_rotated", path=request.path_qs, old=session, new=replacement)
+        elif clear:
+            response.headers["Set-Cookie"] = f"{SESSION_COOKIE}=; Path=/"
+            self.log("cookie_cleared", path=request.path_qs, session=session)
+        return response
+
+    async def refresh(self, request):
+        if self.sessions is None:
+            return await self.unhandled(request)
+        session = request.cookies.get(SESSION_COOKIE)
+        state = self.sessions.get(session)
+        if state is None or state["refreshed"]:
+            # A refresh token works once: a second refresh of the same session is refused.
+            self.log("refresh_refused", session=session,
+                     reason="unknown" if state is None else "already refreshed")
+            return web.json_response({"success": False, "message": "Invalid session"}, status=400)
+        state["refreshed"] = state["ended"] = True
+        replacement = self.new_session()
+        self.log("refresh", old=session, new=replacement)
+        await asyncio.sleep(self.refresh_delay)
+        return ok({"sealedSession": replacement})
+
+    async def control_expire_sessions(self, request):
+        for state in self.sessions.values():
+            state["ended"] = True
+        self.log("sessions_expired")
+        return web.json_response({})
+
+    async def control_rotate_session(self, request):
+        self.rotate_next = True
+        return web.json_response({})
+
+    async def control_clear_cookie(self, request):
+        self.clear_cookie_next = True
+        return web.json_response({})
 
     async def control_release(self, request):
         self.released.set()
@@ -420,7 +505,7 @@ class MockServer:
         return web.json_response({"success": False}, status=404)
 
     def app(self):
-        app = web.Application(middlewares=[self.stall])
+        app = web.Application(middlewares=[self.stall, self.check_session])
         app.on_response_prepare.append(self.log_response)
         api = "/api/v1/client"
         app.add_routes([
@@ -440,6 +525,10 @@ class MockServer:
             web.post("/control/emit", self.control_emit),
             web.post("/control/media-rate", self.control_media_rate),
             web.post("/control/release", self.control_release),
+            web.post("/api/v2/auth/refresh", self.refresh),
+            web.post("/control/expire-sessions", self.control_expire_sessions),
+            web.post("/control/rotate-session", self.control_rotate_session),
+            web.post("/control/clear-cookie", self.control_clear_cookie),
             web.route("*", "/{tail:.*}", self.unhandled),
         ])
         return app
@@ -471,6 +560,10 @@ def main():
                         "before answering (0: until POST /control/release); repeatable")
     parser.add_argument("--unknown-playlist", action="store_true",
                         help=f"also serve {UNKNOWN_PLAYLIST}, whose dreams have no records")
+    parser.add_argument("--sessions", action="store_true",
+                        help=f"check logins: the client starts with the session {FIRST_SESSION}")
+    parser.add_argument("--refresh-delay", type=float, default=0,
+                        help="with --sessions, how long each session refresh takes, in seconds")
     parser.add_argument("--event-log", default="events.jsonl")
     args = parser.parse_args()
     stalls = {}
@@ -484,7 +577,8 @@ def main():
     with open(args.event_log, "w", buffering=1) as event_log:
         server = MockServer(args.media_dir, dreams, event_log, args.port, args.media_rate,
                             args.default_playlist or args.playlist or PLAYLIST_UUID,
-                            args.transition_time, args.quota, stalls, args.unknown_playlist)
+                            args.transition_time, args.quota, stalls, args.unknown_playlist,
+                            args.sessions, args.refresh_delay)
         web.run_app(server.app(), host="127.0.0.1", port=args.port, print=None)
 
 

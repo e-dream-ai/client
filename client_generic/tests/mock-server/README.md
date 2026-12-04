@@ -11,6 +11,8 @@ Windows (see "On Windows").
   `POST /control/emit` sends any Socket.IO event, or a raw frame, to the client.
   `--stall PATH=SECONDS` holds API requests for that path (a prefix if it ends in `*`), like a
   server that has stopped answering; 0 holds them until `POST /control/release`.
+  `--sessions` checks logins as the real server does: sessions that end, refresh once and are
+  rotated, driven by `POST /control/expire-sessions`, `rotate-session` and `clear-cookie`.
   `--unknown-playlist` adds a playlist whose dreams have no records, so the client's playlist is
   empty (off by default, so the chaos tests don't pick it).
 - `harness.py` is shared by the tests: it launches the client in its own data folder, drives
@@ -35,6 +37,11 @@ Windows (see "On Windows").
   starts where the current one ends, if there is one, and be seamless exactly when it does. A
   natural end may only go to a cached dream (by design, #269), so there only cached matches
   count. `--rate N` streams over a limited link.
+- `auth_test.py` signs in with a session, not the API key, and checks the client keeps its
+  login when the server rotates the session, sends an empty cookie, or ends the session while
+  requests are under way on several threads: one refresh, none refused, every request retried
+  (#901). The client takes the session from `INFINIDREAM_TEST_SESSION` and keeps its
+  replacements in memory; over plain http it still never reads or writes the stored login.
 - `repro_test.py` reproduces client bugs found with these tests, one fresh client per case:
   `seek-past-end` (#775), `seek-near-end` (its control), `previous-after-wrap` and
   `previous-two-dreams` (#776), and `switch-as-dream-ends`, a `play_dream` to an uncached dream

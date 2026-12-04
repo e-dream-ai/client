@@ -298,7 +298,11 @@ class Watchdog(threading.Thread):
 class Run:
     def __init__(self, work, app, media_dir, server_args=(), screenshots=True,
                  max_gap=MAX_HEARTBEAT_GAP, max_stuck=MAX_STUCK_SECONDS, content_settings=None,
-                 player_settings=None, seed_content=None, shared_dir=None, data_dir=None):
+                 player_settings=None, seed_content=None, shared_dir=None, data_dir=None,
+                 session=None):
+        # Signs in with this session instead of the API key, for a server run with
+        # --sessions (#901).
+        self.session = session
         self.work = Path(work)
         # data_dir puts the data folder somewhere other than work/data, such as a small
         # volume (#903). With shared_dir, the Mac client chooses its data folder under
@@ -383,6 +387,10 @@ class Run:
         """Limits all media downloads together to this many bytes a second; 0 removes the limit."""
         self._control(f"/control/media-rate?bytes_per_second={int(bytes_per_second)}")
 
+    def control(self, action):
+        """POSTs /control/<action>, such as expire-sessions (see server.py)."""
+        self._control(f"/control/{action}")
+
     def release(self):
         """Answers every API request the server is holding for --stall, and stops holding more."""
         self._control("/control/release")
@@ -428,6 +436,9 @@ class Run:
         env = {**os.environ, "INFINIDREAM_DATA_DIR": str(self.data),
                "INFINIDREAM_API_KEY": API_KEY, "INFINIDREAM_HEARTBEAT_SECONDS": "1",
                **SANITIZER_OPTIONS.get(self.sanitizer, {})}
+        env.pop("INFINIDREAM_TEST_SESSION", None)
+        if self.session:
+            env["INFINIDREAM_TEST_SESSION"] = self.session
         if self.shared_dir:
             # INFINIDREAM_DATA_DIR stays set, for its other test-run effects; the client
             # ignores it as a folder when INFINIDREAM_SHARED_DIR is set.
@@ -832,11 +843,18 @@ def verify_server(run, before, require_download=True):
     sent = json.dumps(http + socket_opens)
     check("Stored login was never sent", STORED_SESSION not in sent and STORED_KEY not in sent)
     api_calls = [e for e in http if e["path"].startswith("/api/")]
-    check("Every API call used the env key",
-          bool(api_calls) and all(e["api_key"] == API_KEY for e in api_calls),
-          f"{len(api_calls)} calls")
-    check("Socket connected with the env key",
-          bool(socket_opens) and all(e["api_key"] == API_KEY for e in socket_opens))
+    if run.session:
+        # A session wins over the key, and each one came from the test or the server.
+        ours = lambda e: not e["api_key"] and re.fullmatch(r"wos-session=mock-session-\d+", e["cookie"] or "")
+        check("Every API call used a test session, not the key",
+              bool(api_calls) and all(ours(e) for e in api_calls), f"{len(api_calls)} calls")
+        check("Socket connected with a test session", bool(socket_opens) and all(ours(e) for e in socket_opens))
+    else:
+        check("Every API call used the env key",
+              bool(api_calls) and all(e["api_key"] == API_KEY for e in api_calls),
+              f"{len(api_calls)} calls")
+        check("Socket connected with the env key",
+              bool(socket_opens) and all(e["api_key"] == API_KEY for e in socket_opens))
     # The install ID (#910) and mode (#907), on every API call and the socket (headers and
     # query), and the ID is the one saved in settings.json.
     saved_id = json.loads((run.data / "settings.json").read_text()).get("settings", {}) \
@@ -854,7 +872,10 @@ def verify_server(run, before, require_download=True):
     check("Stored settings were left alone", all(
         s in (run.data / "settings.json").read_text() for s in (STORED_SESSION, STORED_KEY)))
 
-    unexpected = [e for e in http if e["status"] >= 400]
+    # With sessions, a 401 for an ended session is the server working; the test checks those.
+    refused = {e["path"] for e in run.events("session_refused")}
+    unexpected = [e for e in http if e["status"] >= 400
+                  and not (e["status"] == 401 and e["path"] in refused)]
     check("Server returned no errors", not unexpected, json.dumps(unexpected[:3]) if unexpected else "")
     unhandled = run.events("unhandled")
     check("Client asked for nothing the server lacks", not unhandled,

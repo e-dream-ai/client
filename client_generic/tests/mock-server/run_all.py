@@ -47,6 +47,7 @@ TESTS = [
     ("data_root", [], ("darwin",)),
     ("disk_full", []),
     ("content_folder", []),
+    ("auth", []),
 ]
 
 
