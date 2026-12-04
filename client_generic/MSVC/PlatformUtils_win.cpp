@@ -339,7 +339,21 @@ void PlatformUtils::SetOnMouseMovedCallback(std::function<void(int, int)> _callb
 
 void PlatformUtils::OpenURLExternally(std::string_view _url)
 {
-	ShellExecuteA(nullptr, "open", _url.data(), nullptr, nullptr, SW_SHOWNORMAL);
+    // ShellExecute opens whatever the string names (a program, a file, any URL scheme), so
+    // only web links get through (#959). The copy is because a string_view needn't end in a
+    // NUL.
+    const std::string url(_url);
+    if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0)
+    {
+        g_Log->Error("Not opening %s: not a web link", url.c_str());
+        return;
+    }
+    // ShellExecute reports success as a value above 32.
+    const INT_PTR result = reinterpret_cast<INT_PTR>(
+        ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+    if (result <= 32)
+        g_Log->Error("Couldn't open %s: ShellExecute failed (%lld)", url.c_str(),
+                     static_cast<long long>(result));
 }
 
 void PlatformUtils::SetThreadName(std::string_view _name)

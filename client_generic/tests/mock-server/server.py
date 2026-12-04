@@ -573,6 +573,9 @@ def main():
                         help=f"check logins: the client starts with the session {FIRST_SESSION}")
     parser.add_argument("--refresh-delay", type=float, default=0,
                         help="with --sessions, how long each session refresh takes, in seconds")
+    parser.add_argument("--frontend-url", default="",
+                        help="every dream's frontendUrl, the page the web command opens "
+                        "(default: none, so it opens nothing)")
     parser.add_argument("--event-log", default="events.jsonl")
     args = parser.parse_args()
     stalls = {}
@@ -583,6 +586,8 @@ def main():
         stalls[path] = float(seconds)
 
     dreams = load_dreams(args.media_dir, args.dreams, args.min_frames, args.pick, args.playlist)
+    for record in dreams.values():
+        record["frontendUrl"] = args.frontend_url
     with open(args.event_log, "w", buffering=1) as event_log:
         server = MockServer(args.media_dir, dreams, event_log, args.port, args.media_rate,
                             args.default_playlist or args.playlist or PLAYLIST_UUID,

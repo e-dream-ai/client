@@ -154,8 +154,18 @@ void PlatformUtils::OpenURLExternally(std::string_view _url)
     NSString* str = [[NSString alloc] initWithBytes:_url.data()
                                              length:_url.length()
                                            encoding:NSUTF8StringEncoding];
-    NSURL* linkURL = [NSURL URLWithString:str];
-    [[NSWorkspace sharedWorkspace] openURL:linkURL];
+    NSURL* linkURL = str ? [NSURL URLWithString:str] : nil;
+    // NSWorkspace opens any scheme: a file: URL opens or runs that file, and apps register
+    // schemes of their own. Only web links get through (#959). URLWithString returns nil for
+    // a string that isn't a URL, e.g. one with a space or a quote in it.
+    NSString* scheme = linkURL.scheme.lowercaseString;
+    if (![scheme isEqualToString:@"https"] && ![scheme isEqualToString:@"http"])
+    {
+        g_Log->Error("Not opening %s: not a web link", std::string(_url).c_str());
+        return;
+    }
+    if (![[NSWorkspace sharedWorkspace] openURL:linkURL])
+        g_Log->Error("Couldn't open %s", std::string(_url).c_str());
 }
 
 void PlatformUtils::SetThreadName(std::string_view _name)
