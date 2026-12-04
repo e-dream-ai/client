@@ -103,13 +103,15 @@ VIAddVersionKey "LegalCopyright"  "${PRODUCT_PUBLISHER}"
 ; where nobody is there to answer the retry box. Ask politely first (taskkill without /F
 ; sends WM_CLOSE), then force whatever is still running. taskkill returns 0 if it found
 ; a matching process, 128 if none; one image per call, so one that isn't running can't
-; mask one that is. Covers every user's session, since we run elevated.
+; mask one that is. Covers every user's session, since we run elevated. taskkill is named by its
+; full path: a bare name is looked for beside the setup exe first, and a copy planted
+; there would run elevated.
 !macro CloseRunningImage IMAGE
-  nsExec::Exec 'taskkill /IM "${IMAGE}"'
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM "${IMAGE}"'
   Pop $0
   ${If} $0 == 0
     Sleep 2000
-    nsExec::Exec 'taskkill /F /IM "${IMAGE}"'
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${IMAGE}"'
     Pop $0
     ${If} $0 == 0
       Sleep 1000 ; let Windows release the files
@@ -211,11 +213,6 @@ Section "MainSection" SEC01
   SetOutPath "$INSTDIR"
   SetShellVarContext all
 
-  ; Wipe any stale %ProgramData%\Infinidream from earlier builds that stored data there.
-  ; LocalAppData is now the data root (per-user, no ACL trap from the elevated installer).
-  ; $APPDATA under "all" context = CSIDL_COMMON_APPDATA = %ProgramData%.
-  RMDir /r "$APPDATA\Infinidream"
-
   ; Binaries, runtime DLLs, fonts, images — whatever landed in MSVC\Release\.
   File "${SOURCE_DIR}\${PRODUCT_EXE}"
   File "${SOURCE_DIR}\${PRODUCT_SCR}"
@@ -312,10 +309,9 @@ Section Uninstall
 
   ; Per-user data lives in %LOCALAPPDATA%\Infinidream — that's the user's data, not
   ; ours to delete (standard Windows convention). The uninstaller runs elevated and
-  ; would only see the admin profile's LocalAppData anyway. Clean up the legacy
-  ; %ProgramData% location in case it survived from a pre-LocalAppData install.
-  ; $APPDATA under "all" context (set above) = CSIDL_COMMON_APPDATA = %ProgramData%.
-  RMDir /r "$APPDATA\Infinidream"
+  ; would only see the admin profile's LocalAppData anyway. A %ProgramData%\Infinidream left by
+  ; a build from April 2026 is left alone too: any user can create that folder, as a link
+  ; to somewhere else, and we'd delete through it as admin.
 
   Delete "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME}.lnk"
   ; Legacy shortcuts from older installers — delete on uninstall so they don't orphan.
