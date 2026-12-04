@@ -134,6 +134,21 @@ class Volumes:
             pass
         return root
 
+    def _mac_ram_disk(self, name, size_mb):
+        attach = subprocess.run(["hdiutil", "attach", "-nomount", f"ram://{size_mb * 2048}"],
+                                capture_output=True, text=True)
+        if attach.returncode:
+            raise Unavailable(f"hdiutil attach failed: {attach.stderr.strip()}")
+        device = attach.stdout.split()[0]
+        self._mac_devices.append(device)
+        volume_name = f"idream-{name}-{os.getpid()}"
+        erase = subprocess.run(["diskutil", "erasevolume", "HFS+", volume_name, device],
+                               capture_output=True, text=True)
+        if erase.returncode:
+            raise Unavailable(f"diskutil erasevolume failed: {erase.stderr.strip()}")
+        return Path("/Volumes") / volume_name
+
+
 
 # Linux.
 
@@ -193,20 +208,6 @@ def linux_clean_stale():
         for device in listed:
             linux_remove(device, image)
         Path(image).unlink(missing_ok=True)
-
-    def _mac_ram_disk(self, name, size_mb):
-        attach = subprocess.run(["hdiutil", "attach", "-nomount", f"ram://{size_mb * 2048}"],
-                                capture_output=True, text=True)
-        if attach.returncode:
-            raise Unavailable(f"hdiutil attach failed: {attach.stderr.strip()}")
-        device = attach.stdout.split()[0]
-        self._mac_devices.append(device)
-        volume_name = f"idream-{name}-{os.getpid()}"
-        erase = subprocess.run(["diskutil", "erasevolume", "HFS+", volume_name, device],
-                               capture_output=True, text=True)
-        if erase.returncode:
-            raise Unavailable(f"diskutil erasevolume failed: {erase.stderr.strip()}")
-        return Path("/Volumes") / volume_name
 
 
 # Windows.
