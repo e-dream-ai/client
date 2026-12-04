@@ -69,8 +69,10 @@ def fill(path, leave):
     """Writes path/<filler> until about `leave` bytes are free; returns the filler file."""
     filler = path / f"filler-{time.time_ns()}.bin"
     chunk = b"\0" * MB
-    with open(filler, "wb") as out:
-        try:
+    try:
+        # The open is in the try too: a client writing to the volume can fill it before the
+        # filler is even created (full-at-launch under ASan), and that's already full.
+        with open(filler, "wb") as out:
             while free_bytes(path) - len(chunk) >= leave:
                 out.write(chunk)
                 out.flush()
@@ -79,8 +81,8 @@ def fill(path, leave):
                 out.write(b"\0" * rest)
             out.flush()
             os.fsync(out.fileno())
-        except OSError:
-            pass  # full already, which is the point
+    except OSError:
+        pass  # full already, which is the point
     return filler
 
 

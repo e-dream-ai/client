@@ -236,11 +236,12 @@ def launch_metadata_stall(run):
     print(f"Server is holding {held['method']} {held['path']}; watching the render loop "
           f"for {STALL_SECONDS} s", flush=True)
     time.sleep(STALL_SECONDS)
-    # The watchdog can't see this: the render loop stops before its first heartbeat.
-    stacks = run.sample_stacks("stall")
-    time.sleep(1)  # sample_stacks takes 3 s; the request is still held
+    # The gap is measured up to now, before sampling: gdb on Linux stops every thread while it
+    # takes the stacks, which is itself a gap of several seconds in an ASan build.
     until = time.time()
     gap, start = render_gaps(run, held["t"], until)
+    # The watchdog can't see this: the render loop stops before its first heartbeat.
+    stacks = run.sample_stacks("stall")
     where = ""
     if stacks and stacks.exists():
         text = stacks.read_text(errors="replace")
