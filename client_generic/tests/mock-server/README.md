@@ -141,6 +141,9 @@ Windows (see "On Windows").
   something if the client opened it unchecked: a script's path on Windows, a `file:` URL to a
   `.command` script on the Mac, and an https URL that closes a shell quote on Linux. It sends
   `web`, and checks the client refuses it and nothing runs (#959). A few seconds.
+- `uuid_path_test.py` serves a dream whose uuid is a path (`--hostile-dream-uuid ../../../x`)
+  and checks the client skips it, names no file after it, and plays the others: the uuid names
+  the dream's record and video files (security review, N4). A few seconds.
 - `run_all.py` runs every test above in turn and prints a summary (see "Running the tests").
 - `fixtures.py` makes and checks fixture sets (see "Videos").
 - `screens.py` takes about one screenshot of the client's window a second, to catch a black

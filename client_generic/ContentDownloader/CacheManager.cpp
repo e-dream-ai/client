@@ -23,6 +23,7 @@
 #include "Player.h"
 #include "PlatformUtils.h"
 #include "Log.h"
+#include "ClientIdentity.h"
 
 namespace Cache {
 
@@ -126,6 +127,11 @@ void CacheManager::loadJsonFile(const std::string& filename) {
             dream.uuid = safe_get_string(dream_obj, "uuid");
             if (dream.uuid.empty()) {
                 g_Log->Warning("Skipping dream with empty UUID");
+                continue;
+            }
+            // The uuid names the dream's files (ClientIdentity::IsSafeId).
+            if (!ClientIdentity::IsSafeId(dream.uuid)) {
+                g_Log->Warning("Skipping dream %.60s: its id isn't a UUID", dream.uuid.c_str());
                 continue;
             }
             
@@ -932,7 +938,10 @@ void CacheManager::loadDiskCachedFromJson() {
 
         diskCached.clear();
         for (const auto& item : root.get_child("diskCached")) {
-            diskCached.push_back(deserializeDiskCachedItem(item.second));
+            // An index that was tampered with mustn't name files elsewhere.
+            DiskCachedItem cached = deserializeDiskCachedItem(item.second);
+            if (ClientIdentity::IsSafeId(cached.uuid))
+                diskCached.push_back(std::move(cached));
         }
     } catch (const boost::property_tree::json_parser_error& e) {
         g_Log->Error("JSON parsing error in loadDiskCachedFromJson: %s", e.what());
@@ -958,7 +967,9 @@ void CacheManager::loadHistoryFromJson() {
 
         history.clear();
         for (const auto& item : root.get_child("history")) {
-            history.push_back(deserializeHistoryItem(item.second));
+            HistoryItem past = deserializeHistoryItem(item.second);
+            if (ClientIdentity::IsSafeId(past.uuid))
+                history.push_back(std::move(past));
         }
     } catch (const boost::property_tree::json_parser_error& e) {
         g_Log->Error("JSON parsing error in loadHistoryFromJson: %s", e.what());

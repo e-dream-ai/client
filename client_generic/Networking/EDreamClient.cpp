@@ -31,6 +31,7 @@
 #include "clientversion.h"
 #include "EDreamClient.h"
 #include "JSONUtil.h"
+#include "ClientIdentity.h"
 #include "CacheManager.h"
 
 #include "client.h"
@@ -2204,6 +2205,11 @@ bool EDreamClient::FetchPlaylist(std::string_view uuid) {
         g_Log->Info("Rerouting to fetching default playlist");
         return FetchDefaultPlaylist();
     }
+    // The id goes into the request's URL and the saved file's name (ClientIdentity::IsSafeId).
+    if (!ClientIdentity::IsSafeId(uuid)) {
+        g_Log->Warning("Not fetching playlist %.60s: its id isn't a UUID", std::string(uuid).c_str());
+        return false;
+    }
     
     auto jsonPath = Cache::PathManager::getInstance().jsonPlaylistPath();
 
@@ -2246,6 +2252,10 @@ bool EDreamClient::FetchDefaultPlaylist() {
 }
 
 bool EDreamClient::FetchDreamMetadata(std::string uuid) {
+    if (!ClientIdentity::IsSafeId(uuid)) {
+        g_Log->Warning("Not fetching the record of dream %.60s: its id isn't a UUID", uuid.c_str());
+        return false;
+    }
     auto jsonPath = Cache::PathManager::getInstance().jsonDreamPath();
 
     AuthenticatedOptions options;
@@ -2345,6 +2355,10 @@ bool EDreamClient::FetchDreamsMetadataBatch(const std::vector<std::string>& uuid
             // Get UUID for filename
             const auto& dream_obj = dream.as_object();
             std::string uuid = dream_obj.at("uuid").as_string().c_str();
+            if (!ClientIdentity::IsSafeId(uuid)) {
+                g_Log->Warning("Not saving the record of dream %.60s: its id isn't a UUID", uuid.c_str());
+                continue;
+            }
             
             // Save to file
             auto filename = jsonPath / (uuid + ".json");
@@ -2360,6 +2374,10 @@ bool EDreamClient::FetchDreamsMetadataBatch(const std::vector<std::string>& uuid
 }
 
 std::string EDreamClient::GetDreamDownloadLink(const std::string& uuid) {
+    if (!ClientIdentity::IsSafeId(uuid)) {
+        g_Log->Warning("Not asking for the link of dream %.60s: its id isn't a UUID", uuid.c_str());
+        return "";
+    }
     const AuthenticatedResponse reply = PerformAuthenticated(
         "Dream Link", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDREAM) + "/" + uuid + "/url");
     if (!reply)
@@ -2398,6 +2416,11 @@ std::vector<PlaylistEntry> EDreamClient::ParsePlaylist(std::string_view uuid,
     std::vector<PlaylistEntry> entries;
     std::vector<std::string> needsMetadataUuids;
 
+    if (!uuid.empty() && !ClientIdentity::IsSafeId(uuid)) {
+        g_Log->Warning("Not reading playlist %.60s: its id isn't a UUID", std::string(uuid).c_str());
+        return entries;
+    }
+
     // Open playlist and grab content. Default playlist is named playlist_0
     fs::path filePath = Cache::PathManager::getInstance().jsonPlaylistPath() / (uuid == "" ? "playlist_0.json" : "playlist_" + std::string(uuid) + ".json");
 
@@ -2435,6 +2458,10 @@ std::vector<PlaylistEntry> EDreamClient::ParsePlaylist(std::string_view uuid,
             auto itemObj = item.as_object();
             
             auto dreamUuid = std::string(itemObj["uuid"].as_string());
+            if (!ClientIdentity::IsSafeId(dreamUuid)) {
+                g_Log->Warning("Skipping dream %.60s in the playlist: its id isn't a UUID", dreamUuid.c_str());
+                continue;
+            }
             auto timestamp = itemObj["timestamp"].as_int64();
             
             // Create PlaylistEntry with optional keyframe fields
@@ -2549,6 +2576,8 @@ PlaylistMetadata EDreamClient::ParsePlaylistMetadata(std::string_view uuid) {
     if (uuid.empty()) {
         return {"Popular dreams", "Various artists"};
     }
+    if (!ClientIdentity::IsSafeId(uuid))
+        return {};
 
     // Open playlist and grab content
     fs::path filePath = Cache::PathManager::getInstance().jsonPlaylistPath() / ("playlist_" + std::string(uuid) + ".json");
@@ -2709,6 +2738,11 @@ static void OnWebSocketMessage(sio::event& _wsEvent)
             g_Log->Warning("Ignoring play_dream with no uuid");
             return;
         }
+        if (!ClientIdentity::IsSafeId(*uuid))
+        {
+            g_Log->Warning("Ignoring play_dream %.60s: its id isn't a UUID", uuid->c_str());
+            return;
+        }
 
         int64_t frameNumber = -1;
         auto frameField = response.find("frameNumber");
@@ -2735,6 +2769,11 @@ static void OnWebSocketMessage(sio::event& _wsEvent)
         if (!uuid || uuid->empty())
         {
             g_Log->Warning("Ignoring play_playlist with no uuid");
+            return;
+        }
+        if (!ClientIdentity::IsSafeId(*uuid))
+        {
+            g_Log->Warning("Ignoring play_playlist %.60s: its id isn't a UUID", uuid->c_str());
             return;
         }
         g_Log->Info("should play : %s", uuid->c_str());
