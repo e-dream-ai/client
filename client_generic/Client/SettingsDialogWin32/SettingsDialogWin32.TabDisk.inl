@@ -128,9 +128,7 @@ if (ImGui::Button("Use Default", ImVec2(chooseButtonWidth, 0.f)))
     // It may not exist, e.g. on a new install that chose another folder from the start.
     std::error_code ec;
     std::filesystem::create_directories(defaultFolder, ec);
-    const std::string text = PathText(defaultFolder);
-    std::strncpy(g_contentDirBuf, text.c_str(), sizeof g_contentDirBuf - 1);
-    g_contentDirBuf[sizeof g_contentDirBuf - 1] = '\0';
+    SetContentFolderField(defaultFolder);
     SetStatus("Content folder set to the default.");
 }
 ImGui::EndDisabled();

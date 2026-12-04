@@ -39,19 +39,31 @@ static void LoadSettingsForShow()
 
     g_statusBuf[0] = '\0';
     g_errorPopupMessage[0] = '\0';
+    AskNothing();
+    LoadContentFolderField();
+    RememberSavedValues();
 }
 
 static void SaveSettings()
 {
     if (g_playerFps < 0.1) g_playerFps = 20.0;
-    if (g_cacheSizeGb < 1) g_cacheSizeGb = 1;
+    // A limit of 0 reads back as unlimited (LoadSettingsForShow): don't delete everything
+    // for it.
 
     g_Settings()->Set("settings.player.player_fps", g_playerFps);
     g_Settings()->Set("settings.player.DisplayMode", 2);
     g_Settings()->Set("settings.player.preserve_AR", g_preserveAR);
     g_Settings()->Set("settings.player.rotate_portrait", g_rotatePortrait);
 
-    g_Settings()->Set("settings.content.sheepdir", std::string(g_contentDirBuf));
+    // A new folder is used from the restart, which applies the storage limit there; a move
+    // already applied it before moving. Applying it here would trim the old folder: gone
+    // after a move, and no longer in use after Use As Is.
+    const bool contentFolderChanged = ContentFolderChanged();
+
+    // The field shows the folder in use when none was chosen: save it only if it changed.
+    // The default folder is saved as none chosen, so it stays the default.
+    if (ContentFolderChanged())
+        g_Settings()->Set("settings.content.sheepdir", ContentFolderSetting());
     g_Settings()->Set("settings.content.unlimited_cache", g_unlimitedCache);
     g_Settings()->Set("settings.content.cache_size", g_cacheSizeGb);
 
@@ -65,7 +77,10 @@ static void SaveSettings()
     g_Settings()->Set("settings.generator.nickname", std::string(g_nicknameBuf));
     g_Settings()->Storage()->Commit();
 
-    if (!g_unlimitedCache)
+    g_contentDirBaseline = g_contentDirBuf;
+    RememberSavedValues();
+
+    if (!contentFolderChanged && !g_unlimitedCache && g_cacheSizeGb > 0)
     {
         const std::uintmax_t cacheSize = static_cast<std::uintmax_t>(g_cacheSizeGb) * 1024ull * 1024ull * 1024ull;
         Cache::CacheManager::getInstance().resizeCache(cacheSize);

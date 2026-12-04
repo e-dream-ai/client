@@ -284,11 +284,14 @@ std::string PathManager::checkFolder(const fs::path& folder, MessageParts* parts
 }
 
 bool PathManager::hasContent(const fs::path& folder) {
+    // Dreams, that is videos: an index without them is only what a copy wrote while using
+    // the folder before (it may still list dreams that were streamed, or moved away), and
+    // a .tmp is a download that never finished. A move replaces such leftovers.
     std::error_code ec;
-    if (fs::exists(folder / "diskcached.json", ec))
-        return true;
-    const fs::path mp4 = folder / "mp4";
-    return fs::is_directory(mp4, ec) && !fs::is_empty(mp4, ec);
+    for (fs::directory_iterator it(folder / "mp4", ec), end; !ec && it != end; it.increment(ec))
+        if (it->path().extension() == ".mp4" && it->is_regular_file(ec))
+            return true;
+    return false;
 }
 
 std::uintmax_t PathManager::contentSize(const fs::path& folder) {

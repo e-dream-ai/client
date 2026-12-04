@@ -20,8 +20,14 @@
 #include "base.h"
 #include "storage.h"
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
 #include <string>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 
 /*
         CElectricSheep_Linux().
@@ -35,6 +41,41 @@ class CElectricSheep_Linux : public CElectricSheep
     // network thread. HandleEvents acts on it on the main thread, the same way Ctrl+Q does.
     static inline std::atomic<bool> s_quitRequested{false};
     static void QuitFromRemoteControl() { s_quitRequested = true; }
+
+    // The instance lock: <data folder>/lock, held while this copy runs (#902, as on the
+    // Mac). A second copy finds it taken and runs offline in busy mode, instead of
+    // sharing the content folder and the settings with the first.
+    int m_LockFile = -1;
+    std::string m_LockUnavailable;  // why there's no lock file, for the log; empty if there is
+
+    // True if this copy may run as the only one: it holds the lock, or the lock can't be
+    // made at all (a full disk or a read-only folder), when nobody else can hold it
+    // either (#903). False if another copy holds it.
+    bool TakeInstanceLock()
+    {
+        const std::string lockfile = m_AppData + "lock";
+        // Close-on-exec: the shell that relaunches after a content folder move must not
+        // inherit it, or the new copy would find the lock taken.
+        m_LockFile = open(lockfile.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+        if (m_LockFile < 0)
+        {
+            m_LockUnavailable = "Can't create the instance lock " + lockfile + " (" +
+                                strerror(errno) + "); running without it";
+            return true;
+        }
+        if (flock(m_LockFile, LOCK_EX | LOCK_NB) != 0)
+        {
+            const int error = errno;
+            close(m_LockFile);
+            m_LockFile = -1;
+            if (error == EWOULDBLOCK)
+                return false;  // another copy holds it
+            m_LockUnavailable = "Can't lock " + lockfile + " (" + strerror(error) +
+                                "); running without it";
+            return true;
+        }
+        return true;
+    }
 
   public:
     CElectricSheep_Linux() : CElectricSheep()
@@ -60,8 +101,21 @@ class CElectricSheep_Linux : public CElectricSheep
         ApplyDataDirOverride();
         m_WorkingDir = PlatformUtils::GetWorkingDir();
 
-        InitStorage();
+        // On a clean install the data folder doesn't exist yet: make it, so the first
+        // copy takes the lock too.
+        std::error_code ec;
+        std::filesystem::create_directories(m_AppData, ec);
+        m_MultipleInstancesMode = !TakeInstanceLock();
+
+        // Another copy holds the lock: read-only settings, and a log of its own.
+        InitStorage(m_MultipleInstancesMode);
         AttachLog();
+        g_Log->Info("Data folder: %s", m_AppData.c_str());
+        if (!m_LockUnavailable.empty())
+            g_Log->Warning("%s", m_LockUnavailable.c_str());
+        if (m_MultipleInstancesMode)
+            g_Log->Info("Another copy is running (it holds %slock): running in busy mode",
+                        m_AppData.c_str());
 
         std::string tmp = "Working dir: " + m_WorkingDir;
         g_Log->Info(tmp.c_str());
@@ -247,6 +301,11 @@ class CElectricSheep_Linux : public CElectricSheep
         {
             printf("CElectricSheep_Linux::Shutdown()\n");
             CElectricSheep::Shutdown();
+            if (m_LockFile >= 0)
+            {
+                close(m_LockFile);
+                m_LockFile = -1;
+            }
         }
         catch (Base::CException& _e)
         {

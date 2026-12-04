@@ -13,6 +13,7 @@
 #include "Settings.h"
 #include "storage.h"
 #include "client.h"
+#include "ContentFolderChange.h"
 #include "ThemeLinux.h"
 #include "Log.h"
 
@@ -103,6 +104,10 @@ void SetStyleColors(bool dark)
 
 static float g_uiScale = 1.0f; // refreshed from PlatformUtils_GetUIScale() on each show
 static inline float S(float v) { return v * g_uiScale; }
+
+// The version line under the buttons: its text size, and its row's height, unscaled.
+constexpr float kVersionTextSize = 15.f;
+constexpr float kVersionLineHeight = kVersionTextSize * 1.3f + 4.f;
 
 std::atomic<bool> g_showRequested{false};
 std::atomic<bool> g_visible{false};
@@ -252,6 +257,7 @@ static const char* GetClipboardText(void*)
 // ---------------------------------------------------------------------------
 
 #include "SettingsDialogVulkan/SettingsDialogVulkan.CommonTextUi.inl"
+#include "SettingsDialogVulkan/SettingsDialogVulkan.ContentFolder.inl"
 #include "SettingsDialogVulkan/SettingsDialogVulkan.CommonSettingsState.inl"
 #include "SettingsDialogVulkan/SettingsDialogVulkan.DialogLifecycle.inl"
 
@@ -290,12 +296,15 @@ static void DrawAdvancedTab()
 
 static void DrawSettingsDialog(float viewportW, float viewportH)
 {
+    // The version line goes under the buttons, in its own row, as on Windows.
+    const float versionLineHeight = kVersionLineHeight * g_uiScale;
     const float targetWidth  = S(541.f);
-    const float targetHeight = S(450.f);
+    const float targetHeight = S(450.f) + versionLineHeight;
     const float windowWidth  = (viewportW > (targetWidth + S(64.f))) ? targetWidth : (viewportW - S(32.f));
     const float windowHeight = (viewportH > (targetHeight + S(64.f))) ? targetHeight : (viewportH - S(32.f));
     const ImVec2 windowSize((windowWidth < S(460.f)) ? S(460.f) : windowWidth,
-                            (windowHeight < S(340.f)) ? S(340.f) : windowHeight);
+                            (windowHeight < S(340.f) + versionLineHeight) ? S(340.f) + versionLineHeight
+                                                                          : windowHeight);
     ImGui::SetNextWindowSize(windowSize, ImGuiCond_Always);
     ImGui::SetNextWindowPos(ImVec2((viewportW - windowSize.x) * 0.5f, (viewportH - windowSize.y) * 0.5f),
                             ImGuiCond_Always);
@@ -324,7 +333,8 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
     if (ImGui::Begin("##SettingsDialog", nullptr, flags))
     {
-        const float footerHeight    = S(44.f);
+        const float buttonRowHeight = S(44.f);
+        const float footerHeight    = buttonRowHeight + versionLineHeight;
         const float separatorReserve = ImGui::GetStyle().ItemSpacing.y + S(2.f);
         float contentHeight = ImGui::GetContentRegionAvail().y - footerHeight - separatorReserve;
         if (contentHeight < S(120.f)) contentHeight = S(120.f);
@@ -397,14 +407,22 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
             const float closeButtonHeight = S(32.f);
             const float originX       = ImGui::GetCursorPosX();
             const float contentWidth  = ImGui::GetContentRegionAvail().x;
-            const float contentHeight = ImGui::GetContentRegionAvail().y;
-            const float rowCenterY    = ImGui::GetCursorPosY() + (contentHeight * 0.5f);
+            const float rowTopY       = ImGui::GetCursorPosY();
+            const float rowCenterY    = rowTopY + (buttonRowHeight * 0.5f);
             const float buttonY       = rowCenterY - (closeButtonHeight * 0.5f);
             const float closeX        = originX + contentWidth - closeButtonWidth;
+            const float buttonGap     = S(8.f);
+            const float cancelX       = closeX - buttonGap - closeButtonWidth;
 
-            // Once signed in, Close is the default button (blue, Return); while signed out,
+            // Cancel closes without saving; OK saves, on only when a setting changed (#603).
+            ImGui::SetCursorPos(ImVec2(cancelX, buttonY));
+            if (ImGui::Button("Cancel", ImVec2(closeButtonWidth, closeButtonHeight)))
+                CloseDialog(false);
+
+            // Once signed in, OK is the default button (blue, Return); while signed out,
             // Send Code / Validate on the Account tab hold that role.
-            const bool closeIsDefault = EDreamClient::IsLoggedIn();
+            const bool changed = SettingsChanged();
+            const bool closeIsDefault = EDreamClient::IsLoggedIn() && changed;
             if (closeIsDefault)
             {
                 ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.00f, 0.48f, 1.00f, 1.00f));
@@ -414,8 +432,10 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
                 if (g_boldUiFont) ImGui::PushFont(g_boldUiFont);
             }
             ImGui::SetCursorPos(ImVec2(closeX, buttonY));
-            if (ImGui::Button("Close", ImVec2(closeButtonWidth, closeButtonHeight)))
-                CloseDialog(true);
+            ImGui::BeginDisabled(!changed);
+            if (ImGui::Button("OK", ImVec2(closeButtonWidth, closeButtonHeight)))
+                OkPressed();
+            ImGui::EndDisabled();
             if (closeIsDefault)
             {
                 if (g_boldUiFont) ImGui::PopFont();
@@ -442,19 +462,17 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
             if (helpClicked)
                 PlatformUtils::OpenURLExternally(kUrlHelp);
 
-            // The full version (revision + build time) is long: draw it smaller than the
-            // UI text, and shrink it further if it would still reach the Close button.
-            ImGui::SameLine();
-            const float versionX    = ImGui::GetCursorPosX();
-            const float versionMaxW = closeX - S(12.f) - versionX;
-            float versionSize = S(15.f);
+            // The full version (revision + build time) under the buttons, smaller than the
+            // UI text, and shrunk further if it's wider than the dialog.
+            const float versionMaxW = contentWidth;
+            float versionSize = S(kVersionTextSize);
             ImGui::PushFont(nullptr, versionSize);
             const float versionW = ImGui::CalcTextSize(g_versionText.c_str()).x;
             ImGui::PopFont();
             if (versionMaxW > 0.f && versionW > versionMaxW)
                 versionSize *= versionMaxW / versionW;
             ImGui::PushFont(nullptr, versionSize);
-            ImGui::SetCursorPosY(rowCenterY - (ImGui::GetTextLineHeight() * 0.5f));
+            ImGui::SetCursorPos(ImVec2(originX, rowTopY + buttonRowHeight));
             ImGui::TextDisabled("%s", g_versionText.c_str());
             ImGui::PopFont();
         }
@@ -464,15 +482,30 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
     ImGui::PopStyleColor(13);
     ImGui::PopStyleVar(4);
 
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-        CloseDialog(true);
+    // While a question is up, its own buttons take Escape and Return.
+    if (!AskingSomething())
+    {
+        // Escape cancels, closing without saving (#603).
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+            CloseDialog(false);
 
-    // Return activates the default button. Skip it while a text field has focus or keyboard
-    // nav has a visibly focused widget, so Return still means "press this" there.
-    const ImGuiIO& io = ImGui::GetIO();
-    if (EDreamClient::IsLoggedIn() && !io.WantTextInput && !io.NavVisible &&
-        (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
-        CloseDialog(true);
+        // Return activates the default button: OK, or closes when nothing changed. Skip it
+        // while a text field has focus or keyboard nav has a visibly focused widget, so
+        // Return still means "press this" there.
+        const ImGuiIO& io = ImGui::GetIO();
+        if (EDreamClient::IsLoggedIn() && !io.WantTextInput && !io.NavVisible &&
+            (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
+        {
+            if (SettingsChanged())
+                OkPressed();
+            else
+                CloseDialog(false);
+        }
+    }
+
+    // After the keys above, so the Escape that cancels a question doesn't also close the
+    // settings.
+    DrawAskPopup(viewportW);
 }
 
 // ---------------------------------------------------------------------------
@@ -503,7 +536,11 @@ bool SettingsDialogVulkan_IsVisible()
 void SettingsDialogVulkan_Toggle()
 {
     if (g_visible.load(std::memory_order_acquire))
-        CloseDialog(true);
+    {
+        // Not in the middle of a move or a question; otherwise like Cancel.
+        if (!AskingSomething())
+            CloseDialog(false);
+    }
     else
         OnShowPreferencesRequested();
 }
@@ -515,10 +552,10 @@ void SettingsDialogVulkan_DrawIfNeeded()
         g_showRequested.store(false, std::memory_order_release);
 
         g_uiScale = PlatformUtils_GetUIScale();
-        // Shrink to fit the 541x450 design (plus margin) in the window.
+        // Shrink to fit the 541x450 design, the version line and a margin in the window.
         const ImVec2 display = ImGui::GetIO().DisplaySize;
         if (display.x > 0.f && display.y > 0.f)
-            g_uiScale = (std::min)(g_uiScale, (std::min)(display.x / 605.f, display.y / 514.f));
+            g_uiScale = (std::min)(g_uiScale, (std::min)(display.x / 605.f, display.y / (514.f + kVersionLineHeight)));
         LoadDialogFonts();
 
         // Re-apply io.FontDefault on every open: the wizard may have overwritten it

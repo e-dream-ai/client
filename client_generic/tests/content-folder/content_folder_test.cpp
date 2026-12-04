@@ -314,6 +314,10 @@ static void TestLeftovers(const fs::path& work) {
     fs::create_directories(to / "mp4");
     WriteFile(to / "json" / "dream" / "old.json", 100);
     WriteFile(to / "evicted_uuids.json", 50);
+    // An index that still lists dreams, without their videos, and a download that
+    // never finished: leftovers too.
+    WriteFile(to / "diskcached.json", 50);
+    WriteFile(to / "mp4" / "half.mp4.tmp", 10);
     WriteFile(to / "notes.txt", 10);
 
     CHECK(!PathManager::hasContent(to));
