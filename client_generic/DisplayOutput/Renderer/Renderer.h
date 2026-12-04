@@ -51,7 +51,7 @@ enum eRenderLimits
 
 enum eRenderType
 {
-    eDX9,   // Legacy DirectDraw renderer (RendererDD)
+    eDX9,   // Legacy DirectDraw renderer, since removed
     eDX11,
     eMetal,
 };

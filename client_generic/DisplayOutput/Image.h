@@ -338,13 +338,12 @@ class CImage
                               const CImageFormat& _format) const;
     uint32_t getNumPixels(const uint32_t _firstMipMapLevel,
                           const uint32_t _nMipMapLevels) const;
-    bool createMipMaps(void);
 
     //	Image loaders.
-    bool LoadDDS(const std::string& _fileName, const bool _wantMipMaps = true);
+    bool LoadDDS(const std::string& _fileName);
     // bool	LoadTGA( const std::string &_fileName, const bool _wantMipMaps =
     // true );
-    bool LoadPNG(const std::string& _fileName, const bool _wantMipMaps = true);
+    bool LoadPNG(const std::string& _fileName);
     // bool	LoadJPG( const std::string &_fileName, const bool _wantMipMaps =
     // true );
 
@@ -373,7 +372,7 @@ class CImage
                 const bool _bRef = false);
     void Copy(const CImage& _image, const uint32_t _mipLevel);
 
-    bool Load(const std::string& _filename, const bool _calcMimaps = true);
+    bool Load(const std::string& _filename);
     bool Save(const std::string& _filename);
 
     Base::spCAlignedBuffer& GetStorageBuffer(void) { return m_spData; }
@@ -388,9 +387,6 @@ class CImage
     bool Scale(const uint32_t _newWidth, const uint32_t _newHeight,
                const eScaleFilters _eFilter);
     bool Convert(const eImageFormat _newFormat);
-
-    //
-    bool GenerateMipmaps(void);
 
     //
     inline bool isReference(void) const { return (m_bRef); };

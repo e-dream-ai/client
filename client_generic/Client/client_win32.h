@@ -31,7 +31,6 @@
 #include "MonoInstance.h"
 #include "Player.h"
 #include "../DisplayOutput/D3D11/DisplayDX11.h"
-#include "ProcessForker.h"
 #include "Settings.h"
 #include "base.h"
 #include "storage.h"

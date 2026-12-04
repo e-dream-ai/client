@@ -39,7 +39,7 @@ struct DDSHeader
         LoadDDS().
 
 */
-bool CImage::LoadDDS(const std::string& _fileName, const bool _wantMipMaps)
+bool CImage::LoadDDS(const std::string& _fileName)
 {
     DDSHeader header;
 
@@ -60,12 +60,8 @@ bool CImage::LoadDDS(const std::string& _fileName, const bool _wantMipMaps)
     m_Width = header.width;
     m_Height = header.height;
 
-    m_nMipMaps = header.nMipMaps;
-
-    if (m_nMipMaps <= 0 || !_wantMipMaps)
-        m_nMipMaps = 1;
-    else
-        m_nMipMaps = getNumberOfMipMapsFromDimesions();
+    // Only the top level is read; any mipmaps in the file are left there.
+    m_nMipMaps = 1;
 
     switch (header.fourCC)
     {
@@ -101,16 +97,9 @@ bool CImage::LoadDDS(const std::string& _fileName, const bool _wantMipMaps)
         }
     }
 
-    //	Calculate how large buffer we need possibly including mipmaps.
     uint32_t readSize = getMipMappedSize(0, m_nMipMaps);
-    uint32_t size;
 
-    if (m_Format.isPlain() && _wantMipMaps)
-        size = getMipMappedSize(0, 0x7fffffff);
-    else
-        size = readSize;
-
-    m_spData = std::make_shared<Base::CAlignedBuffer>(size);
+    m_spData = std::make_shared<Base::CAlignedBuffer>(readSize);
     fread(m_spData->GetBufferPtr(), readSize, 1, pFileData);
 
     /*if( m_Format.is( eImage_RGB8 ) || m_Format.is( eImage_RGBA8 ) )

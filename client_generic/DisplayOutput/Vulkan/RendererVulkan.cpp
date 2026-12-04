@@ -1818,7 +1818,7 @@ VkDescriptorSet CRendererVulkan::GetUiTexture(const std::string& _fileName, uint
         spCTextureFlatVulkan tex;
         spCImage image = std::make_shared<CImage>();
         // Upload() takes 4 bytes per pixel and only the top mip.
-        if (image->Load(_fileName, false) && image->GetFormat().getFormatEnum() == eImage_RGBA8)
+        if (image->Load(_fileName) && image->GetFormat().getFormatEnum() == eImage_RGBA8)
         {
             // Bilinear sampling alone gets jagged beyond 2x reduction.
             const uint32_t minSize = (std::max)(_drawnSize, 1u);

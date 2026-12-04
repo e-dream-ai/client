@@ -143,11 +143,6 @@ void CReusableAlignedBuffers::Free(uint8_t* buffer, uint32_t size)
     elptr->seed = m_Seed++;
 }
 
-uint8_t* CReusableAlignedBuffers::Reallocate(uint8_t* buffer, uint32_t size)
-{
-    return (uint8_t*)realloc(buffer, size + GetPageSize() - 1);
-}
-
 void CReusableAlignedBuffers::RealFree(uint8_t* buffer, uint32_t /*size*/)
 {
 #ifdef WIN32
@@ -199,28 +194,6 @@ bool CAlignedBuffer::Allocate(uint32_t size)
     unsigned long mask = CReusableAlignedBuffers::GetPageSize() - 1;
     m_BufferAlignedStart = (uint8_t*)((unsigned long)(m_Buffer + mask) & ~mask);
 #endif     
-    m_Size = size;
-
-    return (m_Buffer != NULL);
-}
-
-/*
-        Reallocate().
-
-*/
-bool CAlignedBuffer::Reallocate(uint32_t size)
-{
-    CReusableAlignedBuffers* rab = g_ReusableAlignedBuffers;
-
-    if (rab == NULL)
-        return false;
-
-    m_Buffer = (uint8_t*)rab->Reallocate(m_Buffer, size);
-
-    unsigned long mask = CReusableAlignedBuffers::GetPageSize() - 1;
-
-    m_BufferAlignedStart = (uint8_t*)((unsigned long)(m_Buffer + mask) & ~mask);
-
     m_Size = size;
 
     return (m_Buffer != NULL);

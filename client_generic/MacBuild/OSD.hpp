@@ -67,7 +67,7 @@ public:
         // Grab our background texture
         DisplayOutput::spCImage tmpBg(new DisplayOutput::CImage());
         if (tmpBg->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                           "osd-bg-700.png", false))
+                           "osd-bg-700.png"))
         {
             m_spBgTexture = g_Player().Renderer()->NewTextureFlat();
             m_spBgTexture->Upload(tmpBg);
@@ -76,7 +76,7 @@ public:
         // Grab our dot classic texture
         DisplayOutput::spCImage tmpDot(new DisplayOutput::CImage());
         if (tmpDot->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                           "osd-pill.png", false))
+                           "osd-pill.png"))
         {
             m_spDotTexture = g_Player().Renderer()->NewTextureFlat();
             m_spDotTexture->Upload(tmpDot);
@@ -85,7 +85,7 @@ public:
         // Grab our dot unselected texture
         DisplayOutput::spCImage tmpDotU(new DisplayOutput::CImage());
         if (tmpDotU->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                           "osd-pill-u.png", false))
+                           "osd-pill-u.png"))
         {
             m_spDotTexture_u = g_Player().Renderer()->NewTextureFlat();
             m_spDotTexture_u->Upload(tmpDotU);
@@ -105,7 +105,7 @@ public:
         
         DisplayOutput::spCImage tmpSymbolBrightness(new DisplayOutput::CImage());
         if (tmpSymbolBrightness->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                           "osd-brightness.png", false))
+                           "osd-brightness.png"))
         {
             m_spSymbolBrightnessTexture = g_Player().Renderer()->NewTextureFlat();
             m_spSymbolBrightnessTexture->Upload(tmpSymbolBrightness);
@@ -114,7 +114,7 @@ public:
         // Mini hud + symbols (play, pause, back/forward 10s, prev/next, like/dislike
         DisplayOutput::spCImage tmpBgSq(new DisplayOutput::CImage());
         if (tmpBgSq->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                           "osd-bg-sq.png", false))
+                           "osd-bg-sq.png"))
         {
             m_spBgSqTexture = g_Player().Renderer()->NewTextureFlat();
             m_spBgSqTexture->Upload(tmpBgSq);
@@ -122,7 +122,7 @@ public:
         
         DisplayOutput::spCImage tmpPlay(new DisplayOutput::CImage());
         if (tmpPlay->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                           "osd-play.png", false))
+                           "osd-play.png"))
         {
             m_spPlayTexture = g_Player().Renderer()->NewTextureFlat();
             m_spPlayTexture->Upload(tmpPlay);
@@ -130,7 +130,7 @@ public:
 
         DisplayOutput::spCImage tmpPause(new DisplayOutput::CImage());
         if (tmpPause->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                           "osd-pause.png", false))
+                           "osd-pause.png"))
         {
             m_spPauseTexture = g_Player().Renderer()->NewTextureFlat();
             m_spPauseTexture->Upload(tmpPause);
@@ -138,7 +138,7 @@ public:
 
         DisplayOutput::spCImage tmpBack(new DisplayOutput::CImage());
         if (tmpBack->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                           "osd-back.png", false))
+                           "osd-back.png"))
         {
             m_spBackTexture = g_Player().Renderer()->NewTextureFlat();
             m_spBackTexture->Upload(tmpBack);
@@ -146,7 +146,7 @@ public:
         
         DisplayOutput::spCImage tmpForward(new DisplayOutput::CImage());
         if (tmpForward->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                           "osd-next.png", false))
+                           "osd-next.png"))
         {
             m_spForwardTexture = g_Player().Renderer()->NewTextureFlat();
             m_spForwardTexture->Upload(tmpForward);
@@ -154,7 +154,7 @@ public:
         
         DisplayOutput::spCImage tmpBack10(new DisplayOutput::CImage());
         if (tmpBack10->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                           "osd-back10.png", false))
+                           "osd-back10.png"))
         {
             m_spBack10Texture = g_Player().Renderer()->NewTextureFlat();
             m_spBack10Texture->Upload(tmpBack10);
@@ -162,7 +162,7 @@ public:
         
         DisplayOutput::spCImage tmpForward10(new DisplayOutput::CImage());
         if (tmpForward10->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                           "osd-forward10.png", false))
+                           "osd-forward10.png"))
         {
             m_spForward10Texture = g_Player().Renderer()->NewTextureFlat();
             m_spForward10Texture->Upload(tmpForward10);
@@ -170,7 +170,7 @@ public:
 
         DisplayOutput::spCImage tmpLike(new DisplayOutput::CImage());
         if (tmpLike->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                           "osd-like.png", false))
+                           "osd-like.png"))
         {
             m_spLikeTexture = g_Player().Renderer()->NewTextureFlat();
             m_spLikeTexture->Upload(tmpLike);
@@ -178,7 +178,7 @@ public:
         
         DisplayOutput::spCImage tmpDislike(new DisplayOutput::CImage());
         if (tmpDislike->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                           "osd-dislike.png", false))
+                           "osd-dislike.png"))
         {
             m_spDislikeTexture = g_Player().Renderer()->NewTextureFlat();
             m_spDislikeTexture->Upload(tmpDislike);
@@ -186,7 +186,7 @@ public:
         
         DisplayOutput::spCImage tmpReport(new DisplayOutput::CImage());
         if (tmpReport->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                               "osd-report.png", false))
+                               "osd-report.png"))
         {
             m_spReportTexture = g_Player().Renderer()->NewTextureFlat();
             m_spReportTexture->Upload(tmpReport);
@@ -194,7 +194,7 @@ public:
         
         DisplayOutput::spCImage tmpRepeat(new DisplayOutput::CImage());
         if (tmpRepeat->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                               "osd-repeat.png", false))
+                               "osd-repeat.png"))
         {
             m_spRepeatTexture = g_Player().Renderer()->NewTextureFlat();
             m_spRepeatTexture->Upload(tmpRepeat);
@@ -202,7 +202,7 @@ public:
 
         DisplayOutput::spCImage tmpPlaylist(new DisplayOutput::CImage());
         if (tmpPlaylist->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                               "osd-playlist.png", false))
+                               "osd-playlist.png"))
         {
             m_spPlaylistTexture = g_Player().Renderer()->NewTextureFlat();
             m_spPlaylistTexture->Upload(tmpPlaylist);
@@ -210,7 +210,7 @@ public:
 
         DisplayOutput::spCImage tmpShuffle(new DisplayOutput::CImage());
         if (tmpShuffle->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                               "osd-shuffle.png", false))
+                               "osd-shuffle.png"))
         {
             m_spShuffleTexture = g_Player().Renderer()->NewTextureFlat();
             m_spShuffleTexture->Upload(tmpShuffle);
@@ -219,7 +219,7 @@ public:
         // Grab turtle icon (for slower speed indicator)
         DisplayOutput::spCImage tmpTurtle(new DisplayOutput::CImage());
         if (tmpTurtle->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                               "osd-turtle.png", false))
+                               "osd-turtle.png"))
         {
             m_spTurtleTexture = g_Player().Renderer()->NewTextureFlat();
             m_spTurtleTexture->Upload(tmpTurtle);
@@ -228,7 +228,7 @@ public:
         // Grab snail icon (for slow zone - double slow indicator)
         DisplayOutput::spCImage tmpSnail(new DisplayOutput::CImage());
         if (tmpSnail->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                               "osd-snail.png", false))
+                               "osd-snail.png"))
         {
             m_spSnailTexture = g_Player().Renderer()->NewTextureFlat();
             m_spSnailTexture->Upload(tmpSnail);
@@ -237,7 +237,7 @@ public:
         // Grab rabbit icon (for faster speed indicator)
         DisplayOutput::spCImage tmpRabbit(new DisplayOutput::CImage());
         if (tmpRabbit->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                               "osd-rabbit.png", false))
+                               "osd-rabbit.png"))
         {
             m_spRabbitTexture = g_Player().Renderer()->NewTextureFlat();
             m_spRabbitTexture->Upload(tmpRabbit);
@@ -246,7 +246,7 @@ public:
         // Grab bird icon (for fast zone - double fast indicator)
         DisplayOutput::spCImage tmpBird(new DisplayOutput::CImage());
         if (tmpBird->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                               "osd-bird.png", false))
+                               "osd-bird.png"))
         {
             m_spBirdTexture = g_Player().Renderer()->NewTextureFlat();
             m_spBirdTexture->Upload(tmpBird);
@@ -887,8 +887,7 @@ class CBufferingIndicator : public CHudEntry
 #endif
         DisplayOutput::spCImage img(new DisplayOutput::CImage());
         if (img->Load(g_Settings()->Get("settings.app.InstallDir", defaultDir) +
-                          "osd-buffering.png",
-                      false))
+                          "osd-buffering.png"))
         {
             m_spTexture = g_Player().Renderer()->NewTextureFlat();
             m_spTexture->Upload(img);

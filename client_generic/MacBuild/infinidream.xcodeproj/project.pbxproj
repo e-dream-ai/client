@@ -760,7 +760,6 @@
 		12478AA42B03B6C4006A8669 /* SmartPtr.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = SmartPtr.h; path = ../Common/SmartPtr.h; sourceTree = "<group>"; };
 		12478AA52B03B6C4006A8669 /* XTimer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = XTimer.h; path = ../Common/XTimer.h; sourceTree = "<group>"; };
 		12478AA62B03B6C4006A8669 /* MathBase.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MathBase.h; path = ../Common/MathBase.h; sourceTree = "<group>"; };
-		12478AA72B03B6C4006A8669 /* ProcessForker.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ProcessForker.h; path = ../Common/ProcessForker.h; sourceTree = "<group>"; };
 		12478AA82B03B6C4006A8669 /* WTimer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = WTimer.h; path = ../Common/WTimer.h; sourceTree = "<group>"; };
 		12478AA92B03B6C4006A8669 /* MTimer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MTimer.h; path = ../Common/MTimer.h; sourceTree = "<group>"; };
 		12478AAA2B03B6C4006A8669 /* Timer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = Timer.h; path = ../Common/Timer.h; sourceTree = "<group>"; };
@@ -1242,7 +1241,6 @@
 			children = (
 				12478AA62B03B6C4006A8669 /* MathBase.h */,
 				12478AA92B03B6C4006A8669 /* MTimer.h */,
-				12478AA72B03B6C4006A8669 /* ProcessForker.h */,
 				12478AAB2B03B6C4006A8669 /* Singleton.h */,
 				2191E23919B5113E00F5B82D /* SmartPtr.h */,
 				12478AAA2B03B6C4006A8669 /* Timer.h */,

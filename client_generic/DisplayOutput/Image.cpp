@@ -216,7 +216,7 @@ uint32_t CImage::getNumberOfMipMapsFromDimesions(void) const
         Load().
 
 */
-bool CImage::Load(const std::string& _fileName, const bool _calcMipmaps)
+bool CImage::Load(const std::string& _fileName)
 {
     std::string ext = "";
 
@@ -237,7 +237,7 @@ bool CImage::Load(const std::string& _fileName, const bool _calcMipmaps)
     if (ext == "dds")
     {
         foundExt = true;
-        if (!LoadDDS(_fileName, _calcMipmaps))
+        if (!LoadDDS(_fileName))
             return (false);
     }
 
@@ -261,7 +261,7 @@ bool CImage::Load(const std::string& _fileName, const bool _calcMipmaps)
     if (ext == "png")
     {
         foundExt = true;
-        if (!LoadPNG(_fileName, _calcMipmaps))
+        if (!LoadPNG(_fileName))
             return (false);
     }
 
@@ -273,12 +273,6 @@ bool CImage::Load(const std::string& _fileName, const bool _calcMipmaps)
         return (false);
     }
 
-    if (_calcMipmaps && !m_Format.isCompressed())
-    {
-        if (!GenerateMipmaps())
-            return (false);
-    }
-
     if (m_nMipMaps == 0)
         m_nMipMaps = 1;
 
@@ -286,27 +280,6 @@ bool CImage::Load(const std::string& _fileName, const bool _calcMipmaps)
     /*g_Log->Info("CImage::Load( %s ): (%d x %d, %d MipMaps)",
                 (const char*)_fileName.c_str(), m_Width, m_Height, m_nMipMaps);*/
     return (true);
-}
-
-/*
-        GenerateMipmaps().
-
-*/
-bool CImage::GenerateMipmaps(void)
-{
-    //	Check if the image is power of two.
-    uint32_t w = Base::Math::ClosestPowerOfTwo(m_Width);
-    uint32_t h = Base::Math::ClosestPowerOfTwo(m_Height);
-
-    if (w != m_Width || h != m_Height)
-    {
-        //	TODO: resize?
-        g_Log->Error("CImage::GenerateMipmaps(): Image is not power of two!");
-        return (false);
-    }
-
-    m_nMipMaps = getNumberOfMipMapsFromDimesions();
-    return (createMipMaps());
 }
 
 /*
@@ -458,167 +431,6 @@ bool CImage::SaveDDS(const std::string& _fileName)
         flipChannels(m_spData->GetBufferPtr(), size / nChannels, nChannels);
 
     fclose(pFile);
-
-    return (true);
-}
-
-/*
-        buildMipMap8().
-
-*/
-void buildMipMap8(uint8_t* dest, uint8_t* src, uint32_t width, uint32_t height,
-                  uint32_t channels)
-{
-    uint32_t xOff = (width < 2) ? 0 : channels;
-    uint32_t yOff = (height < 2) ? 0 : width * channels;
-
-    for (uint32_t y = 0; y < height; y += 2)
-    {
-        for (uint32_t x = 0; x < width; x += 2)
-        {
-            for (uint32_t i = 0; i < channels; i++)
-            {
-                *dest++ =
-                    ((src[0] + src[xOff] + src[yOff] + src[yOff + xOff]) + 2) >>
-                    2;
-                src++;
-            }
-            src += xOff;
-        }
-        src += yOff;
-    }
-}
-
-/*
-        buildMipMap32f().
-
-*/
-void buildMipMap32f(float* dest, float* src, uint32_t width, uint32_t height,
-                    uint32_t channels)
-{
-    uint32_t xOff = (width < 2) ? 0 : channels;
-    uint32_t yOff = (height < 2) ? 0 : width * channels;
-
-    for (uint32_t y = 0; y < height; y += 2)
-    {
-        for (uint32_t x = 0; x < width; x += 2)
-        {
-            for (uint32_t i = 0; i < channels; i++)
-            {
-                *dest++ =
-                    (src[0] + src[xOff] + src[yOff] + src[yOff + xOff]) * 0.25f;
-                src++;
-            }
-
-            src += xOff;
-        }
-
-        src += yOff;
-    }
-}
-
-/*
-        buildMipMapRGB565().
-
-*/
-void buildMipMapRGB565(uint16_t* dest, uint16_t* src, uint32_t width,
-                       uint32_t height)
-{
-    uint32_t x, y, diff;
-    uint32_t xOff = (width < 2) ? 0 : 1;
-    uint32_t yOff = (height < 2) ? 0 : 1;
-
-    uint32_t r, g, b;
-
-    diff = yOff * width;
-
-    for (y = 0; y < height; y += 2)
-    {
-        for (x = 0; x < width; x += 2)
-        {
-            r = (((src[0] >> 8) & 0xF8) + ((src[xOff] >> 8) & 0xF8) +
-                 ((src[diff] >> 8) & 0xF8) + ((src[diff + xOff] >> 8) & 0xF8));
-            g = (((src[0] >> 3) & 0xFC) + ((src[xOff] >> 3) & 0xFC) +
-                 ((src[diff] >> 3) & 0xFC) + ((src[diff + xOff] >> 3) & 0xFC));
-            b = (((src[0] << 3) & 0xF8) + ((src[xOff] << 3) & 0xF8) +
-                 ((src[diff] << 3) & 0xF8) + ((src[diff + xOff] << 3) & 0xF8));
-
-            *dest++ = (uint16_t)(((r << 6) & 0xF800) | ((g << 1) & 0x07E0) |
-                                 ((b >> 5) & 0x1F));
-            src += 2;
-        }
-
-        src += width;
-    }
-}
-
-/*
-        createMipMaps().
-
-*/
-bool CImage::createMipMaps(void)
-{
-    if (m_Format.isCompressed())
-        return (false);
-
-    if (m_bRef)
-        return (false);
-
-    uint32_t w = m_Width;
-    uint32_t h = m_Height;
-
-    union
-    {
-        uint8_t* src;
-        uint16_t* src16;
-        float* src32f;
-    };
-
-    union
-    {
-        uint8_t* dest;
-        uint16_t* dest16;
-        float* dest32f;
-    };
-
-    if (m_nMipMaps <= 1)
-    {
-        m_spData->Reallocate(getMipMappedSize());
-        m_nMipMaps = getNumberOfMipMapsFromDimesions();
-    }
-
-    dest = m_spData->GetBufferPtr();
-
-    uint32_t nChannels = m_Format.GetChannels();
-
-    while (w > 1 || h > 1)
-    {
-        src = dest;
-
-        if (m_Format.isPlain())
-        {
-            if (m_Format.isFloat())
-            {
-                dest32f += w * h * nChannels;
-                buildMipMap32f(dest32f, src32f, w, h, nChannels);
-            }
-            else
-            {
-                dest += w * h * nChannels;
-                buildMipMap8(dest, src, w, h, nChannels);
-            }
-        }
-        else
-        {
-            dest16 += w * h;
-            buildMipMapRGB565(dest16, src16, w, h);
-        }
-
-        if (w > 1)
-            w >>= 1;
-        if (h > 1)
-            h >>= 1;
-    }
 
     return (true);
 }

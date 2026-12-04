@@ -43,7 +43,7 @@ static void PNGCBAPI png_read_stdio(png_structp png_ptr, png_bytep data,
         LoadPNG().
 
 */
-bool CImage::LoadPNG(const std::string& _fileName, const bool _wantMipMaps)
+bool CImage::LoadPNG(const std::string& _fileName)
 {
     png_structp png_ptr = NULL;
     png_infop info_ptr = NULL;
@@ -147,14 +147,9 @@ bool CImage::LoadPNG(const std::string& _fileName, const bool _wantMipMaps)
         break;
     }
 
-    if (!_wantMipMaps)
-        m_nMipMaps = 1;
-    else
-        m_nMipMaps = getNumberOfMipMapsFromDimesions();
+    m_nMipMaps = 1;
 
     // now we can allocate memory to store the image
-    // m_pData = new uint8_t[ getMipMappedSize( 0, _wantMipMaps ? 0x7fffffff : 1 )
-    // ];
     m_spData =
         std::make_shared<Base::CAlignedBuffer>(getMipMappedSize(0, m_nMipMaps));
 
