@@ -27,6 +27,7 @@
 #include <string>
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/prctl.h>
 #include <unistd.h>
 
 /*
@@ -100,6 +101,12 @@ class CElectricSheep_Linux : public CElectricSheep
 #endif
         ApplyDataDirOverride();
         m_WorkingDir = PlatformUtils::GetWorkingDir();
+
+        // Test runs only: let the test harness that started us, and the debugger it
+        // starts, read our stacks when we hang. Ubuntu's ptrace_scope=1 lets only a
+        // process's ancestors attach otherwise, and the debugger is a sibling.
+        if (!PlatformUtils::GetDataDirOverride().empty())
+            prctl(PR_SET_PTRACER, static_cast<unsigned long>(getppid()), 0, 0, 0);
 
         // On a clean install the data folder doesn't exist yet: make it, so the first
         // copy takes the lock too.

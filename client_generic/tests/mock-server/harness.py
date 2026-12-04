@@ -1,7 +1,7 @@
 """Shared parts of the mock server tests (client#733): launching the client against the mock
 server, driving it over the socket, and the checks every test makes, including crash and
-hang detection. Runs on Mac and Windows; crash reports, stack samples and screenshots are Mac
-only.
+hang detection. Runs on Mac, Windows and Linux. Crash reports and screenshots are Mac only;
+stack samples and the screen-lock check are Mac and Linux.
 """
 import atexit
 import hashlib
@@ -165,9 +165,33 @@ def wait_for(description, condition, timeout):
 
 
 def screen_locked():
-    if not IS_MAC:
-        return False  # Not detected on Windows: a hang there may be a locked screen.
-    return b"CGSSessionScreenIsLocked" in subprocess.check_output(["ioreg", "-n", "Root", "-d1"])
+    if IS_MAC:
+        return b"CGSSessionScreenIsLocked" in subprocess.check_output(
+            ["ioreg", "-n", "Root", "-d1"])
+    if sys.platform.startswith("linux"):
+        return linux_screen_locked()
+    return False  # Not detected on Windows: a hang there may be a locked screen.
+
+
+def linux_screen_locked():
+    """GNOME's screen shield, or the session's LockedHint for other desktops; False when
+    neither answers."""
+    try:
+        active = subprocess.run(
+            ["gdbus", "call", "--session", "--dest", "org.gnome.ScreenSaver",
+             "--object-path", "/org/gnome/ScreenSaver",
+             "--method", "org.gnome.ScreenSaver.GetActive"],
+            capture_output=True, text=True, timeout=5)
+        if active.returncode == 0:
+            return "true" in active.stdout
+        session = os.environ.get("XDG_SESSION_ID")
+        if session:
+            hint = subprocess.run(["loginctl", "show-session", session, "-p", "LockedHint",
+                                   "--value"], capture_output=True, text=True, timeout=5)
+            return hint.stdout.strip() == "yes"
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return False
 
 
 def snapshot_real_installs():
@@ -445,13 +469,29 @@ class Run:
         return wait_for("heartbeats with advancing frames", playing, timeout)
 
     def sample_stacks(self, label):
-        """Saves a few seconds of the client's stacks, for a hang or a slow exit."""
-        if not self.alive() or not IS_MAC:
+        """Saves the client's stacks, for a hang or a slow exit: a few seconds of samples on
+        the Mac, every thread's backtrace from gdb on Linux (in a test run the client lets
+        this harness's children attach, despite ptrace_scope=1)."""
+        linux = sys.platform.startswith("linux")
+        if not self.alive() or not (IS_MAC or linux):
             return None
         path = self.work / f"stacks-{label}.txt"
         try:
-            subprocess.run(["sample", str(self.client.pid), "3", "-file", str(path)],
-                           capture_output=True, timeout=30)
+            if IS_MAC:
+                subprocess.run(["sample", str(self.client.pid), "3", "-file", str(path)],
+                               capture_output=True, timeout=30)
+            elif not shutil.which("gdb"):
+                print("Couldn't sample the client: gdb isn't installed", flush=True)
+                return None
+            else:
+                gdb = subprocess.run(["gdb", "-p", str(self.client.pid), "-batch", "-nx",
+                                      "-ex", "set pagination off",
+                                      "-ex", "thread apply all bt 40"],
+                                     capture_output=True, text=True, timeout=60)
+                if "Thread" not in gdb.stdout:
+                    print(f"Couldn't sample the client: {gdb.stderr.strip()[:300]}", flush=True)
+                    return None
+                path.write_text(gdb.stdout)
         except (OSError, subprocess.TimeoutExpired) as error:
             print(f"Couldn't sample the client: {error}", flush=True)
             return None

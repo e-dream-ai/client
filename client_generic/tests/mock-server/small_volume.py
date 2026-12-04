@@ -1,5 +1,6 @@
 """Small, separate volumes for the disk tests (#903, #603): a RAM disk on the Mac, a VHDX on
-Windows, each empty when handed out, to fill up or to move content to.
+Windows, a loop-mounted ext4 image in RAM on Linux, each empty when handed out, to fill up or
+to move content to.
 
     with small_volume.Volumes({"full": 16, "fill": 96}) as volumes:
         path = volumes["full"]      # the volume's root, a Path
@@ -17,11 +18,18 @@ from %ProgramData%\\infinidream-test-volumes, which only administrators can chan
 take no input. A test runs the attach task when a volume is missing, as after a reboot.
 Without them, attaching (and --detach) asks each time. --uninstall removes the tasks.
 
+On Linux each is an ext4 image in /dev/shm (so in RAM), owned by the user, attached and
+mounted with udisksctl, which needs no password in a local desktop session: it's mounted
+under /run/media/<user>/. Made for the `with`, and unmounted and deleted after it. One left
+by a test that was killed is cleaned up by the next. Needs udisks2 and e2fsprogs (mkfs.ext4).
+
 Elsewhere there are none: Volumes raises Unavailable, and the caller can take a folder
 on a volume the user made (e.g. --volume).
 """
 import argparse
+import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +65,7 @@ class Volumes:
         self.sizes_mb = dict(sizes_mb)
         self.paths = {}
         self._mac_devices = []
+        self._linux_volumes = []  # (loop device, image)
 
     def __getitem__(self, name):
         return self.paths[name]
@@ -68,6 +77,10 @@ class Volumes:
                     self.paths[name] = self._mac_ram_disk(name, size)
             elif sys.platform == "win32":
                 self.paths = win_volumes(self.sizes_mb)
+            elif sys.platform.startswith("linux"):
+                linux_clean_stale()
+                for name, size in self.sizes_mb.items():
+                    self.paths[name] = self._linux_volume(name, size)
             else:
                 raise Unavailable("no way to make a small volume on this platform; "
                                   "make one and pass a folder on it")
@@ -80,7 +93,106 @@ class Volumes:
         for device in self._mac_devices:
             subprocess.run(["hdiutil", "detach", device, "-force"], capture_output=True)
         self._mac_devices = []
+        for device, image in reversed(self._linux_volumes):
+            linux_remove(device, image)
+        self._linux_volumes = []
         return False
+
+    def _linux_volume(self, name, size_mb):
+        image = LINUX_IMAGES / f"{LINUX_PREFIX}{os.getpid()}-{name}.img"
+        with open(image, "wb") as f:
+            f.truncate(size_mb * MB)
+        # No journal and no reserved blocks, so nearly all of it is free space. At most 16
+        # characters of label, which names the mount point.
+        label = f"idm{os.getpid() % 100000}{name[:6]}"
+        mkfs = subprocess.run([linux_tool("mkfs.ext4"), "-q", "-F", "-m", "0",
+                               "-O", "^has_journal", "-L", label,
+                               "-E", f"root_owner={os.getuid()}:{os.getgid()}", str(image)],
+                              capture_output=True, text=True)
+        if mkfs.returncode:
+            image.unlink(missing_ok=True)
+            raise Unavailable(f"mkfs.ext4 failed: {mkfs.stderr.strip()}")
+        setup = udisksctl("loop-setup", "-f", str(image))
+        found = re.search(r"as (/dev/loop\d+)", setup.stdout)
+        if setup.returncode or not found:
+            image.unlink(missing_ok=True)
+            raise Unavailable("udisksctl loop-setup failed (it needs udisks2 and a local "
+                              f"desktop session): {(setup.stderr or setup.stdout).strip()}")
+        device = found.group(1)
+        self._linux_volumes.append((device, image))
+        mount = linux_mount_point(device, wait=1.0)  # the desktop may mount it by itself
+        if not mount:
+            mounted = udisksctl("mount", "-b", device)
+            mount = linux_mount_point(device, wait=2.0)
+            if not mount:
+                raise Unavailable(f"udisksctl mount {device} failed: "
+                                  f"{(mounted.stderr or mounted.stdout).strip()}")
+        root = Path(mount)
+        try:
+            (root / "lost+found").rmdir()  # empty, and empty is what a test expects
+        except OSError:
+            pass
+        return root
+
+
+# Linux.
+
+LINUX_IMAGES = Path("/dev/shm")
+LINUX_PREFIX = "infinidream-test-"
+
+
+def linux_tool(name):
+    return shutil.which(name) or next(
+        (p for p in (f"/usr/sbin/{name}", f"/sbin/{name}") if os.path.exists(p)), name)
+
+
+def udisksctl(*args):
+    try:
+        return subprocess.run(["udisksctl", *args, "--no-user-interaction"],
+                              capture_output=True, text=True, timeout=30)
+    except FileNotFoundError:
+        raise Unavailable("udisksctl not found: install udisks2")
+
+
+def linux_mount_point(device, wait=0.0):
+    deadline = time.monotonic() + wait
+    while True:
+        found = subprocess.run(["findmnt", "-n", "-o", "TARGET", "-S", device],
+                               capture_output=True, text=True).stdout.strip()
+        if found or time.monotonic() >= deadline:
+            return found.splitlines()[0] if found else ""
+        time.sleep(0.1)
+
+
+def linux_remove(device, image):
+    # The client may take a moment to let go of the files once it has quit.
+    for _ in range(20):
+        if not linux_mount_point(device):
+            break
+        udisksctl("unmount", "-b", device)
+        if not linux_mount_point(device):
+            break
+        time.sleep(0.5)
+    # loop-setup sets autoclear, so unmounting usually frees the loop device already, and
+    # deleting it then fails: harmless.
+    udisksctl("loop-delete", "-b", device)
+    try:
+        Path(image).unlink()
+    except OSError:
+        pass
+
+
+def linux_clean_stale():
+    """Removes the volumes of tests that were killed before they could."""
+    for image in glob.glob(str(LINUX_IMAGES / f"{LINUX_PREFIX}*.img")):
+        m = re.match(rf"{LINUX_PREFIX}(\d+)-", os.path.basename(image))
+        if not m or os.path.exists(f"/proc/{m.group(1)}"):
+            continue
+        listed = subprocess.run(["losetup", "-n", "-O", "NAME", "-j", image],
+                                capture_output=True, text=True).stdout.split()
+        for device in listed:
+            linux_remove(device, image)
+        Path(image).unlink(missing_ok=True)
 
     def _mac_ram_disk(self, name, size_mb):
         attach = subprocess.run(["hdiutil", "attach", "-nomount", f"ram://{size_mb * 2048}"],
