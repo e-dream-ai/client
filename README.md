@@ -703,14 +703,39 @@ Features entry is named `Infinidream`, without the version, which is how winget 
 3. If newer version found, shows update dialog
 4. User clicks "Update Now" → downloads DMG from GitHub → installs → relaunches
 
-### Sparkle Tools Setup (one-time)
+### Vendored Sparkle
 
-Download Sparkle tools from https://github.com/sparkle-project/Sparkle/releases
+`client_generic/MacBuild/Frameworks/Sparkle.framework` is an untouched copy from the official
+release archive, still carrying upstream's ad-hoc signature. Never re-sign it in the source
+tree: `xcodebuild -exportArchive` signs the copy inside the app, `build.py` signs the helpers
+in the screensaver's copy (the screensaver build signs only the framework itself), and
+`build.py` verifies both.
 
-Extract and copy to `client_generic/MacBuild/bin/`:
-- `generate_appcast` - generates appcast.xml with signatures
-- `sign_update` - signs update archives
-- `generate_keys` - generates EdDSA key pair (one-time use)
+`client_generic/MacBuild/bin/generate_appcast` comes from the same archive. `release.py` uses
+only this copy to write and sign the appcast. After it changes, macOS asks once more to let it
+read `Sparkle EdDSA Key` from the Keychain.
+
+| Version | Archive | sha256 |
+|---|---|---|
+| 2.10.1 | `Sparkle-2.10.1.tar.xz` | `1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27` |
+
+Sparkle 2.10 needs macOS 12.0 or later. To check the tracked copies, or to update them (then
+change the row above):
+
+```bash
+V=2.10.1; T=$(mktemp -d)
+gh release download $V --repo sparkle-project/Sparkle --pattern "Sparkle-$V.tar.xz" --dir $T
+shasum -a 256 $T/Sparkle-$V.tar.xz     # must match the table and the digest on the release page
+mkdir $T/x && tar -xJf $T/Sparkle-$V.tar.xz -C $T/x
+diff -r --no-dereference $T/x/Sparkle.framework client_generic/MacBuild/Frameworks/Sparkle.framework   # check: no output
+cmp $T/x/bin/generate_appcast client_generic/MacBuild/bin/generate_appcast                          # check: no output
+rsync -a --delete $T/x/Sparkle.framework/ client_generic/MacBuild/Frameworks/Sparkle.framework/      # update
+cp -p $T/x/bin/generate_appcast client_generic/MacBuild/bin/generate_appcast                         # update
+```
+
+After an update, run the release build and a self-update test: build with a version below the
+published one (`./build.py -r -v 0.16.0`, no `-g`), install it in `/Applications`, and confirm
+it updates itself.
 
 ### EdDSA Key Pair
 
@@ -727,7 +752,7 @@ Sparkle uses EdDSA (Ed25519) signatures to verify updates are authentic.
 To generate a new key pair (only if needed):
 ```bash
 cd client_generic/MacBuild
-./bin/generate_keys
+/path/to/Sparkle-X.Y.Z/bin/generate_keys
 ```
 
 This will:

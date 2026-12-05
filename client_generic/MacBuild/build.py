@@ -523,27 +523,55 @@ def check_submodules() -> None:
         sys.exit(1)
 
 
-def verify_sparkle_signing(config: BuildConfig, exported_app: Path) -> None:
-    """Fail the build unless the exported app's Sparkle is signed for distribution.
+SPARKLE_HELPERS = [
+    "Versions/B/XPCServices/Installer.xpc",
+    "Versions/B/XPCServices/Downloader.xpc",
+    "Versions/B/Autoupdate",
+    "Versions/B/Updater.app",
+]
+
+
+def sign_screensaver_sparkle(config: BuildConfig, screensaver: Path) -> None:
+    """Sign the screensaver's Sparkle helpers with our Developer ID.
+
+    The vendored Sparkle.framework is upstream's, ad-hoc signed. Building the
+    screensaver signs the framework itself but not the helpers nested in it,
+    and nothing later does (the app's own copy is signed by the export step),
+    so Apple refuses to notarize the .saver. Sign inside out, as Sparkle
+    documents, then re-seal the framework and the screensaver around them.
+    """
+    sparkle = screensaver / "Contents/Frameworks/Sparkle.framework"
+    if not sparkle.exists():
+        print_red(f"Sparkle.framework not found in {screensaver}")
+        sys.exit(1)
+
+    print_yellow("Signing Sparkle helpers in the screensaver...")
+    sign = ['codesign', '--force', '--sign', config.developer_id_cert, '--timestamp']
+    for helper in SPARKLE_HELPERS:
+        cmd = sign + ['--options', 'runtime']
+        if helper.endswith("Downloader.xpc"):
+            cmd.append('--preserve-metadata=entitlements')
+        run_command(cmd + [str(sparkle / helper)])
+    run_command(sign + ['--options', 'runtime', str(sparkle)])
+    run_command(sign + ['--preserve-metadata=identifier,entitlements,flags', str(screensaver)])
+
+
+def verify_sparkle_signing(config: BuildConfig, bundle: Path) -> None:
+    """Fail the build unless the Sparkle in an app or screensaver is signed for distribution.
 
     The vendored Frameworks/Sparkle.framework is never re-signed in the source
     tree (that dirtied git on every release build, #662); the export step signs
-    the embedded copy. A helper without our Developer ID signature and hardened
-    runtime would ship an app that can't update itself, so check here.
+    the app's copy and sign_screensaver_sparkle the screensaver's. A helper
+    without our Developer ID signature and hardened runtime fails notarization,
+    or ships an app that can't update itself, so check here.
     """
-    sparkle = exported_app / "Contents/Frameworks/Sparkle.framework"
+    sparkle = bundle / "Contents/Frameworks/Sparkle.framework"
     if not sparkle.exists():
-        print_red(f"Sparkle.framework not found in {exported_app}")
+        print_red(f"Sparkle.framework not found in {bundle}")
         sys.exit(1)
 
-    print_yellow("Verifying Sparkle.framework signing in exported app...")
-    components = [
-        sparkle / "Versions/B/XPCServices/Installer.xpc",
-        sparkle / "Versions/B/XPCServices/Downloader.xpc",
-        sparkle / "Versions/B/Updater.app",
-        sparkle / "Versions/B/Autoupdate",
-        sparkle,
-    ]
+    print_yellow(f"Verifying Sparkle.framework signing in {bundle.name}...")
+    components = [sparkle / helper for helper in SPARKLE_HELPERS] + [sparkle]
     failed = False
     for component in components:
         problems = distribution_signing_problems(component, config.team_id)
@@ -558,7 +586,7 @@ def verify_sparkle_signing(config: BuildConfig, exported_app: Path) -> None:
         print_red("  Sparkle.framework fails codesign --verify --deep --strict")
 
     if failed:
-        print_red("Sparkle.framework in the exported app is not signed for distribution")
+        print_red(f"Sparkle.framework in {bundle.name} is not signed for distribution")
         sys.exit(1)
     print_green("Sparkle.framework signing verified")
 
@@ -608,6 +636,8 @@ def step1_build_screensaver(config: BuildConfig) -> Path:
 
     # Verify code signing for Release builds
     if config.release:
+        sign_screensaver_sparkle(config, screensaver_path)
+        verify_sparkle_signing(config, screensaver_path)
         print_yellow("Verifying code signature...")
         if verify_signature(str(screensaver_path)):
             print_green("Code signature verified")
