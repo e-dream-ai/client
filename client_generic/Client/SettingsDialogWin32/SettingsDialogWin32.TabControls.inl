@@ -1,100 +1,99 @@
-// sectionHeight/panelGap trimmed from the macOS XIB (190/8) so the View-Help footer row
-// stays inside the dialog's content region at 150% Windows display scaling
-// (where the dialog window itself is clamped to the host viewport height).
-const float sectionHeight = S(160.f);
+// Two columns split by a vertical divider. The left one runs the full height: the keys
+// and the web remote, its button at the bottom. The right one is split in two: the
+// playlist browser above, the help page below.
 const float panelGap = S(4.f);
 const float panelInnerPadding = S(8.f);
 const float buttonWidth = S(170.f);
 const float buttonHeight = S(30.f);
-const float footerRowHeight = S(34.f);
+const float buttonBottomMargin = S(10.f);
 const float dividerWidth = S(1.f);
 const ImVec4 sectionDividerColor = Palette().sectionDivider;
 
-const float controlsFontScale = 14.0f / 17.0f;
-ImGui::SetWindowFontScale(controlsFontScale); // Match macOS controls-tab text and button sizing.
-
+const float rowStartX = ImGui::GetCursorPosX();
 const float rowStartY = ImGui::GetCursorPosY();
 const float availWidth = ImGui::GetContentRegionAvail().x;
 const float panelWidth = (availWidth - (panelGap * 2.f) - dividerWidth) * 0.5f;
+const float dividerX = rowStartX + panelWidth + panelGap;
+const float rightX = dividerX + dividerWidth + panelGap;
+// The columns run down to the dialog's footer line, which sits one item spacing below
+// the bottom of the content region we are drawing in.
+const float bottomLineY = ImGui::GetWindowHeight() + ImGui::GetStyle().ItemSpacing.y;
+const float columnBottomY = bottomLineY - panelGap;
 
-auto drawControlPanel = [&](const char* panelId, const char* bodyText, const char* buttonLabel, const char* url,
-                            bool showPlaylistIcon) {
-    ImGui::BeginChild(panelId, ImVec2(panelWidth, sectionHeight), false,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+// Left column: the keys, then the web remote and its button.
+ImGui::SetCursorPos(ImVec2(rowStartX + panelInnerPadding, rowStartY + panelInnerPadding));
+ImGui::PushTextWrapPos(rowStartX + panelWidth - panelInnerPadding);
+ImGui::TextWrapped("%s",
+                   "Left and Right arrows go back and forward. Up likes a dream, helping us learn what "
+                   "the audience loves. Down dislikes it, and you'll never see it again.");
+ImGui::Spacing();
+ImGui::SetCursorPosX(rowStartX + panelInnerPadding);
+ImGui::TextWrapped("%s",
+                   "Use the A and D keys to adjust the speed of playback. Press F1 to see more keyboard "
+                   "controls. You can also interact with the remote control installed on your phone, "
+                   "or from a web browser:");
+ImGui::PopTextWrapPos();
+
+ImGui::SetCursorPos(ImVec2(rowStartX + (panelWidth - buttonWidth) * 0.5f,
+                           columnBottomY - buttonBottomMargin - buttonHeight));
+if (ImGui::Button("Open web remote", ImVec2(buttonWidth, buttonHeight)))
+    PlatformUtils::OpenURLExternally(kUrlWebRemote);
+
+// Right column, top: the playlist browser, as tall as its text and button need.
+const char* playlistText =
+    "Change your dreams by selecting a playlist from the browser. Click the button on a "
+    "thumbnail to start that playlist.";
+const bool showPlaylistIcon = g_srvPlaylistIcon && g_texPlaylistIconW > 0 && g_texPlaylistIconH > 0;
+const float playlistIconW = S(41.f);
+const float playlistIconH = S(44.f);
+float playlistWrapPos = panelWidth - panelInnerPadding;
+if (showPlaylistIcon)
+    playlistWrapPos -= (playlistIconW + S(8.f));
+const float playlistTextH =
+    ImGui::CalcTextSize(playlistText, nullptr, false, playlistWrapPos - panelInnerPadding).y;
+const float sectionHeight = panelInnerPadding + playlistTextH + ImGui::GetStyle().ItemSpacing.y +
+                            buttonHeight + buttonBottomMargin;
+ImGui::SetCursorPos(ImVec2(rightX, rowStartY));
+ImGui::BeginChild("controls_playlist_panel", ImVec2(panelWidth, sectionHeight), false,
+                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+{
     ImGui::SetCursorPos(ImVec2(panelInnerPadding, panelInnerPadding));
-    float textWrapPos = panelWidth - panelInnerPadding;
-    if (showPlaylistIcon && g_srvPlaylistIcon && g_texPlaylistIconW > 0 && g_texPlaylistIconH > 0)
-        textWrapPos -= (S(41.f) + S(8.f));
-    ImGui::PushTextWrapPos(textWrapPos);
-    ImGui::TextWrapped("%s", bodyText);
+    ImGui::PushTextWrapPos(playlistWrapPos);
+    ImGui::TextWrapped("%s", playlistText);
     ImGui::PopTextWrapPos();
 
-    if (showPlaylistIcon && g_srvPlaylistIcon && g_texPlaylistIconW > 0 && g_texPlaylistIconH > 0)
+    if (showPlaylistIcon)
     {
-        const float iconW = S(41.f);
-        const float iconH = S(44.f);
-        const float iconX = panelWidth - iconW - S(6.f);
-        const float iconY = S(32.f);
-        ImGui::SetCursorPos(ImVec2(iconX, iconY));
-        ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(g_srvPlaylistIcon)), ImVec2(iconW, iconH));
+        ImGui::SetCursorPos(ImVec2(panelWidth - playlistIconW - S(6.f), S(32.f)));
+        ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(g_srvPlaylistIcon)),
+                     ImVec2(playlistIconW, playlistIconH));
     }
 
-    const float buttonX = (panelWidth - buttonWidth) * 0.5f;
-    const float buttonY = sectionHeight - buttonHeight - S(10.f);
-    ImGui::SetCursorPos(ImVec2(buttonX, buttonY));
-    if (ImGui::Button(buttonLabel, ImVec2(buttonWidth, buttonHeight)))
-        PlatformUtils::OpenURLExternally(url);
-    ImGui::EndChild();
-};
-
-drawControlPanel("controls_remote_panel",
-                 "Use the A and D keys to adjust the speed of playback. Press F1 to see more keyboard controls. You can also interact with the remote control installed on your phone, or from a web browser:",
-                 "Open web remote", kUrlWebRemote, false);
-
-ImGui::SameLine(0.f, panelGap);
-ImGui::BeginGroup();
-{
-    const ImVec2 dividerTop = ImGui::GetCursorScreenPos();
-    ImGui::Dummy(ImVec2(dividerWidth, sectionHeight));
-    const ImVec2 dividerBottom(dividerTop.x, dividerTop.y + sectionHeight);
-    ImGui::GetWindowDrawList()->AddLine(dividerTop, dividerBottom,
-                                        ImGui::GetColorU32(sectionDividerColor), dividerWidth);
+    ImGui::SetCursorPos(ImVec2((panelWidth - buttonWidth) * 0.5f,
+                               sectionHeight - buttonHeight - buttonBottomMargin));
+    if (ImGui::Button("Open playlist browser", ImVec2(buttonWidth, buttonHeight)))
+        PlatformUtils::OpenURLExternally(kUrlPlaylists);
 }
-ImGui::EndGroup();
+ImGui::EndChild();
 
-ImGui::SameLine(0.f, panelGap);
-drawControlPanel("controls_playlist_panel",
-                 "Change your dreams by selecting a playlist from the browser. Click the button on a thumbnail to start that playlist.",
-                 "Open playlist browser", kUrlPlaylists, true);
+// The dividers: vertical between the columns, horizontal across the right column.
+const float rightLineY = rowStartY + sectionHeight + panelGap;
+{
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 wPos = ImGui::GetWindowPos();
+    const ImU32 col = ImGui::GetColorU32(sectionDividerColor);
+    // The vertical divider runs past the bottom of this region toward the footer line,
+    // so widen the clip rect to reach it.
+    dl->PushClipRect(wPos, ImVec2(wPos.x + ImGui::GetWindowWidth(), wPos.y + bottomLineY), false);
+    dl->AddLine(ImVec2(wPos.x + dividerX, wPos.y + rowStartY),
+                ImVec2(wPos.x + dividerX, wPos.y + columnBottomY), col, dividerWidth);
+    dl->AddLine(ImVec2(wPos.x + rightX, wPos.y + rightLineY),
+                ImVec2(wPos.x + ImGui::GetWindowWidth(), wPos.y + rightLineY), col, 1.f);
+    dl->PopClipRect();
+}
 
-ImGui::SetCursorPosY(rowStartY + sectionHeight + panelGap);
-ImGui::PushStyleColor(ImGuiCol_Separator, sectionDividerColor);
-ImGui::Separator();
-ImGui::PopStyleColor();
-ImGui::SetCursorPosY(ImGui::GetCursorPosY() + panelGap);
-
-const float footerStartX = ImGui::GetCursorPosX();
-const float footerStartY = ImGui::GetCursorPosY();
-const float footerAvailWidth = ImGui::GetContentRegionAvail().x;
-const float footerGap = S(12.f);
-const char* footerLabel = "For more controls and explanation:";
-
-ImGui::SetWindowFontScale(16.0f / 17.0f);
-const ImVec2 footerLabelSize = ImGui::CalcTextSize(footerLabel);
-ImGui::SetWindowFontScale(controlsFontScale);
-
-const float footerGroupWidth = footerLabelSize.x + footerGap + buttonWidth;
-const float footerGroupStartX = footerStartX + (footerAvailWidth - footerGroupWidth) * 0.5f;
-const float footerTextY = footerStartY + (footerRowHeight - footerLabelSize.y) * 0.5f;
-const float footerButtonY = footerStartY + (footerRowHeight - buttonHeight) * 0.5f;
-
-ImGui::SetWindowFontScale(16.0f / 17.0f);
-ImGui::SetCursorPos(ImVec2(footerGroupStartX, footerTextY));
-ImGui::TextUnformatted(footerLabel);
-ImGui::SetWindowFontScale(controlsFontScale);
-
-ImGui::SetCursorPos(ImVec2(footerGroupStartX + footerLabelSize.x + footerGap, footerButtonY));
-if (ImGui::Button("View Help Page", ImVec2(buttonWidth, buttonHeight)))
+// Right column, bottom: the help page, centered between its line and the footer line.
+const float helpCenterY = (rightLineY + 1.f + bottomLineY) * 0.5f;
+ImGui::SetCursorPos(ImVec2(rightX + (panelWidth - buttonWidth) * 0.5f, helpCenterY - (buttonHeight * 0.5f)));
+if (ImGui::Button("Open help page", ImVec2(buttonWidth, buttonHeight)))
     PlatformUtils::OpenURLExternally(kUrlHelp);
-
-ImGui::SetWindowFontScale(1.0f);

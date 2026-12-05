@@ -602,7 +602,10 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
     {
         const float buttonRowHeight = S(44.f);
         const float footerHeight = buttonRowHeight + versionLineHeight;
-        const float separatorReserve = ImGui::GetStyle().ItemSpacing.y + S(2.f);
+        // Between the content child and the footer: the child's item spacing, the 1 px
+        // separator, then its item spacing. Short of that, the footer clips the version
+        // line's descenders.
+        const float separatorReserve = 2.f * ImGui::GetStyle().ItemSpacing.y + 1.f;
         float contentHeight = ImGui::GetContentRegionAvail().y - footerHeight - separatorReserve;
         if (contentHeight < S(120.f))
             contentHeight = S(120.f);
@@ -689,15 +692,15 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
             const float buttonY = rowCenterY - (closeButtonHeight * 0.5f);
             const float closeX = originX + contentWidth - closeButtonWidth;
 
-            // Cancel closes without saving; OK saves, on only when a setting changed (#603).
+            // Cancel closes without saving; OK saves, or just closes when nothing changed
+            // (#603).
             ImGui::SetCursorPos(ImVec2(closeX - closeButtonWidth - buttonGap, buttonY));
             if (ImGui::Button("Cancel", ImVec2(closeButtonWidth, closeButtonHeight)))
                 CloseDialog(false);
 
             // Once signed in, OK is the default button (blue, Return); while signed out,
             // Send Code / Validate on the Account tab hold that role.
-            const bool changed = SettingsChanged();
-            const bool closeIsDefault = EDreamClient::IsLoggedIn() && changed;
+            const bool closeIsDefault = EDreamClient::IsLoggedIn();
             if (closeIsDefault)
             {
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 1.00f, 1.00f));
@@ -708,10 +711,13 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
                     ImGui::PushFont(g_boldUiFont);
             }
             ImGui::SetCursorPos(ImVec2(closeX, buttonY));
-            ImGui::BeginDisabled(!changed);
             if (ImGui::Button("OK", ImVec2(closeButtonWidth, closeButtonHeight)))
-                OkPressed();
-            ImGui::EndDisabled();
+            {
+                if (SettingsChanged())
+                    OkPressed();
+                else
+                    CloseDialog(false);
+            }
             if (closeIsDefault)
             {
                 if (g_boldUiFont)

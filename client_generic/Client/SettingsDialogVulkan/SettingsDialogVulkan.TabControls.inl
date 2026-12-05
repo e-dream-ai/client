@@ -5,7 +5,6 @@ const float panelGap = S(4.f);
 const float panelInnerPadding = S(8.f);
 const float buttonWidth = S(170.f);
 const float buttonHeight = S(30.f);
-const float footerRowHeight = S(40.f);
 const float dividerWidth = S(1.f);
 const float iconSize = S(44.f);
 const ImVec4 sectionDividerColor = Palette().sectionDivider;
@@ -60,13 +59,17 @@ drawControlPanel("controls_playlist_panel",
                  "Open playlist browser", kUrlPlaylists, DialogImage("play-playlist.png", iconSize));
 
 ImGui::SetCursorPosY(rowStartY + sectionHeight + panelGap);
+const float topLineY = ImGui::GetCursorPosY();
 ImGui::PushStyleColor(ImGuiCol_Separator, sectionDividerColor);
 ImGui::Separator();
 ImGui::PopStyleColor();
-ImGui::SetCursorPosY(ImGui::GetCursorPosY() + panelGap);
 
+// Center the footer row between this tab's line and the dialog's footer line, which
+// sits one item spacing below the bottom of the content region we are drawing in.
+const float bottomLineY = ImGui::GetWindowHeight() + ImGui::GetStyle().ItemSpacing.y;
 const float footerStartX = ImGui::GetCursorPosX();
-const float footerStartY = ImGui::GetCursorPosY();
+const float footerStartY = topLineY + S(1.f);
+const float footerRowHeight = bottomLineY - footerStartY;
 const float footerAvailWidth = ImGui::GetContentRegionAvail().x;
 const float footerGap = S(12.f);
 const char* footerLabel = "For more controls and explanation:";

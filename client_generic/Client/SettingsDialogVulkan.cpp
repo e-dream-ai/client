@@ -335,7 +335,10 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
     {
         const float buttonRowHeight = S(44.f);
         const float footerHeight    = buttonRowHeight + versionLineHeight;
-        const float separatorReserve = ImGui::GetStyle().ItemSpacing.y + S(2.f);
+        // Between the content child and the footer: the child's item spacing, the 1 px
+        // separator, then its item spacing. Short of that, the footer clips the version
+        // line's descenders.
+        const float separatorReserve = 2.f * ImGui::GetStyle().ItemSpacing.y + 1.f;
         float contentHeight = ImGui::GetContentRegionAvail().y - footerHeight - separatorReserve;
         if (contentHeight < S(120.f)) contentHeight = S(120.f);
 
