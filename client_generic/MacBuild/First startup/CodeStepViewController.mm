@@ -64,9 +64,9 @@
 
 - (IBAction)verifyButtonClicked:(id)sender {
     /*
-    // Auto move to thanks step
+    // Auto move to tips step
     StartupWindowController *windowController = (StartupWindowController *)self.view.window.windowController;
-    [windowController showThanksStep];
+    [windowController showTipsStep];
     */
      
     NSString *code = self.otpTextField.stringValue;
@@ -107,10 +107,14 @@
                 // Notify that we've signed in
                 EDreamClient::DidSignIn();
                 
-                // Move to thanks step
+                // Move to tips step
                 StartupWindowController *windowController = (StartupWindowController *)self.view.window.windowController;
-                [windowController showThanksStep];
+                [windowController showTipsStep];
             } else {
+                // Under the field goes one short line, as on Windows; the alert has the advice.
+                NSString *brief = validateResult.message.empty()
+                    ? nil : [NSString stringWithUTF8String:validateResult.message.c_str()];
+                [self showError:brief.length > 0 ? brief : @"Sign-in failed."];
                 [self showValidationFailurePopupForResult:validateResult];
                 [self.view.window makeFirstResponder:self.otpTextField];
             }
@@ -121,6 +125,7 @@
 - (void)showError:(NSString *)error {
     if (self.errorLabel) {
         self.errorLabel.stringValue = error;
+        self.errorLabel.textColor = NSColor.systemRedColor;
         self.errorLabel.hidden = NO;
     } else {
         // Fallback to alert if no error label

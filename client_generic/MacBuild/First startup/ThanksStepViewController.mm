@@ -23,22 +23,6 @@
     // Do view setup here.
 }
 
-- (IBAction)openRemote:(id)sender {
-#ifdef STAGE
-    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://stage.infinidream.ai/rc"]];
-#else
-    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://alpha.infinidream.ai/rc"]];
-#endif
-}
-
-- (IBAction)openPlaylistBrowser:(id)sender {
-#ifdef STAGE
-    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://stage.infinidream.ai/playlists"]];
-#else
-    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://alpha.infinidream.ai/playlists"]];
-#endif
-}
-
 - (IBAction)closeModal:(id)sender {
     // Save the screensaver installation and keep enabled preferences
     BOOL installScreensaver = (self.installAndEnableScreensaver.state == NSControlStateValueOn);

@@ -121,6 +121,7 @@
 - (void)showError:(NSString *)error {
     if (self.errorLabel) {
         self.errorLabel.stringValue = error;
+        self.errorLabel.textColor = NSColor.systemRedColor;
         self.errorLabel.hidden = NO;
     } else {
         // Fallback to alert if no error label
