@@ -64,9 +64,9 @@
 
 - (IBAction)verifyButtonClicked:(id)sender {
     /*
-    // Auto move to thanks step
+    // Auto move to tips step
     StartupWindowController *windowController = (StartupWindowController *)self.view.window.windowController;
-    [windowController showThanksStep];
+    [windowController showTipsStep];
     */
      
     NSString *code = self.otpTextField.stringValue;
@@ -107,9 +107,9 @@
                 // Notify that we've signed in
                 EDreamClient::DidSignIn();
                 
-                // Move to thanks step
+                // Move to tips step
                 StartupWindowController *windowController = (StartupWindowController *)self.view.window.windowController;
-                [windowController showThanksStep];
+                [windowController showTipsStep];
             } else {
                 [self showValidationFailurePopupForResult:validateResult];
                 [self.view.window makeFirstResponder:self.otpTextField];

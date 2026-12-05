@@ -8,6 +8,7 @@
 #import "StartupWindowController.h"
 #import "EmailStepViewController.h"
 #import "CodeStepViewController.h"
+#import "TipsStepViewController.h"
 #import "ThanksStepViewController.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -31,6 +32,7 @@
 @property (weak) IBOutlet NSView *containerView;
 @property (strong) EmailStepViewController *emailStepVC;
 @property (strong) CodeStepViewController *codeStepVC;
+@property (strong) TipsStepViewController *tipsStepVC;
 @property (strong) ThanksStepViewController *thanksStepVC;
 @property (strong) NSViewController *currentStepVC;
 @property (weak) IBOutlet NSButton *skipButton;
@@ -62,6 +64,7 @@
 
     self.emailStepVC = [[EmailStepViewController alloc] init];
     self.codeStepVC = [[CodeStepViewController alloc] init];
+    self.tipsStepVC = [[TipsStepViewController alloc] init];
     self.thanksStepVC = [[ThanksStepViewController alloc] init];
 
     // Show first step
@@ -167,6 +170,12 @@
 - (void)showCodeStep {
     [self.codeStepVC resetVerificationInput];
     [self switchToViewController:self.codeStepVC];
+}
+
+// Signed in: the two closing panels (tips, then screensaver and updates).
+- (void)showTipsStep {
+    [_skipButton setHidden:true];
+    [self switchToViewController:self.tipsStepVC];
 }
 
 - (void)showThanksStep {

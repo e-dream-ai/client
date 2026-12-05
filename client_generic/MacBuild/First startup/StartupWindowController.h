@@ -12,6 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)showEmailStep;
 - (void)showCodeStep;
+- (void)showTipsStep;
 - (void)showThanksStep;
 
 @end
