@@ -37,16 +37,18 @@ constexpr const char* kUrlWebRemote     = "https://alpha.infinidream.ai/rc";
 constexpr const char* kUrlPlaylists     = "https://alpha.infinidream.ai/playlists";
 #endif
 
-// Narrower card — closer to the settings dialog footprint (S(541)×S(390)).
-// Height is slightly larger than original to accommodate S(20) tips text.
-constexpr float kDesignWinW = 700.f;
-constexpr float kDesignWinH = 620.f;
-constexpr float kLogoDisplay = 120.f;
+// As StartupWindowController.xib: 720x490 (#870).
+// Header 128, then a body of ~294 on the sign-in steps (above the Skip row) and ~326 after.
+constexpr float kDesignWinW = 720.f;
+constexpr float kDesignWinH = 490.f;
+constexpr float kLogoDisplay = 96.f;
+constexpr float kLogoInset = 24.f; // from the top and left edges
+constexpr float kHeaderToBody = 8.f;
 
 constexpr float kEmailStepPanelW  = 571.f;
 constexpr float kEmailStepPanelH  = 268.f;
-constexpr float kCodeStepPanelW   = 509.f;
-constexpr float kCodeStepPanelH   = 330.f;
+constexpr float kCodeStepPanelW   = 571.f; // as the email step
+constexpr float kCodeStepPanelH   = 274.f;
 constexpr float kEmailPromptL     = 45.f;
 constexpr float kEmailMarginL     = 47.f;
 constexpr float kEmailFieldW      = 364.f;
@@ -56,33 +58,36 @@ constexpr float kEmailPromptOffsetY  = 30.f;
 constexpr float kEmailRowOffsetY     = 115.f;
 constexpr float kEmailErrorOffsetY   = 151.f;
 constexpr float kEmailCreateBtnOffsetY = 172.f;
-constexpr float kCodeInstrOffsetY  = 16.f;
-constexpr float kCodeOtpOffsetY    = 90.f;
-// OTP field is S(36 font) + 2×S(10 padding) = S(56) tall; start + height + gap = 152.
-constexpr float kCodeAfterOtpY     = 152.f;
-constexpr float kCodeVerifyW       = 150.f;
-constexpr float kCodeTryAgainW     = 120.f;
+// Code step: the prompt (two lines), then the field and Verify on one centered row, then
+// one line for an error, then Start over.
+constexpr float kCodeStepTopGap    = 14.f;
+constexpr float kCodeInstrOffsetY  = 20.f;
+constexpr float kCodePromptToRow   = 12.f;
+constexpr float kCodeRowGap        = 32.f;  // field to Verify
+constexpr float kCodeVerifyW       = 150.f; // fits "Verifying..." too
+constexpr float kCodeErrorGap      = 10.f;  // field to the error
+constexpr float kCodeErrorH        = 34.f;  // kept for the error, shown or not
+constexpr float kCodeStartOverW    = 120.f;
 
-constexpr float kThanksPanelW      = 660.f;
+// The closing panel, as on Windows: "All set" with two tips side by side, then Dream on!.
+constexpr float kThanksPanelW      = 667.f;
 constexpr float kThanksOuterPad    = 20.f;
 constexpr float kThanksColGap      = 20.f;
 constexpr float kThanksTitleTop    = 2.f;
 constexpr float kThanksTitleToGrid = 8.f;
 constexpr float kThanksTextToBtn   = 14.f;  // gap from the taller top-row copy to its button
-constexpr float kThanksRowBotH     = 132.f;
-constexpr float kThanksHSepGap     = 5.f;
-constexpr float kThanksHSepH       = 1.f;
 constexpr float kThanksCellPad     = 6.f;
 constexpr float kThanksImgTop      = 10.f;
 constexpr float kThanksImgTrail    = 6.f;
 constexpr float kThanksTextImgGap  = 12.f;
 constexpr float kThanksPlaylistImg = 52.f;
 constexpr float kThanksBtnBottom   = 14.f; // matches kThanksTextToBtn above the buttons
+constexpr float kThanksDreamOnGap  = 24.f; // from the tips row to Dream on!
 constexpr float kThanksBottomPad   = 4.f;
 constexpr float kThanksOpenRemoteBtnW   = 186.f;
 constexpr float kThanksOpenPlaylistBtnW = 224.f;
 constexpr float kThanksTipsBtnH    = 28.f;
-constexpr float kThanksDreamOnMinW = 82.f;
+constexpr float kThanksDreamOnW    = 120.f;
 constexpr float kUiTextSize         = 20.f; // design-space baseline; always used as S(kUiTextSize)
 constexpr float kThanksCopyFontSize = kUiTextSize;
 constexpr float kThanksBtnFontSize  = kUiTextSize;
@@ -136,6 +141,29 @@ bool g_emailFieldBorderActive = false;
 bool g_otpFieldBorderActive   = false;
 
 // --- Helpers -----------------------------------------------------------------
+
+/// Colors of the default (accent) button. Pair with PopAccentButtonColors().
+static void PushAccentButtonColors()
+{
+    ImGui::PushStyleColor(ImGuiCol_Text,          ImVec4(1.f, 1.f, 1.f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_Button,        kMacAccentBtn);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kMacAccentBtnHov);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive,  kMacAccentBtnAct);
+    ImGui::PushStyleColor(ImGuiCol_Border,        kMacAccentBtnBorder);
+}
+
+static void PopAccentButtonColors()
+{
+    ImGui::PopStyleColor(5);
+}
+
+/// Return pressed for a panel's default button. Not while keyboard navigation has another
+/// control highlighted (Return activates that one), and not on key repeat.
+static bool DefaultButtonEnterPressed()
+{
+    if (ImGui::IsAnyItemFocused()) return false;
+    return ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+}
 
 static bool IsLikelyEmail(const char* s)
 {
@@ -204,18 +232,15 @@ static AuthDialogContent BuildSendCodeFailureDialog(const EDreamClient::SendCode
             r.message.empty() ? "Failed to send verification code." : r.message};
 }
 
+// Messages short enough for the one line under the code field: there is no alert on Linux
+// to carry more, and the server's own text can be any length.
 static AuthDialogContent BuildValidateFailureDialog(const EDreamClient::ValidateCodeResult& r)
 {
     if (r.httpCode >= 400 && r.httpCode < 500)
-        return {"Invalid Code", "Check for typos and check to be sure you have the most recent code. Try again or start over"};
+        return {"Invalid Code", "Invalid code. Check for typos, or start over for a new one."};
     if (r.httpCode >= 500)
-    {
-        std::string msg = "Try again later.";
-        if (!r.message.empty()) msg += " " + r.message;
-        return {"Server Error", msg};
-    }
-    return {"Authentication Error",
-            r.message.empty() ? "Backend is temporarily unavailable. Please try again shortly." : r.message};
+        return {"Server Error", "Server error. Try again later."};
+    return {"Authentication Error", "Can't reach the server. Try again shortly."};
 }
 
 // Inline error inside the wizard (no separate modal on Linux — just update g_errBuf).
@@ -491,20 +516,20 @@ static void DrawWizard()
     // Header
     {
         const float logoSz   = S(kLogoDisplay);
-        const float hdrH     = logoSz + S(11.f) + S(8.f);
+        const float hdrH     = S(kLogoInset) + logoSz + S(kHeaderToBody);
         const float winInnerW = ImGui::GetWindowWidth();
 
         const ImTextureID logo = DialogImage("logo.png", logoSz);
         if (logo != ImTextureID_Invalid)
         {
-            ImGui::SetCursorPos(ImVec2(S(10.f), S(11.f)));
+            ImGui::SetCursorPos(ImVec2(S(kLogoInset), S(kLogoInset)));
             ImGui::Image(logo, ImVec2(logoSz, logoSz));
         }
 
         if (g_fontHeadline) ImGui::PushFont(g_fontHeadline);
         const char* headline = "Welcome to Infinidream";
         const ImVec2 ts = ImGui::CalcTextSize(headline);
-        ImGui::SetCursorPos(ImVec2((winInnerW - ts.x) * 0.5f, S(50.f)));
+        ImGui::SetCursorPos(ImVec2((winInnerW - ts.x) * 0.5f, S(kLogoInset) + (logoSz - ts.y) * 0.5f));
         ImGui::TextUnformatted(headline);
         if (g_fontHeadline) ImGui::PopFont();
 
@@ -637,28 +662,36 @@ static void DrawWizard()
     // ---- Step 1: OTP --------------------------------------------------------
     else if (g_wizardStep == 1)
     {
+        // Laid out like the email step: the field and its default button on one row, then
+        // the error (if any), then the way back.
         g_emailFieldBorderActive = false;
         const ImVec2 bodyAvail = ImGui::GetContentRegionAvail();
-        ImGui::Dummy(ImVec2(0.f, S(6.f)));
+        ImGui::Dummy(ImVec2(0.f, S(kCodeStepTopGap)));
         float stepPadX = (bodyAvail.x - S(kCodeStepPanelW)) * 0.5f;
         if (stepPadX > 0.f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + stepPadX);
         ImGui::BeginChild("codeStep", ImVec2(S(kCodeStepPanelW), S(kCodeStepPanelH)),
                           ImGuiChildFlags_None,
                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
 
-        ImGui::SetCursorPos(ImVec2(S(38.f), S(kCodeInstrOffsetY)));
+        ImGui::SetCursorPos(ImVec2(S(kEmailPromptL), S(kCodeInstrOffsetY)));
         if (g_fontTitle) ImGui::PushFont(g_fontTitle);
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + S(434.f));
+        ImGui::PushTextWrapPos(S(kCodeStepPanelW) - S(kEmailPromptL));
         ImGui::TextUnformatted("Check your email for a one-time code, and enter it below.");
         ImGui::PopTextWrapPos();
         if (g_fontTitle) ImGui::PopFont();
+        const float rowY = ImGui::GetCursorPosY() + S(kCodePromptToRow);
+
+        const bool busy      = g_validateBusy.load(std::memory_order_acquire);
+        const bool canVerify = std::strlen(g_codeBuf) == 6 && !busy;
 
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(10.f), S(10.f)));
         if (g_fontOtp) ImGui::PushFont(g_fontOtp);
 
-        const float otpTextW   = ImGui::CalcTextSize("000000").x;
-        const float otpInputW  = otpTextW + ImGui::GetStyle().FramePadding.x * 2.f;
-        ImGui::SetCursorPos(ImVec2((S(kCodeStepPanelW) - otpInputW) * 0.5f, S(kCodeOtpOffsetY)));
+        const float otpTextW  = ImGui::CalcTextSize("000000").x;
+        const float otpInputW = otpTextW + ImGui::GetStyle().FramePadding.x * 2.f;
+        const float otpInputH = ImGui::GetFrameHeight();
+        const float rowX = (S(kCodeStepPanelW) - (otpInputW + S(kCodeRowGap) + S(kCodeVerifyW))) * 0.5f;
+        ImGui::SetCursorPos(ImVec2(rowX, rowY));
         ImGui::PushItemWidth(otpInputW);
         bool otpEnter = false;
         {
@@ -684,48 +717,21 @@ static void DrawWizard()
         ImGui::PopItemWidth();
         StripNonDigits(g_codeBuf, sizeof g_codeBuf);
 
-        const bool busy = g_validateBusy.load(std::memory_order_acquire);
-
-        // Flow layout below OTP: error (if any) pushes buttons down naturally.
-        ImGui::SetCursorPosY(S(kCodeAfterOtpY));
-        if (g_errBuf[0] != '\0')
-        {
-            if (g_fontButton) ImGui::PushFont(g_fontButton);
-            ImGui::SetCursorPosX(S(18.f));
-            ImGui::PushTextWrapPos(S(18.f) + S(473.f));
-            ImGui::TextColored(g_sheetIsDark ? kErrorTextDark : kErrorText, "%s", g_errBuf);
-            ImGui::PopTextWrapPos();
-            if (g_fontButton) ImGui::PopFont();
-            ImGui::Dummy(ImVec2(0.f, S(12.f)));
-        }
-        else
-        {
-            ImGui::Dummy(ImVec2(0.f, S(20.f)));
-        }
-
-        const bool canVerify = std::strlen(g_codeBuf) == 6 && !busy;
-        ImGui::SetCursorPosX((S(kCodeStepPanelW) - S(kCodeVerifyW)) * 0.5f);
-        if (!canVerify || busy) ImGui::BeginDisabled();
+        // Verify: beside the field, centered on it. The label changes while verifying;
+        // the "###" id keeps it the same button.
+        ImGui::SetCursorPos(ImVec2(rowX + otpInputW + S(kCodeRowGap),
+                                   rowY + (otpInputH - S(36.f)) * 0.5f));
+        if (!canVerify) ImGui::BeginDisabled();
         if (g_fontButton) ImGui::PushFont(g_fontButton);
-        ImGui::PushStyleColor(ImGuiCol_Button,        kMacAccentBtn);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kMacAccentBtnHov);
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive,  kMacAccentBtnAct);
-        ImGui::PushStyleColor(ImGuiCol_Border,        kMacAccentBtnBorder);
-        ImGui::PushStyleColor(ImGuiCol_Text,          ImVec4(1.f, 1.f, 1.f, 1.f));
-        const bool verifyClicked = ImGui::Button("Verify code", ImVec2(S(kCodeVerifyW), S(36.f)));
-        ImGui::PopStyleColor(5);
+        PushAccentButtonColors();
+        const bool verifyClicked =
+            ImGui::Button(busy ? "Verifying...###verify" : "Verify code###verify",
+                          ImVec2(S(kCodeVerifyW), S(36.f)));
+        PopAccentButtonColors();
         if (g_fontButton) ImGui::PopFont();
-        if (!canVerify || busy) ImGui::EndDisabled();
+        if (!canVerify) ImGui::EndDisabled();
 
-        if (busy)
-        {
-            ImGui::SameLine(0.f, S(12.f));
-            if (g_fontButton) ImGui::PushFont(g_fontButton);
-            ImGui::TextDisabled("Verifying...");
-            if (g_fontButton) ImGui::PopFont();
-        }
-
-        if ((verifyClicked || otpEnter) && canVerify && !busy)
+        if ((verifyClicked || otpEnter) && canVerify)
         {
             g_errBuf[0] = '\0';
             std::string codeCopy(g_codeBuf);
@@ -739,10 +745,22 @@ static void DrawWizard()
             }).detach();
         }
 
-        ImGui::Dummy(ImVec2(0.f, S(8.f)));
-        ImGui::SetCursorPosX((S(kCodeStepPanelW) - S(kCodeTryAgainW)) * 0.5f);
+        // One line for the error, centered under the row. Start over keeps its place.
+        const float errY = rowY + otpInputH + S(kCodeErrorGap);
+        const float startOverY = errY + S(kCodeErrorH);
+        if (g_errBuf[0] != '\0')
+        {
+            if (g_fontButton) ImGui::PushFont(g_fontButton);
+            const float errW = ImGui::CalcTextSize(g_errBuf).x;
+            ImGui::SetCursorPos(ImVec2((std::max)(0.f, (S(kCodeStepPanelW) - errW) * 0.5f), errY));
+            ImGui::TextColored(g_sheetIsDark ? kErrorTextDark : kErrorText, "%s", g_errBuf);
+            if (g_fontButton) ImGui::PopFont();
+        }
+
+        // Back to the email step, for another address or a new code.
+        ImGui::SetCursorPos(ImVec2((S(kCodeStepPanelW) - S(kCodeStartOverW)) * 0.5f, startOverY));
         if (g_fontButton) ImGui::PushFont(g_fontButton);
-        if (ImGui::Button("Try again", ImVec2(S(kCodeTryAgainW), S(36.f))))
+        if (ImGui::Button("Start over", ImVec2(S(kCodeStartOverW), S(36.f))))
         {
             g_wizardStep = 0;
             g_codeBuf[0] = '\0';
@@ -752,26 +770,27 @@ static void DrawWizard()
 
         ImGui::EndChild(); // codeStep
     }
-    // ---- Step 2: Thanks / tips ----------------------------------------------
+    // ---- Step 2: Signed in: two tips side by side, and Dream on! ------------
     else
     {
         g_emailFieldBorderActive = false;
         g_otpFieldBorderActive   = false;
 
-        const float bodyAvailW = ImGui::GetContentRegionAvail().x;
-        const float panelW     = bodyAvailW < S(kThanksPanelW) ? bodyAvailW : S(kThanksPanelW);
-        const float centerPad  = (bodyAvailW - panelW) * 0.5f;
-        if (centerPad > 0.f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + centerPad);
+        const ImVec2 bodyAvail = ImGui::GetContentRegionAvail();
+        const float panelW     = bodyAvail.x < S(kThanksPanelW) ? bodyAvail.x : S(kThanksPanelW);
+        const float centerPad  = (bodyAvail.x - panelW) * 0.5f;
 
         const float innerW = panelW - 2.f * S(kThanksOuterPad);
         const float colW   = (innerW - S(kThanksColGap)) * 0.5f;
+        const ImGuiWindowFlags cellFlags = ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
+                                           ImGuiWindowFlags_NoScrollWithMouse;
 
         if (g_fontTitle) ImGui::PushFont(g_fontTitle);
         const char* tipsTitle = "All set! Quick tips:";
         const ImVec2 tipsTs   = ImGui::CalcTextSize(tipsTitle);
         if (g_fontTitle) ImGui::PopFont();
 
-        // Size the top row to its copy: both buttons sit a fixed gap below the taller cell,
+        // Size the row to its copy: both buttons sit a fixed gap below the taller cell,
         // rather than pinned to the bottom of a fixed-height row (too much space above them).
         static const char kTlCopy[] =
             "Use the A and D keys to adjust the speed of playback. Press F1 to see more keyboard "
@@ -794,14 +813,17 @@ static void DrawWizard()
         const float topBtnY = topContentBottom + S(kThanksTextToBtn);
         const float rowTopH = topBtnY + S(kThanksTipsBtnH) + S(kThanksBtnBottom);
 
+        // The top gap, the title and the gap under it are items, each followed by ItemSpacing.
         const float panelH = S(kThanksTitleTop) + tipsTs.y + S(kThanksTitleToGrid) +
-                             rowTopH + S(kThanksHSepGap) + S(kThanksHSepH) +
-                             S(kThanksHSepGap) + S(kThanksRowBotH) + S(kThanksBottomPad);
+                             3.f * ImGui::GetStyle().ItemSpacing.y + rowTopH + S(kThanksDreamOnGap) +
+                             S(kThanksTipsBtnH) + S(kThanksBottomPad);
+
+        const float topPad = (bodyAvail.y - panelH) * 0.5f;
+        if (topPad > 0.f) ImGui::Dummy(ImVec2(0.f, topPad));
+        if (centerPad > 0.f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + centerPad);
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
-        ImGui::BeginChild("thanksPanel", ImVec2(panelW, panelH), ImGuiChildFlags_None,
-                          ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
-                              ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::BeginChild("tipsPanel", ImVec2(panelW, panelH), ImGuiChildFlags_None, cellFlags);
 
         ImGui::Dummy(ImVec2(0.f, S(kThanksTitleTop)));
         if (g_fontTitle) ImGui::PushFont(g_fontTitle);
@@ -817,11 +839,9 @@ static void DrawWizard()
         ImDrawList*    panelDl = ImGui::GetWindowDrawList();
         const ImU32    sepU32  = ImGui::ColorConvertFloat4ToU32(ImGui::GetStyle().Colors[ImGuiCol_Border]);
 
-        // Top-left cell
+        // Left cell
         ImGui::SetCursorPos(ImVec2(S(kThanksOuterPad), yTop));
-        ImGui::BeginChild("tl", ImVec2(colW, rowTopH), ImGuiChildFlags_None,
-                          ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
-                              ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::BeginChild("tl", ImVec2(colW, rowTopH), ImGuiChildFlags_None, cellFlags);
         {
             if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
             ImGui::SetCursorPos(ImVec2(S(kThanksCellPad), S(kThanksCellPad)));
@@ -830,8 +850,7 @@ static void DrawWizard()
             ImGui::PopTextWrapPos();
             if (g_fontThanksCopy) ImGui::PopFont();
 
-            const float btnY = topBtnY;
-            ImGui::SetCursorPos(ImVec2((colW - S(kThanksOpenRemoteBtnW)) * 0.5f, btnY));
+            ImGui::SetCursorPos(ImVec2((colW - S(kThanksOpenRemoteBtnW)) * 0.5f, topBtnY));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
             if (g_fontThanksBtn) ImGui::PushFont(g_fontThanksBtn);
             const bool openRemote =
@@ -844,11 +863,9 @@ static void DrawWizard()
         const ImVec2 tlRectMin = ImGui::GetItemRectMin();
         const ImVec2 tlRectMax = ImGui::GetItemRectMax();
 
-        // Top-right cell
+        // Right cell
         ImGui::SetCursorPos(ImVec2(S(kThanksOuterPad) + colW + S(kThanksColGap), yTop));
-        ImGui::BeginChild("tr", ImVec2(colW, rowTopH), ImGuiChildFlags_None,
-                          ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
-                              ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::BeginChild("tr", ImVec2(colW, rowTopH), ImGuiChildFlags_None, cellFlags);
         {
             if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
             ImGui::SetCursorPos(ImVec2(S(kThanksCellPad), S(kThanksCellPad)));
@@ -863,8 +880,7 @@ static void DrawWizard()
                 ImGui::Image(playlistIcon, ImVec2(S(kThanksPlaylistImg), S(kThanksPlaylistImg)));
             }
 
-            const float btnY = topBtnY;
-            ImGui::SetCursorPos(ImVec2((colW - S(kThanksOpenPlaylistBtnW)) * 0.5f, btnY));
+            ImGui::SetCursorPos(ImVec2((colW - S(kThanksOpenPlaylistBtnW)) * 0.5f, topBtnY));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
             if (g_fontThanksBtn) ImGui::PushFont(g_fontThanksBtn);
             const bool openPl =
@@ -875,84 +891,27 @@ static void DrawWizard()
         }
         ImGui::EndChild();
 
-        // Vertical separator between top cells
-        const float vSepX = tlRectMax.x + S(10.f);
+        // Vertical separator between the cells
+        const float vSepX = tlRectMax.x + S(kThanksColGap) * 0.5f;
         panelDl->AddRectFilled(ImVec2(vSepX, tlRectMin.y),
                                ImVec2(vSepX + 1.f, tlRectMin.y + rowTopH), sepU32);
 
-        // Horizontal separator
-        const float hSepTop = tlRectMax.y + S(kThanksHSepGap);
-        panelDl->AddRectFilled(ImVec2(tlRectMin.x, hSepTop),
-                               ImVec2(tlRectMin.x + innerW, hSepTop + S(kThanksHSepH)), sepU32);
-
-        const float yBot = yTop + rowTopH + S(kThanksHSepGap) + S(kThanksHSepH) + S(kThanksHSepGap);
-
-        // Bottom-left cell
-        ImGui::SetCursorPos(ImVec2(S(kThanksOuterPad), yBot));
-        ImGui::BeginChild("bl", ImVec2(colW, S(kThanksRowBotH)), ImGuiChildFlags_None,
-                          ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
-                              ImGuiWindowFlags_NoScrollWithMouse);
+        // Dream on!: the default (accent) button; Return triggers it. Closes the wizard.
+        ImGui::SetCursorPos(ImVec2((panelW - S(kThanksDreamOnW)) * 0.5f, yTop + rowTopH + S(kThanksDreamOnGap)));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
+        PushAccentButtonColors();
+        if (g_fontThanksBtn) ImGui::PushFont(g_fontThanksBtn);
+        const bool dreamOn = ImGui::Button("Dream on!", ImVec2(S(kThanksDreamOnW), S(kThanksTipsBtnH)));
+        if (g_fontThanksBtn) ImGui::PopFont();
+        PopAccentButtonColors();
+        ImGui::PopStyleVar();
+        if (dreamOn || DefaultButtonEnterPressed())
         {
-            static const char kBlTips[] =
-                "Press F to toggle fullscreen mode (or use the --fullscreen flag at launch). "
-                "Press Ctrl+R to open the remote control in a browser.";
-            const float wrapPx = colW - 2.f * S(kThanksCellPad);
-            if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
-            const ImVec2 wrapped = ImGui::CalcTextSize(kBlTips, nullptr, false, wrapPx);
-            if (g_fontThanksCopy) ImGui::PopFont();
-            float yText = (S(kThanksRowBotH) - wrapped.y) * 0.5f;
-            if (yText < S(kThanksCellPad)) yText = S(kThanksCellPad);
-            ImGui::SetCursorPos(ImVec2(S(kThanksCellPad), yText));
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrapPx);
-            if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
-            ImGui::TextWrapped("%s", kBlTips);
-            if (g_fontThanksCopy) ImGui::PopFont();
-            ImGui::PopTextWrapPos();
+            g_visible.store(false, std::memory_order_release);
+            ApplyWizardPauseState(false);
         }
-        ImGui::EndChild();
-        const ImVec2 blRectMin = ImGui::GetItemRectMin();
 
-        // Bottom-right cell: Dream on! button
-        ImGui::SetCursorPos(ImVec2(S(kThanksOuterPad) + colW + S(kThanksColGap), yBot));
-        ImGui::BeginChild("br", ImVec2(colW, S(kThanksRowBotH)), ImGuiChildFlags_None,
-                          ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
-                              ImGuiWindowFlags_NoScrollWithMouse);
-        {
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
-            if (g_fontThanksBtn) ImGui::PushFont(g_fontThanksBtn);
-            float dreamW = ImGui::CalcTextSize("Dream on!").x + ImGui::GetStyle().FramePadding.x * 2.f +
-                           ImGui::GetStyle().FrameBorderSize * 2.f;
-            if (g_fontThanksBtn) ImGui::PopFont();
-            ImGui::PopStyleVar();
-            if (dreamW < S(kThanksDreamOnMinW)) dreamW = S(kThanksDreamOnMinW);
-
-            const float bx = (colW - dreamW) * 0.5f;
-            const float by = (S(kThanksRowBotH) - S(kThanksTipsBtnH)) * 0.5f;
-            ImGui::SetCursorPos(ImVec2(bx, by));
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
-            ImGui::PushStyleColor(ImGuiCol_Text,          ImVec4(1.f, 1.f, 1.f, 1.f));
-            ImGui::PushStyleColor(ImGuiCol_Button,        kMacAccentBtn);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kMacAccentBtnHov);
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive,  kMacAccentBtnAct);
-            ImGui::PushStyleColor(ImGuiCol_Border,        kMacAccentBtnBorder);
-            if (g_fontThanksBtn) ImGui::PushFont(g_fontThanksBtn);
-            const bool dreamOn = ImGui::Button("Dream on!", ImVec2(dreamW, S(kThanksTipsBtnH)));
-            if (g_fontThanksBtn) ImGui::PopFont();
-            ImGui::PopStyleColor(5);
-            ImGui::PopStyleVar();
-            if (dreamOn)
-            {
-                g_visible.store(false, std::memory_order_release);
-                ApplyWizardPauseState(false);
-            }
-        }
-        ImGui::EndChild();
-
-        // Vertical separator between bottom cells
-        panelDl->AddRectFilled(ImVec2(vSepX, blRectMin.y),
-                               ImVec2(vSepX + 1.f, blRectMin.y + S(kThanksRowBotH)), sepU32);
-
-        ImGui::EndChild(); // thanksPanel
+        ImGui::EndChild(); // tipsPanel
         ImGui::PopStyleVar(); // WindowPadding 0,0
     }
 
