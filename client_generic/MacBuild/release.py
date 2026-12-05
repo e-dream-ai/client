@@ -86,22 +86,14 @@ def run_command_with_output(cmd: list[str]) -> str:
 
 
 def find_generate_appcast_tool(script_dir: Path) -> Optional[str]:
-    """Find the Sparkle generate_appcast tool."""
-    locations = [
-        "/usr/local/bin/generate_appcast",
-        Path.home() / "bin" / "generate_appcast",
-        script_dir / "bin" / "generate_appcast",
-    ]
+    """Find the Sparkle generate_appcast tool tracked in bin/.
 
-    for loc in locations:
-        loc_str = str(loc)
-        if os.path.isfile(loc_str) and os.access(loc_str, os.X_OK):
-            return loc_str
-
-    # Check if it's in PATH
-    if shutil.which("generate_appcast"):
-        return "generate_appcast"
-
+    Only that copy is used: it signs every update with the EdDSA private key, so
+    a stray copy elsewhere on the machine must not take its place.
+    """
+    tool = script_dir / "bin" / "generate_appcast"
+    if tool.is_file() and os.access(tool, os.X_OK):
+        return str(tool)
     return None
 
 
@@ -118,15 +110,8 @@ def generate_appcast(version: str, package_path: Path, output_dir: Path, script_
     if not generate_appcast_tool:
         print_red("Error: generate_appcast tool not found")
         print()
-        print("Please download Sparkle tools from:")
-        print("  https://github.com/sparkle-project/Sparkle/releases")
-        print()
-        print("Extract and place generate_appcast in one of these locations:")
-        print("  - /usr/local/bin/generate_appcast")
-        print("  - ~/bin/generate_appcast")
-        print(f"  - {script_dir}/bin/generate_appcast")
-        print()
-        print("Or add it to your PATH.")
+        print(f"Expected the tracked copy at {script_dir}/bin/generate_appcast.")
+        print("Restore it with git, or see README \"Vendored Sparkle\".")
         return None
 
     print(f"Using generate_appcast: {generate_appcast_tool}")

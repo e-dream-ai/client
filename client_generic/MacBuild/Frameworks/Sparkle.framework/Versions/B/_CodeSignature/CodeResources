@@ -10,25 +10,17 @@
 		</data>
 		<key>Resources/Info.plist</key>
 		<data>
-		0sGx6fun2xQauEUhGM9NnGYGc74=
+		nduLmtmGMdlieU5YBt1yhnB9z58=
 		</data>
 		<key>Resources/ReleaseNotesColorStyle.css</key>
 		<data>
 		NjIvb1z7eJuLCKf9HS15O5heg50=
 		</data>
-		<key>Resources/SUStatus.nib</key>
-		<data>
-		NXEphLTRml+mQ36HEqpAFbN3/Xo=
-		</data>
 		<key>Resources/SUUpdateAlert.nib</key>
 		<data>
 		6M789C1QB9aMJ8C+60BqTx4LYfo=
 		</data>
-		<key>Resources/SUUpdatePermissionPrompt.nib/keyedobjects-101300.nib</key>
-		<data>
-		2EEMgSXUAtJzDcm1Weat6WiBw0k=
-		</data>
-		<key>Resources/SUUpdatePermissionPrompt.nib/keyedobjects-110000.nib</key>
+		<key>Resources/SUUpdatePermissionPrompt.nib</key>
 		<data>
 		9gl0bDWTU2acybnF4GiqxaGMXjk=
 		</data>
@@ -63,7 +55,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			W+QsOXYRxKh4cMvK6JkwZvN+IVI=
+			Z3uCEbfkxlUt2m+XcWFzPpYFrq0=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -72,7 +64,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			vSRRGTSIFiObd3pshiP5RWeEHiw=
+			JlyR7ml9yE5p/lWP3dDeO49yr18=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -90,7 +82,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			MrnoX4qJOfgIVq3M6x24fUAx9lI=
+			Naz1mbFXwU+GyVSafbGMnYNv4sA=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -117,7 +109,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			rYSw5ov8cR5YOqzXnWRZZAXrsHg=
+			QB1R9MeHLefOR4HWndHgwBolalQ=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -234,7 +226,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			NEDnlPEQQ+nDbGRR+eWfCulsTxU=
+			gQbZ0Xj/T1jWy9xhWjRvcd4Xt9U=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -252,7 +244,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			8OsJ6WTQeMTV06mnU6nIp1Wyilc=
+			c6/2Tt2jO86AizC/FDWH+sMUfQY=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -306,7 +298,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			JGzTZrZVOFEmdPUU2nGug8+1Egg=
+			SVLHxboaMCYVjlvqXydi7NY/MA4=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -315,7 +307,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			CfiSfWlLscdk3y7LEZA/IidtqOI=
+			qoHngT/p/Zvmf/tpQ3XQdQBGaLg=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -333,7 +325,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			twyTX9DzpgoJDvTFdkPXfvuGo6Q=
+			f5t4jj2ryyRoEEM1kqD02y2sK8Y=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -354,10 +346,10 @@
 		<dict>
 			<key>cdhash</key>
 			<data>
-			NmkpxyfoP/+D0VtloqSOtplEsA0=
+			1i0TyrV8Qw2JQYlyH3o8HN/07EY=
 			</data>
 			<key>requirement</key>
-			<string>identifier Autoupdate and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = BNXH8TLP5D</string>
+			<string>cdhash H"d62d13cab57c430d894189721f7a3c1cdff4ec46" or cdhash H"9ed0e11f2b821c44d697ccb9ab875f661495199d"</string>
 		</dict>
 		<key>Headers/SPUAppcastSigningValidationStatus.h</key>
 		<dict>
@@ -412,14 +404,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			EiAWA04pHSzV7WB640uKZptcs+K8OT29dGDsHD+ozko=
+			owuHbcciooYfuPJxoL8Mlb1mTbTPKvV9IW0ZDy4BDuc=
 			</data>
 		</dict>
 		<key>Headers/SPUUpdaterDelegate.h</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			STEU+hRB6KtOLqHmrwohRJ4tz58R6zIDNxChpSUlKOk=
+			IOpL9Sc+qmVgFglB1oCs7GVlllFic39Q6kJAhFp93iQ=
 			</data>
 		</dict>
 		<key>Headers/SPUUpdaterSettings.h</key>
@@ -454,7 +446,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			leFSMeOWXUgPixT1yRHjkrcoSVSfMUdQyFESi/ZqwxQ=
+			Id8i1PDr1Oq6Uw939SCilFGgV7cAk+/sMQTOAlMCbPk=
 			</data>
 		</dict>
 		<key>Headers/SUErrors.h</key>
@@ -594,7 +586,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			Ps5nhdw1y55hzxMPt82bMHH0WyYL0BMmNQwiqCNIANU=
+			uedhXrNAngkOaZZmGbiNJgdQVA053z4hsZLuMa6lFuU=
 			</data>
 		</dict>
 		<key>Resources/ReleaseNotesColorStyle.css</key>
@@ -604,13 +596,6 @@
 			dr1pmXWP2OUdF+a0gttDT5tHaMArA3r2vS46AAzoy8E=
 			</data>
 		</dict>
-		<key>Resources/SUStatus.nib</key>
-		<dict>
-			<key>hash2</key>
-			<data>
-			93jmZyvJWU2OyRUJLjqTnu9LakKCxmvVBPIwizKQyq8=
-			</data>
-		</dict>
 		<key>Resources/SUUpdateAlert.nib</key>
 		<dict>
 			<key>hash2</key>
@@ -618,14 +603,7 @@
 			OYejM9p8JyjvLLllbl7q8IMohIc8q/eDU/y5CZxdj74=
 			</data>
 		</dict>
-		<key>Resources/SUUpdatePermissionPrompt.nib/keyedobjects-101300.nib</key>
-		<dict>
-			<key>hash2</key>
-			<data>
-			zmCXFxocKusTM2sy9StAUazjyXAHBrjv+VGTsqUig9Q=
-			</data>
-		</dict>
-		<key>Resources/SUUpdatePermissionPrompt.nib/keyedobjects-110000.nib</key>
+		<key>Resources/SUUpdatePermissionPrompt.nib</key>
 		<dict>
 			<key>hash2</key>
 			<data>
@@ -663,7 +641,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			jQ/2m3lGAYX5QTcmVUM7rTk09J5jvvC0FxvWbaceVfA=
+			ZOHzC3Xrw8QV9oTcxaeYcZP58nj9Q3UyqOtBa6qQiV8=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -672,7 +650,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			x9QQzJi6B2SSOJDqZq4DvDsknUpEYzV8ACuI2UxDsI8=
+			MRA1oVIn+xLoXroqRvP2GY2YrFWQ0dOMQ8T/dDDQZZk=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -690,7 +668,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			MM8rGNMHlpYdiNookp0IxizkWQRVPQBHAod9x0Sb8N8=
+			PSORuENCKA6ZnN+jms4viWdbyZ/l++jXWvKBZ7g+PtY=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -717,7 +695,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			PVVNzRZ7CF4lp1JIUz8h84lZOurOkSq5lSyCX/4UHOE=
+			OGOiDmACmwAf5lSnBHZHC5XdpGHvseNnhclbQVY6THQ=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -834,7 +812,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			/JWFMtJqjh50Yi0/VY/CahKADoxJ+2FK/Q4Yg6zORwA=
+			8et8l2eCh9ApJIBqlNwg5YcZ8v3+BZw5IT3x31V14d0=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -852,7 +830,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			cZOvKOsqCbn+cRnPYGWiFQxlkJcbIvmMVvNWzZCFGSM=
+			I3+B9lyomuz/W5q/u3lzsOyBdSZjdDQcV3DPGa5DxnQ=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -906,7 +884,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			/0TVhjWz6ECdVLQrcsh2pD4X+pj26pazJYO56Ix0erY=
+			dn0zrwRgL9n+V/IaDTpihusJIEl47EFIZ61p02MQTeY=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -915,7 +893,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			xdIyoSowIoUJAuVszdUtGKBA+qMita5QgyVzw7klbIM=
+			KztKy631NM0OgSuX5Yn4Ck4WVbB8iQfpjMMd9Fj/2Lc=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -933,7 +911,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			P8IQEy8z2Jrz0l0nx+oZQmz20wS+UCVFOEVuDsT7eFg=
+			hmmyL66rPHOGy1MxMuyPj0oBkT9Pw4sZtFe0TyRFsJ4=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -951,28 +929,28 @@
 		<dict>
 			<key>cdhash</key>
 			<data>
-			O/IE6/vqIX3eWRNhXsn5hrdOUS8=
+			z2/KOfsknBZxgdDzuP3zkgnNyok=
 			</data>
 			<key>requirement</key>
-			<string>identifier "org.sparkle-project.Sparkle.Updater" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = BNXH8TLP5D</string>
+			<string>cdhash H"cf6fca39fb249c167181d0f3b8fdf39209cdca89" or cdhash H"2374b9d3ab81b4e0a6d55be0c4f610689b5371a1"</string>
 		</dict>
 		<key>XPCServices/Downloader.xpc</key>
 		<dict>
 			<key>cdhash</key>
 			<data>
-			nw23B5FqOs0jeom564zASu954k4=
+			GM5L9L2lDtcFRCUjsM9noHslvK0=
 			</data>
 			<key>requirement</key>
-			<string>identifier "org.sparkle-project.DownloaderService" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = BNXH8TLP5D</string>
+			<string>cdhash H"18ce4bf4bda50ed705442523b0cf67a07b25bcad" or cdhash H"4d68b5487de5b53644ae93078371d0fd6e94e940"</string>
 		</dict>
 		<key>XPCServices/Installer.xpc</key>
 		<dict>
 			<key>cdhash</key>
 			<data>
-			vYe5sy2uHpiv/rcuKjuCxjTaWj8=
+			AMJQXvL1nm/VjEaFZL9Dlxl71IA=
 			</data>
 			<key>requirement</key>
-			<string>identifier "org.sparkle-project.InstallerLauncher" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = BNXH8TLP5D</string>
+			<string>cdhash H"00c2505ef2f59e6fd58c468564bf4397197bd480" or cdhash H"b0674abec5fd9b8bc78af8df6887c32490abaae3"</string>
 		</dict>
 	</dict>
 	<key>rules</key>
