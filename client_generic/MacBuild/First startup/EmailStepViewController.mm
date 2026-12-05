@@ -16,7 +16,7 @@
 
 #include "../MagicLinkAuthAlertsApple.inl"
 
-@interface EmailStepViewController ()
+@interface EmailStepViewController () <NSTextFieldDelegate>
 @property (weak) IBOutlet NSTextField *emailTextField;
 @property (weak) IBOutlet NSButton *sendCodeButton;
 @property (weak) IBOutlet NSProgressIndicator *progressIndicator;
@@ -45,6 +45,27 @@
     // Hide error label/progress
     self.errorLabel.hidden = YES;
     self.progressIndicator.hidden = YES;
+
+    // Send code stays disabled (gray) until the field holds a valid email.
+    self.emailTextField.delegate = self;
+    [self updateSendCodeButton];
+}
+
+- (BOOL)isValidEmail:(NSString *)email {
+    NSString *emailRegex = @"[A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}";
+    NSPredicate *emailTest = [NSPredicate predicateWithFormat:@"SELF MATCHES %@", emailRegex];
+    return [emailTest evaluateWithObject:email];
+}
+
+- (void)updateSendCodeButton {
+    self.sendCodeButton.enabled = [self isValidEmail:self.emailTextField.stringValue];
+}
+
+- (void)controlTextDidChange:(NSNotification *)notification {
+    if (notification.object == self.emailTextField) {
+        self.errorLabel.hidden = YES;
+        [self updateSendCodeButton];
+    }
 }
 
 - (void)viewDidAppear {
@@ -68,9 +89,7 @@
     }
     
     // Simple email validation
-    NSString *emailRegex = @"[A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}";
-    NSPredicate *emailTest = [NSPredicate predicateWithFormat:@"SELF MATCHES %@", emailRegex];
-    if (![emailTest evaluateWithObject:email]) {
+    if (![self isValidEmail:email]) {
         [self showError:@"Please enter a valid email address"];
         return;
     }
@@ -100,7 +119,7 @@
         // Return to main thread for UI updates
         dispatch_async(dispatch_get_main_queue(), ^{
             // Hide loading state
-            self.sendCodeButton.enabled = YES;
+            [self updateSendCodeButton];
             if (self.progressIndicator) {
                 [self.progressIndicator stopAnimation:nil];
                 self.progressIndicator.hidden = YES;

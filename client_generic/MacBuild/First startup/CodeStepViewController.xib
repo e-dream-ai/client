@@ -11,6 +11,7 @@
                 <outlet property="errorLabel" destination="hKl-0z-byw" id="Hxq-Ah-U0j"/>
                 <outlet property="otpTextField" destination="pof-qv-aw5" id="hr8-7v-dzV"/>
                 <outlet property="progressIndicator" destination="wzT-r6-5sJ" id="wnZ-6a-T4T"/>
+                <outlet property="promptLabel" destination="kL5-M7-C34" id="pRm-9L-b3K"/>
                 <outlet property="verifyButton" destination="UhB-HB-Wc3" id="6mF-ts-JMf"/>
                 <outlet property="view" destination="Hz6-mo-xeY" id="0bl-1N-x8E"/>
             </connections>
@@ -24,7 +25,7 @@
                 <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="pof-qv-aw5">
                     <rect key="frame" x="40" y="131" width="158" height="48"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                    <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" borderStyle="bezel" alignment="center" placeholderString="000000" drawsBackground="YES" id="Ku9-ca-BLv">
+                    <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" borderStyle="bezel" alignment="center" drawsBackground="YES" id="Ku9-ca-BLv">
                         <font key="font" metaFont="system" size="36"/>
                         <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                         <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
@@ -56,9 +57,9 @@ DQ
                     </connections>
                 </button>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="kL5-M7-C34">
-                    <rect key="frame" x="38" y="209" width="312" height="52"/>
+                    <rect key="frame" x="38" y="209" width="433" height="52"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                    <textFieldCell key="cell" alignment="left" title="Check your email for a one-time code, and enter it below." id="v3j-Cs-Jh1">
+                    <textFieldCell key="cell" alignment="left" title="Enter the 6-digit code we sent to your email" id="v3j-Cs-Jh1">
                         <font key="font" textStyle="title1" name=".SFNS-Regular"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
                         <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>

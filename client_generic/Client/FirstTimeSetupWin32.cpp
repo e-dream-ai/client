@@ -73,8 +73,8 @@ constexpr float kEmailCreateBtnOffsetY = 172.f;
 // Code step. Not the Mac layout (a column of field, Verify, Try again): the field and Verify
 // share a row, as the email field and Send code do, with a line for an error under them.
 constexpr float kCodePromptL = 45.f;
-constexpr float kCodeInstrOffsetY = 30.f; // as the email prompt
-constexpr float kCodeOtpOffsetY = 100.f;
+constexpr float kCodeInstrOffsetY = 18.f; // a two-line prompt: the second line is the email
+constexpr float kCodeOtpOffsetY = 112.f;
 constexpr float kCodeRowGap = 24.f;   // field to Verify
 constexpr float kCodeVerifyW = 110.f;
 constexpr float kCodeErrorGap = 10.f; // field to the error line
@@ -197,6 +197,27 @@ static void PushAccentButtonColors()
 static void PopAccentButtonColors()
 {
     ImGui::PopStyleColor(5);
+}
+
+/// The code step's prompt: names the address the code went to, on a line of its own, so a
+/// typo shows. An address wider than maxW (in the current font) ends in "...", to stay on one line.
+static std::string CodePromptText(const char* email, float maxW)
+{
+    std::string line(email);
+    if (line.empty())
+        return "Enter the 6-digit code we sent to your email";
+    if (ImGui::CalcTextSize(line.c_str()).x > maxW)
+    {
+        while (!line.empty() && ImGui::CalcTextSize((line + "...").c_str()).x > maxW)
+        {
+            // Drop one whole UTF-8 character: its continuation bytes, then its lead byte.
+            while (line.size() > 1 && (static_cast<unsigned char>(line.back()) & 0xC0) == 0x80)
+                line.pop_back();
+            line.pop_back();
+        }
+        line += "...";
+    }
+    return "Enter the 6-digit code we sent to\n" + line;
 }
 
 /// Return pressed for a panel's default button. Not while keyboard navigation has another
@@ -910,7 +931,6 @@ static void DrawWizard()
         ImGui::SameLine(0.f, S(10.f));
         const bool busy = g_sendBusy.load(std::memory_order_acquire);
 
-        // macOS-like primary action: blue background + white foreground.
         // While busy: hide the normal text and show centered "Sending..." inside the same button.
         const float sendBtnH = S(36.f);
         const char* sendBtnText = busy ? "Sending..." : "Send code";
@@ -921,13 +941,19 @@ static void DrawWizard()
         const float sendBtnW = (std::max)(FitBtnW("Send code", kEmailSendBtnW), FitBtnW("Sending...", kEmailSendBtnW));
         PopButtonFont();
 
-        ImGui::PushStyleColor(ImGuiCol_Button, kMacAccentBtn);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kMacAccentBtnHov);
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, kMacAccentBtnAct);
-        ImGui::PushStyleColor(ImGuiCol_Border, kMacAccentBtnBorder);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
+        // Accent (default) button once the field holds a valid email, as on macOS; a plain,
+        // disabled one until then.
+        const bool canSend = busy || IsLikelyEmail(g_emailBuf);
+        if (canSend)
+            PushAccentButtonColors();
+        else
+            ImGui::BeginDisabled();
         const bool clicked = ImGui::Button(sendBtnId, ImVec2(sendBtnW, sendBtnH));
-        ImGui::PopStyleColor(5);
+        const ImU32 sendBtnTextCol = ImGui::GetColorU32(ImGuiCol_Text);
+        if (canSend)
+            PopAccentButtonColors();
+        else
+            ImGui::EndDisabled();
 
         if (!busy && (clicked || emailEnter))
         {
@@ -972,8 +998,7 @@ static void DrawWizard()
             const ImVec2 ts = ImGui::CalcTextSize(sendBtnText);
             const ImVec2 textPos(sendBtnMin.x + (sendBtnW - ts.x) * 0.5f,
                                  sendBtnMin.y + (sendBtnH - ts.y) * 0.5f);
-            ImGui::GetWindowDrawList()->AddText(
-                textPos, ImGui::ColorConvertFloat4ToU32(ImVec4(1.f, 1.f, 1.f, 1.f)), sendBtnText);
+            ImGui::GetWindowDrawList()->AddText(textPos, sendBtnTextCol, sendBtnText);
             PopButtonFont();
         }
 
@@ -1004,10 +1029,7 @@ static void DrawWizard()
         ImGui::SetCursorPos(ImVec2(S(kCodePromptL), S(kCodeInstrOffsetY)));
         if (g_fontTitle)
             ImGui::PushFont(g_fontTitle);
-        ImGui::PushTextWrapPos(S(kCodeStepPanelW) - S(kCodePromptL));
-        // Shorter than Mac's "Check your email for a one-time code, and enter it below.", to fit a line.
-        ImGui::TextUnformatted("Enter the code we sent to your email:");
-        ImGui::PopTextWrapPos();
+        ImGui::TextUnformatted(CodePromptText(g_emailBuf, S(kCodeStepPanelW) - 2.f * S(kCodePromptL)).c_str());
         if (g_fontTitle)
             ImGui::PopFont();
 
@@ -1044,7 +1066,7 @@ static void DrawWizard()
                 g_focusOtpField = false;
             }
             // EnterReturnsTrue plus the digit/edit callbacks: Enter submits, callbacks still filter input.
-            otpEnter = ImGui::InputTextWithHint("##otp", "000000", g_codeBuf, sizeof g_codeBuf,
+            otpEnter = ImGui::InputTextWithHint("##otp", "", g_codeBuf, sizeof g_codeBuf,
                                                 ImGuiInputTextFlags_CallbackCharFilter |
                                                     ImGuiInputTextFlags_CallbackEdit |
                                                     ImGuiInputTextFlags_EnterReturnsTrue,

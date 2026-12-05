@@ -16,6 +16,7 @@
 
 @interface CodeStepViewController () <NSTextFieldDelegate>
 @property (weak) IBOutlet NSTextField *otpTextField;
+@property (weak) IBOutlet NSTextField *promptLabel;
 @property (weak) IBOutlet NSButton *verifyButton;
 @property (weak) IBOutlet NSProgressIndicator *progressIndicator;
 @property (weak) IBOutlet NSTextField *errorLabel;
@@ -55,6 +56,21 @@
     // Hide error/progress
     self.errorLabel.hidden = YES;
     self.progressIndicator.hidden = YES;
+}
+
+// The prompt names the address the code went to, on its own line, so a typo shows.
+// Set on each appearance: Start over can come back here with another address.
+- (void)viewWillAppear {
+    [super viewWillAppear];
+
+    NSString *email = (__bridge_transfer NSString *)
+        ESScreensaver_CopyGetStringSetting("settings.generator.nickname", "");
+    // Two lines at most: a long address ends in an ellipsis instead of pushing into the field.
+    self.promptLabel.maximumNumberOfLines = 2;
+    self.promptLabel.cell.truncatesLastVisibleLine = YES;
+    self.promptLabel.stringValue = email.length
+        ? [NSString stringWithFormat:@"Enter the 6-digit code we sent to\n%@", email]
+        : @"Enter the 6-digit code we sent to your email";
 }
 
 - (void)viewDidAppear {
