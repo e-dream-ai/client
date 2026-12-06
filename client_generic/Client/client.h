@@ -206,6 +206,8 @@ class CElectricSheep
     bool m_ServerWasDown = false;     // True if server has been down since startup (for green recovery)
     bool m_ServerFirstConnected = false;     // True after first successful websocket connection
     bool m_ServerInitialIndicatorShown = false;  // True after showing initial connection failure indicator
+    bool m_PrevSignedOut = false;                // Previous IsSignedOut(), for the Sign in timer and the Server grace period
+    double m_SignInIndicatorEndTime = 0.0;       // When to hide the Sign in indicator (0 = hidden)
 
     // Update indicator state tracking
     bool m_PrevUpdateAvailable = false;      // Previous update available state for transition detection
@@ -809,10 +811,21 @@ class CElectricSheep
         {
             ShowNetworkIndicator(5.0, false);  // Show red Net indicator for 5 seconds
         }
-        if (!wsConnected)
+        // Signed out, the websocket is never opened: the Sign in indicator says why.
+        if (!wsConnected && !IsSignedOut())
         {
             ShowServerIndicator(5.0);  // Show red Server indicator for 5 seconds
         }
+    }
+
+    // Signed out for good: not while the first auth attempt is running, and not
+    // while a transient auth failure is being retried (the server may be down;
+    // Server shows then). The websocket opens only once signed in (#969).
+    static bool IsSignedOut()
+    {
+        return EDreamClient::HasCompletedInitialAuth() &&
+               !EDreamClient::IsLoggedIn() &&
+               !EDreamClient::IsAuthRetryPending();
     }
     
     void AddOSDHud()
@@ -824,17 +837,6 @@ class CElectricSheep
         // object, so any OSD popup cancelled the buffering icon (client#732).
         m_spBufferingIndicator = std::make_shared<Hud::CBufferingIndicator>(kHudFontSize);
         m_HudManager->Add("buffering-indicator", m_spBufferingIndicator);
-    }
-    
-    void AddProgressHud()
-    {
-        m_HudManager->Add("progress", std::make_shared<Hud::CStatsConsole>(
-                                            Base::Math::CRect(1, 1),
-                                            m_HudFontName, kHudFontSize));
-        Hud::spCStatsConsole spStats = std::dynamic_pointer_cast<Hud::CStatsConsole>(
-            m_HudManager->Get("progress"));
-        if (spStats)
-            spStats->Add(new Hud::CStringStat("downloadprogress", "", ""));
     }
     
     void SetupFramerate()
@@ -969,7 +971,6 @@ class CElectricSheep
         AddNetworkIndicatorHud();
         AddHelpHud();
         AddDreamStatsHud();
-        AddProgressHud();
         AddOSDHud();
 
         {
@@ -1562,45 +1563,8 @@ class CElectricSheep
                     m_StartupScreen->Render(m_Timer.Time(), g_Player().Renderer());
                 }
                 
-                Hud::spCStatsConsole spStats =
-                    std::dynamic_pointer_cast<Hud::CStatsConsole>(
-                        m_HudManager->Get("progress"));
+                Hud::spCStatsConsole spStats;
                 Hud::CStringStat* pTmp = nullptr;
-                if (spStats)
-                    pTmp = (Hud::CStringStat*)spStats->Get("downloadprogress");
-                if (pTmp)
-                {
-                    std::string serverStatus = g_NetworkManager->Status();
-                    if (drawNoSheepIntro)
-                    {
-                        // While the initial auth refresh attempt is still running,
-                        // do not show any "please log in" messaging yet.
-                        if (!EDreamClient::HasCompletedInitialAuth()) {
-                            pTmp->SetSample("");
-                            pTmp->Visible(false);
-                        } else if (!EDreamClient::IsLoggedIn()) {
-                            if (EDreamClient::IsAuthRetryPending()) {
-                                pTmp->SetSample("");
-                                pTmp->Visible(false);
-                            } else {
-                                if (m_MultipleInstancesMode && !IsPreview()) {
-                                    pTmp->SetSample("Starting in busy mode.");
-                                } else {
-#ifdef SCREEN_SAVER
-                                    pTmp->SetSample("Please open settings to sign in.");
-#else
-                                    pTmp->SetSample("Please open settings to sign in.");
-#endif
-                                }
-                                pTmp->Visible(true);
-                            }
-                        } else {
-                            pTmp->Visible(true);
-                        }
-                    }
-                    else
-                        pTmp->Visible(false);
-                }
                 //	Process any server messages.
                 if (m_F1F4Timer.Time() > 20 * 60)
                 {
@@ -1817,10 +1781,30 @@ class CElectricSheep
                 // refresh, a moment after the HUD is first drawn (#934). Hide
                 // Server until it first connects, for up to the grace period,
                 // unless the network is down: then Net and Server show at once.
+                // Signed out, the websocket is never opened, so it says nothing
+                // about the server: show Sign in instead of Server (#969), for
+                // 30 s from the moment the user is found signed out, like the
+                // other indicators. Busy mode never signs in; Busy covers it.
+                const bool signedOut = IsSignedOut();
+                if (signedOut && !m_PrevSignedOut) {
+                    m_SignInIndicatorEndTime = m_Timer.Time() + 30.0;
+                } else if (!signedOut && m_PrevSignedOut) {
+                    m_SignInIndicatorEndTime = 0.0;
+                    // Just signed in: the websocket opens a moment later.
+                    m_ServerIndicatorGraceEndTime = m_Timer.Time() + 10.0;
+                }
+                m_PrevSignedOut = signedOut;
+                if (m_SignInIndicatorEndTime > 0.0 && m_Timer.Time() >= m_SignInIndicatorEndTime) {
+                    m_SignInIndicatorEndTime = 0.0;
+                }
+                // Server's slot reads Sign in whenever signed out (Server is off then).
+                const bool signInLabel = signedOut && !m_MultipleInstancesMode;
+                const bool signInNeeded = signInLabel && m_SignInIndicatorEndTime > 0.0 && !IsPreview();
+
                 bool inInitialConnectWindow =
                     !m_ServerFirstConnected && !wsConnected && internetConnected &&
                     (m_Timer.Time() < m_ServerIndicatorGraceEndTime);
-                
+
                 // Handle Net transitions
                 if (netWentDown) {
                     m_NetworkWasDown = true;
@@ -1833,7 +1817,11 @@ class CElectricSheep
                 }
                 
                 // Handle Server transitions
-                if (serverWentDown) {
+                if (signedOut) {
+                    // Signing out closes the websocket: not a server problem.
+                    HideServerIndicator();
+                    m_ServerWasDown = false;
+                } else if (serverWentDown) {
                     m_ServerWasDown = true;
                     ShowServerIndicator(30.0);
                 } else if (serverWentUp) {
@@ -1907,19 +1895,22 @@ class CElectricSheep
                                  (diskSpaceLow && !g_Player().HasStarted())) && !IsPreview();
                 bool showBusy = m_BusyIndicatorEndTime > 0.0 && !IsPreview();
                 bool showNet = m_NetworkIndicatorEndTime > 0.0 && !IsPreview();
-                bool showServer = m_ServerIndicatorEndTime > 0.0 && !IsPreview() && !inInitialConnectWindow;
+                // Sign in takes Server's slot: the two never show together.
+                bool showServer = signInNeeded ||
+                    (m_ServerIndicatorEndTime > 0.0 && !IsPreview() && !inInitialConnectWindow);
                 bool showUpdate = m_UpdateIndicatorEndTime > 0.0;
-                
+                const char* serverSlotLabel = signInLabel ? " Sign in" : " Server";
+
                 bool shouldShowIndicatorHUD = !creditsVisible &&
                                               (showDisk || showBusy || showNet || showServer || showUpdate);
                 
                 // Calculate dynamic spacing based on which indicators will be shown AFTER each one
                 // Order (left to right): Disk -> Busy -> Net -> Server -> Update
-                // Each indicator width (including dot and space): Disk=12, Busy=12, Net=10, Server=17, Update=16
+                // Each indicator width (including dot and space): Disk=12, Busy=12, Net=10, Server=17, Sign in=16, Update=16
                 const int WIDTH_DISK = 12;     // "● Disk"
                 const int WIDTH_BUSY = 12;    // "● Busy"
                 const int WIDTH_NET = 10;     // "● Net"
-                const int WIDTH_SERVER = 17;  // "● Server"
+                const int WIDTH_SERVER = signInLabel ? 16 : 17;  // "● Sign in" or "● Server"
                 const int WIDTH_UPDATE = 16;  // "● Update"
                 const int GAP = 2;           // gap between indicators
                 
@@ -1985,14 +1976,14 @@ class CElectricSheep
                                 ->SetSample("");
                         }
                         
-                        // Server indicator - show when timer is active
+                        // Server indicator - show when timer is active; Sign in while signed out
                         if (showServer)
                         {
-                            Base::Math::CVector4 serverColor = wsConnected ? 
+                            Base::Math::CVector4 serverColor = (wsConnected && !signInLabel) ?
                                 Base::Math::CVector4(0, 1, 0, 1) : Base::Math::CVector4(1, 0, 0, 1);
-                            
+
                             ((Hud::CStringStat*)spNetIndicator->Get("net-indicator-server"))
-                                ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Server" +
+                                ->SetSample(std::string(HudIndicatorBulletUtf8()) + serverSlotLabel +
                                     std::string(spacesForServerIndicator, ' '));
                             spNetIndicator->SetColor("net-indicator-server", serverColor);
                         }
@@ -2028,7 +2019,9 @@ class CElectricSheep
                     bool showDisk = diskSpaceLow && !IsPreview();
                     showBusy = m_MultipleInstancesMode && !m_OfflineDueToNoInternetOnly && !IsPreview();
                     showNet = !internetConnected && !IsPreview();
-                    showServer = !wsConnected && !IsPreview() && !inInitialConnectWindow;
+                    // As long as it lasts here, as Net and Server do.
+                    showServer = (signInLabel && !IsPreview()) ||
+                        (!signedOut && !wsConnected && !IsPreview() && !inInitialConnectWindow);
                     showUpdate = updateAvailable;
 
                     // Disk needs spacing for: Busy (if shown) + Net (if shown) + Server (if shown) + Update (if shown)
@@ -2066,7 +2059,7 @@ class CElectricSheep
 
                     if (showServer) {
                         ((Hud::CStringStat*)spStats->Get("credits-server"))
-                            ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Server" +
+                            ->SetSample(std::string(HudIndicatorBulletUtf8()) + serverSlotLabel +
                                     std::string(spacesForServerIndicator, ' '));
                         spStats->SetColor("credits-server", Base::Math::CVector4(1, 0, 0, 1));  // Red
                     } else {
