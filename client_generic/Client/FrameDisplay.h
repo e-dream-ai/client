@@ -44,15 +44,12 @@ class CFrameDisplay
     Base::Math::CRect m_texRect;
     Base::CTimer m_Timer;
 
-    bool m_bPreserveAR;
-
     bool m_bValid;
 
   public:
     CFrameDisplay(DisplayOutput::spCRenderer _spRenderer)
     {
         m_bValid = true;
-        m_bPreserveAR = g_Settings()->Get("settings.player.preserve_AR", false);
         m_texRect = Base::Math::CRect(1, 1);
         m_LastTexMoveClock = -1;
         m_CurTexMoveOff = 0;
@@ -68,6 +65,9 @@ class CFrameDisplay
     //
     void SetDisplaySize(const uint32_t _w, const uint32_t _h)
     {
+        if (m_dispSize.Width() == static_cast<float>(_w) &&
+            m_dispSize.Height() == static_cast<float>(_h))
+            return;
         m_dispSize = Base::Math::CRect(_w, _h);
         m_CurTexMoveOff = 0.f;
     }
@@ -131,7 +131,8 @@ class CFrameDisplay
         m_texRect.m_X1 = 1.f;
         m_texRect.m_Y1 = 1.f;
 
-        if (!m_bPreserveAR)
+        // Read each frame, so a change in Settings applies to the playing dream.
+        if (!g_Settings()->Get("settings.player.preserve_AR", false))
             return;
 
         const float dispW = static_cast<float>(m_dispSize.Width());

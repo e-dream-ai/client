@@ -255,6 +255,60 @@ Arrow keys navigate between dreams. `F1`–`F4` toggle HUD overlays (help,
 server stats, render stats, display stats). `F` toggles fullscreen and `Esc`
 leaves it (`Esc` never quits). Close the window or press `Ctrl-Q` to quit.
 
+### The three window paths to test
+
+The app creates its window in one of three ways, each with its own resize,
+fullscreen and input code in `DisplayOutput/Vulkan/DisplayVulkan.cpp`. A change
+to windowing (sizing, fullscreen, decorations, scaling, pointer or keyboard)
+needs a hand test on each. The log's `CDisplayVulkan: ... initialized` line
+says which one ran.
+
+| Path | Used on | Log line |
+| --- | --- | --- |
+| Wayland with libdecor | GNOME: the compositor draws no title bars, so the app draws its own with libdecor | `Wayland initialized via libdecor` |
+| Wayland, plain xdg-toplevel | KDE, Sway and other compositors that draw the title bar themselves (they offer `zxdg_decoration_manager_v1`) | `Wayland initialized` |
+| X11 | X11 sessions, and XWayland | `X11 initialized` |
+
+**Wayland with libdecor.** On an Ubuntu (GNOME) Wayland session, just run it:
+
+```bash
+./infinidream
+```
+
+**X11.** The app uses Wayland only when `WAYLAND_DISPLAY` is set, so unset it
+and the window goes through XWayland:
+
+```bash
+env -u WAYLAND_DISPLAY ./infinidream
+```
+
+This runs the app's X11 code with GNOME's mutter as the window manager. Other
+window managers (KDE's, Xfce's, i3) need a real X11 session.
+
+**KDE (plain xdg-toplevel).** KDE's compositor runs in a window inside the
+GNOME session, with no logout:
+
+```bash
+sudo apt install kwin-wayland
+dbus-run-session kwin_wayland --width 1920 --height 1200 --exit-with-session ./infinidream
+```
+
+- Quitting the app closes the KDE window.
+- The app's window has no title bar or borders (`kwin-wayland` alone doesn't
+  install KWin's decoration plugin). Resize it with `Super` + right-drag.
+- The nested KWin uses a stock keyboard layout, not GNOME's. If you remap keys
+  in GNOME (`gsettings get org.gnome.desktop.input-sources xkb-options`), pass
+  the same options or the remapped keys won't work, e.g. Caps Lock as Ctrl:
+  `XKB_DEFAULT_OPTIONS=caps:ctrl_modifier dbus-run-session kwin_wayland ...`
+
+For a full KDE session instead (not tried here): `sudo apt install
+kde-plasma-desktop`, keeping `gdm3` if asked for a display manager. Log out,
+pick "Plasma (Wayland)" from the gear menu on the login screen, and pick
+"Ubuntu" there to come back.
+
+Sway takes the same path as KDE (not tried here): `sudo apt install sway`, run
+`sway` from a terminal (it opens as a window), and start the app inside it.
+
 ### Hardware video decoding
 
 Video is decoded with Vulkan Video on the rendering GPU when the driver

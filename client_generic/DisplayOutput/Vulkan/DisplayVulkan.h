@@ -95,6 +95,12 @@ class CDisplayVulkan : public CDisplayOutput
     uint32_t m_logicalHeight = 0;
     double   m_wlScale       = 1.0;
     void setWaylandLogicalSize(uint32_t w, uint32_t h);
+    // Preserve Aspect Ratio while an edge is dragged (#973): the compositor's last
+    // proposed size, and which dimension the drag moves.
+    int  m_proposedWidth   = 0;
+    int  m_proposedHeight  = 0;
+    bool m_bAspectByHeight = false;
+    void snapToPreservedAspect(int& width, int& height);
     int32_t toBufferPx(wl_fixed_t logical) const;
 #ifdef HAVE_LIBDECOR
     struct libdecor*      m_pLibdecorContext = nullptr;
@@ -192,6 +198,11 @@ class CDisplayVulkan : public CDisplayOutput
 
     bool      m_bWayland      = false;
     bool      m_bFullScreen   = false;
+    // Wayland: false while the compositor picks the size (fullscreen, maximized, tiled).
+    bool      m_bFloating     = true;
+    // Preserve Aspect Ratio as last applied: 0 off, 16 for 16:9, 9 for 9:16 (#973).
+    uint32_t  m_aspectMode    = 0;
+    void applyPreservedAspect();
     uint32_t  m_WidthFS       = 0;
     uint32_t  m_HeightFS      = 0;
     bool      m_bScreensaver  = false;

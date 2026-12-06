@@ -4,6 +4,7 @@
 #include "Renderer.h"
 #include "TextureFlatVulkan.h"
 #include "FontVulkan.h"
+#include <chrono>
 #include <vulkan/vulkan.h>
 #include <map>
 #include <string>
@@ -76,6 +77,9 @@ class CRendererVulkan : public CRenderer
     std::vector<VkImage>     m_swapImages;
     std::vector<VkImageView> m_swapImageViews;
     VkExtent2D               m_swapExtent{};
+    // Swapchain recreations since the size last held for a second, for logging.
+    uint32_t                              m_resizeBurst = 0;
+    std::chrono::steady_clock::time_point m_lastRecreate{};
     VkFormat                 m_swapFormat = VK_FORMAT_UNDEFINED;
 
     // Render pass + framebuffers
