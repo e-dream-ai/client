@@ -518,8 +518,10 @@ class CElectricSheep_Win32 : public CElectricSheep
             return false;
         }
 
-        if (anotherInstance == false)
-            AttachLog();
+        // Another copy holds the mutex: a log of its own, as on Linux and Mac.
+        AttachLog();
+        if (anotherInstance)
+            g_Log->Info("Another copy is running (it holds the instance mutex): running offline");
 
         g_Log->Info("Working dir: %s", m_WorkingDir.c_str());
         g_Log->Info("Data folder: %s", m_AppData.c_str());
