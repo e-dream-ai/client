@@ -2,8 +2,8 @@
 //  TipsStepViewController.h
 //  infinidream
 //
-//  First of the two closing panels of the first-time setup: the web remote
-//  and the playlist browser. ThanksStepViewController is the second.
+//  The closing panel of the first-time setup: the keyboard help, the web
+//  remote and the playlist browser. Dream on! ends the setup.
 //
 
 #import <Cocoa/Cocoa.h>

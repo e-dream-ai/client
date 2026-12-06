@@ -4,7 +4,6 @@
 //
 
 #import "TipsStepViewController.h"
-#import "StartupWindowController.h"
 
 #include "../KeysHelpApple.inl"
 
@@ -46,9 +45,9 @@
 #endif
 }
 
-- (IBAction)next:(id)sender {
-    StartupWindowController *windowController = (StartupWindowController *)self.view.window.windowController;
-    [windowController showThanksStep];
+// Ends the setup. The app installs and selects the screensaver itself at start.
+- (IBAction)dreamOn:(id)sender {
+    [self.view.window.sheetParent endSheet:self.view.window returnCode:NSModalResponseOK];
 }
 
 @end

@@ -269,13 +269,9 @@
 		F02C15082E0194A000BFFFF4 /* CodeStepViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = F02C15042E0194A000BFFFF4 /* CodeStepViewController.xib */; };
 		F02C150A2E0194A000BFFFF4 /* CodeStepViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = F02C15042E0194A000BFFFF4 /* CodeStepViewController.xib */; };
 		F02C150B2E0194A000BFFFF4 /* CodeStepViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = F02C15042E0194A000BFFFF4 /* CodeStepViewController.xib */; };
-		F02C15112E0194BB00BFFFF4 /* ThanksStepViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = F02C150F2E0194BB00BFFFF4 /* ThanksStepViewController.xib */; };
 		A87015112E0194BB00BFFFF4 /* TipsStepViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = A870150F2E0194BB00BFFFF4 /* TipsStepViewController.xib */; };
-		F02C15122E0194BB00BFFFF4 /* ThanksStepViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = F02C150F2E0194BB00BFFFF4 /* ThanksStepViewController.xib */; };
 		A87015122E0194BB00BFFFF4 /* TipsStepViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = A870150F2E0194BB00BFFFF4 /* TipsStepViewController.xib */; };
-		F02C15152E0194BB00BFFFF4 /* ThanksStepViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = F02C150F2E0194BB00BFFFF4 /* ThanksStepViewController.xib */; };
 		A87015152E0194BB00BFFFF4 /* TipsStepViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = A870150F2E0194BB00BFFFF4 /* TipsStepViewController.xib */; };
-		F02C15172E0194BB00BFFFF4 /* ThanksStepViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = F02C150F2E0194BB00BFFFF4 /* ThanksStepViewController.xib */; };
 		A87015172E0194BB00BFFFF4 /* TipsStepViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = A870150F2E0194BB00BFFFF4 /* TipsStepViewController.xib */; };
 		F0351BEC2CB5BBF10055091F /* Bugsnag in Frameworks */ = {isa = PBXBuildFile; productRef = F0351BEB2CB5BBF10055091F /* Bugsnag */; };
 		F0351BEE2CB5BBF90055091F /* Bugsnag in Frameworks */ = {isa = PBXBuildFile; productRef = F0351BED2CB5BBF90055091F /* Bugsnag */; };
@@ -336,22 +332,18 @@
 		F0B66ADF2E02DB8200751811 /* CodeStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADB2E02DB8200751811 /* CodeStepViewController.mm */; };
 		F0B66AE02E02DB8200751811 /* EmailStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADC2E02DB8200751811 /* EmailStepViewController.mm */; };
 		F0B66AE12E02DB8200751811 /* StartupWindowController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADD2E02DB8200751811 /* StartupWindowController.mm */; };
-		F0B66AE22E02DB8200751811 /* ThanksStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADE2E02DB8200751811 /* ThanksStepViewController.mm */; };
 		A8706AE22E02DB8200751811 /* TipsStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = A8706ADE2E02DB8200751811 /* TipsStepViewController.mm */; };
 		F0B66AE32E02DB8200751811 /* CodeStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADB2E02DB8200751811 /* CodeStepViewController.mm */; };
 		F0B66AE42E02DB8200751811 /* EmailStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADC2E02DB8200751811 /* EmailStepViewController.mm */; };
 		F0B66AE52E02DB8200751811 /* StartupWindowController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADD2E02DB8200751811 /* StartupWindowController.mm */; };
-		F0B66AE62E02DB8200751811 /* ThanksStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADE2E02DB8200751811 /* ThanksStepViewController.mm */; };
 		A8706AE62E02DB8200751811 /* TipsStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = A8706ADE2E02DB8200751811 /* TipsStepViewController.mm */; };
 		F0B66AE72E02DB8200751811 /* CodeStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADB2E02DB8200751811 /* CodeStepViewController.mm */; };
 		F0B66AE82E02DB8200751811 /* EmailStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADC2E02DB8200751811 /* EmailStepViewController.mm */; };
 		F0B66AE92E02DB8200751811 /* StartupWindowController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADD2E02DB8200751811 /* StartupWindowController.mm */; };
-		F0B66AEA2E02DB8200751811 /* ThanksStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADE2E02DB8200751811 /* ThanksStepViewController.mm */; };
 		A8706AEA2E02DB8200751811 /* TipsStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = A8706ADE2E02DB8200751811 /* TipsStepViewController.mm */; };
 		F0B66AEB2E02DB8200751811 /* CodeStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADB2E02DB8200751811 /* CodeStepViewController.mm */; };
 		F0B66AEC2E02DB8200751811 /* EmailStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADC2E02DB8200751811 /* EmailStepViewController.mm */; };
 		F0B66AED2E02DB8200751811 /* StartupWindowController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADD2E02DB8200751811 /* StartupWindowController.mm */; };
-		F0B66AEE2E02DB8200751811 /* ThanksStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0B66ADE2E02DB8200751811 /* ThanksStepViewController.mm */; };
 		A8706AEE2E02DB8200751811 /* TipsStepViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = A8706ADE2E02DB8200751811 /* TipsStepViewController.mm */; };
 		F0B754512DBFCE4400C59D7A /* osd-buffering.png in Resources */ = {isa = PBXBuildFile; fileRef = F0B754502DBFCE4400C59D7A /* osd-buffering.png */; };
 		F0B754522DBFCE4400C59D7A /* osd-buffering.png in Resources */ = {isa = PBXBuildFile; fileRef = F0B754502DBFCE4400C59D7A /* osd-buffering.png */; };
@@ -923,9 +915,7 @@
 		F02C14F92E01948200BFFFF4 /* EmailStepViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = EmailStepViewController.xib; sourceTree = "<group>"; };
 		F02C15022E0194A000BFFFF4 /* CodeStepViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CodeStepViewController.h; sourceTree = "<group>"; };
 		F02C15042E0194A000BFFFF4 /* CodeStepViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = CodeStepViewController.xib; sourceTree = "<group>"; };
-		F02C150D2E0194BB00BFFFF4 /* ThanksStepViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ThanksStepViewController.h; sourceTree = "<group>"; };
 		A870150D2E0194BB00BFFFF4 /* TipsStepViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TipsStepViewController.h; sourceTree = "<group>"; };
-		F02C150F2E0194BB00BFFFF4 /* ThanksStepViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = ThanksStepViewController.xib; sourceTree = "<group>"; };
 		A870150F2E0194BB00BFFFF4 /* TipsStepViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = TipsStepViewController.xib; sourceTree = "<group>"; };
 		F05994542BA0912200B018C7 /* osd-pill-u.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "osd-pill-u.png"; sourceTree = "<group>"; };
 		F05994552BA0912200B018C7 /* osd-pill.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "osd-pill.png"; sourceTree = "<group>"; };
@@ -953,7 +943,6 @@
 		F0B66ADB2E02DB8200751811 /* CodeStepViewController.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = CodeStepViewController.mm; sourceTree = "<group>"; };
 		F0B66ADC2E02DB8200751811 /* EmailStepViewController.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = EmailStepViewController.mm; sourceTree = "<group>"; };
 		F0B66ADD2E02DB8200751811 /* StartupWindowController.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = StartupWindowController.mm; sourceTree = "<group>"; };
-		F0B66ADE2E02DB8200751811 /* ThanksStepViewController.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = ThanksStepViewController.mm; sourceTree = "<group>"; };
 		A8706ADE2E02DB8200751811 /* TipsStepViewController.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = TipsStepViewController.mm; sourceTree = "<group>"; };
 		F0B754502DBFCE4400C59D7A /* osd-buffering.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "osd-buffering.png"; sourceTree = "<group>"; };
 		F0C100842C1372EF007FA505 /* infinidream-stage.saver */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "infinidream-stage.saver"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1545,11 +1534,8 @@
 				F02C15022E0194A000BFFFF4 /* CodeStepViewController.h */,
 				F0B66ADB2E02DB8200751811 /* CodeStepViewController.mm */,
 				F02C15042E0194A000BFFFF4 /* CodeStepViewController.xib */,
-				F02C150D2E0194BB00BFFFF4 /* ThanksStepViewController.h */,
 				A870150D2E0194BB00BFFFF4 /* TipsStepViewController.h */,
-				F0B66ADE2E02DB8200751811 /* ThanksStepViewController.mm */,
 				A8706ADE2E02DB8200751811 /* TipsStepViewController.mm */,
-				F02C150F2E0194BB00BFFFF4 /* ThanksStepViewController.xib */,
 				A870150F2E0194BB00BFFFF4 /* TipsStepViewController.xib */,
 			);
 			path = "First startup";
@@ -1758,7 +1744,6 @@
 				F05994792BA0A07300B018C7 /* osd-back.png in Resources */,
 				F0B754542DBFCE4400C59D7A /* osd-buffering.png in Resources */,
 				F059945E2BA0912300B018C7 /* osd-bg-700.png in Resources */,
-				F02C15172E0194BB00BFFFF4 /* ThanksStepViewController.xib in Resources */,
 				A87015172E0194BB00BFFFF4 /* TipsStepViewController.xib in Resources */,
 				F059946F2BA0A07300B018C7 /* osd-play.png in Resources */,
 				F0PLAYLIST02 /* ../Runtime/play-playlist.png in Resources */,
@@ -1789,7 +1774,6 @@
 				F05994782BA0A07300B018C7 /* osd-pause.png in Resources */,
 				123A0C8A2B87B1E600A616E3 /* MainMenu.xib in Resources */,
 				123A0C8B2B87B1E600A616E4 /* SettingsDialog.xib in Resources */,
-				F02C15122E0194BB00BFFFF4 /* ThanksStepViewController.xib in Resources */,
 				A87015122E0194BB00BFFFF4 /* TipsStepViewController.xib in Resources */,
 				F02C14FE2E01948200BFFFF4 /* EmailStepViewController.xib in Resources */,
 				F059947A2BA0A07300B018C7 /* osd-back.png in Resources */,
@@ -1851,7 +1835,6 @@
 				F0C100112C1372EF007FA505 /* osd-back.png in Resources */,
 				F0B754522DBFCE4400C59D7A /* osd-buffering.png in Resources */,
 				F0C100142C1372EF007FA505 /* osd-bg-700.png in Resources */,
-				F02C15112E0194BB00BFFFF4 /* ThanksStepViewController.xib in Resources */,
 				A87015112E0194BB00BFFFF4 /* TipsStepViewController.xib in Resources */,
 				F0C100162C1372EF007FA505 /* osd-play.png in Resources */,
 				F06C22AE2DA6CAE500D54DB2 /* osd-report.png in Resources */,
@@ -1879,7 +1862,6 @@
 				F0E9CE322C136B0500C4D694 /* osd-pause.png in Resources */,
 				F0E9CE332C136B0500C4D694 /* SettingsDialog.xib in Resources */,
 				F0E9CE342C136B0500C4D694 /* MainMenu.xib in Resources */,
-				F02C15152E0194BB00BFFFF4 /* ThanksStepViewController.xib in Resources */,
 				A87015152E0194BB00BFFFF4 /* TipsStepViewController.xib in Resources */,
 				F02C14FB2E01948200BFFFF4 /* EmailStepViewController.xib in Resources */,
 				F0E9CE352C136B0500C4D694 /* osd-back.png in Resources */,
@@ -2088,7 +2070,6 @@
 				F0B66AEB2E02DB8200751811 /* CodeStepViewController.mm in Sources */,
 				F0B66AEC2E02DB8200751811 /* EmailStepViewController.mm in Sources */,
 				F0B66AED2E02DB8200751811 /* StartupWindowController.mm in Sources */,
-				F0B66AEE2E02DB8200751811 /* ThanksStepViewController.mm in Sources */,
 				A8706AEE2E02DB8200751811 /* TipsStepViewController.mm in Sources */,
 				467230C92AC1AE9D00017C51 /* TextureFlatMetal.mm in Sources */,
 				46D2E8FE2AFBBBF50054049D /* TextMetal.mm in Sources */,
@@ -2193,7 +2174,6 @@
 				F0B66AE32E02DB8200751811 /* CodeStepViewController.mm in Sources */,
 				F0B66AE42E02DB8200751811 /* EmailStepViewController.mm in Sources */,
 				F0B66AE52E02DB8200751811 /* StartupWindowController.mm in Sources */,
-				F0B66AE62E02DB8200751811 /* ThanksStepViewController.mm in Sources */,
 				A8706AE62E02DB8200751811 /* TipsStepViewController.mm in Sources */,
 				467230C22AC1817500017C51 /* RendererMetal.mm in Sources */,
 			);
@@ -2256,7 +2236,6 @@
 				F0B66AE72E02DB8200751811 /* CodeStepViewController.mm in Sources */,
 				F0B66AE82E02DB8200751811 /* EmailStepViewController.mm in Sources */,
 				F0B66AE92E02DB8200751811 /* StartupWindowController.mm in Sources */,
-				F0B66AEA2E02DB8200751811 /* ThanksStepViewController.mm in Sources */,
 				A8706AEA2E02DB8200751811 /* TipsStepViewController.mm in Sources */,
 				F0C100522C1372EF007FA505 /* RendererMetal.mm in Sources */,
 			);
@@ -2281,7 +2260,6 @@
 				F0B66ADF2E02DB8200751811 /* CodeStepViewController.mm in Sources */,
 				F0B66AE02E02DB8200751811 /* EmailStepViewController.mm in Sources */,
 				F0B66AE12E02DB8200751811 /* StartupWindowController.mm in Sources */,
-				F0B66AE22E02DB8200751811 /* ThanksStepViewController.mm in Sources */,
 				A8706AE22E02DB8200751811 /* TipsStepViewController.mm in Sources */,
 				F0E9CE532C136B0500C4D694 /* TextureFlatMetal.mm in Sources */,
 				F0E9CE542C136B0500C4D694 /* TextMetal.mm in Sources */,

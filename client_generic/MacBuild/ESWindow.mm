@@ -86,19 +86,23 @@ static void QuitCallback()
     ESSetShowFirstTimeSetupCallback(ShowFirstTimeSetupCallback);
     ESSetQuitCallback(QuitCallback);
     
-    // Check if user has enabled auto-install screensaver and install if needed
-    // Only run this in the app, not in the screensaver itself
+    // Install and select the screensaver at start, the first run included: both
+    // settings are on unless turned off in Settings, as on Windows. Only in the
+    // app, not in the screensaver itself, and not in isolated test runs, which
+    // must not touch the real install (CanSetSystemScreensaver on Windows).
 #ifndef SCREEN_SAVER
-    if (g_Log) g_Log->Info("Will check for install");
-    if (ESScreensaver_GetBoolSetting("settings.app.auto_install_screensaver", false)) {
-        if (g_Log) g_Log->Info("Auto install enabled");
-        [[ScreensaverInstaller sharedInstaller] installScreensaverIfNeeded];
-    }
-    
-    // Enable screensaver if needed
-    if (ESScreensaver_GetBoolSetting("settings.app.keep_screensaver_enabled", false)) {
-        if (g_Log) g_Log->Info("Keep screensaver enabled preference is set");
-        [[ScreensaverInstaller sharedInstaller] enableScreensaverIfNeeded];
+    if (PlatformUtils::GetDataDirOverride().empty()) {
+        if (g_Log) g_Log->Info("Will check for install");
+        if (ESScreensaver_GetBoolSetting("settings.app.auto_install_screensaver", true)) {
+            if (g_Log) g_Log->Info("Auto install enabled");
+            [[ScreensaverInstaller sharedInstaller] installScreensaverIfNeeded];
+        }
+
+        // Enable screensaver if needed
+        if (ESScreensaver_GetBoolSetting("settings.app.keep_screensaver_enabled", true)) {
+            if (g_Log) g_Log->Info("Keep screensaver enabled preference is set");
+            [[ScreensaverInstaller sharedInstaller] enableScreensaverIfNeeded];
+        }
     }
 #endif
     

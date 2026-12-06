@@ -1983,8 +1983,7 @@ std::string EDreamClient::GetCurrentServerPlaylist() {
     auto invalidateSessionAndPromptRelogin = []() {
         g_Log->Warning("Invalidating local session and prompting user to sign in again");
         // Prefer the full sign-out path to keep client state consistent and
-        // to ensure the existing HUD messaging ("Please open settings to sign in.")
-        // is shown via IsLoggedIn() == false.
+        // so the red Sign in indicator shows via IsLoggedIn() == false (#969).
         try {
             EDreamClient::SignOut();
         } catch (...) {
