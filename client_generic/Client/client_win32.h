@@ -81,71 +81,6 @@ class CElectricSheep_Win32 : public CElectricSheep
     bool m_bAllowFKey;
     bool m_bCtrlDown;
 
-    //	Grab a string from the registry.
-    HRESULT RegGetString(HKEY hKey, LPCSTR szValueName, LPSTR* lpszResult)
-    {
-#define MAXBUF 4096
-
-        //	Given a HKEY and value name returns a string from the registry.
-        //	Upon successful return the string should be freed using free().
-        //	eg. RegGetString(hKey, TEXT("my value"), &szString);
-
-        DWORD dwType = 0, dwDataSize = 0, dwBufSize = 0;
-        LONG lResult;
-
-        //	In case we fail set the return string to null...
-        if (lpszResult != NULL)
-            *lpszResult = NULL;
-
-        //	Check input parameters...
-        if (hKey == NULL || lpszResult == NULL)
-            return E_INVALIDARG;
-
-        //	Get the length of the string in bytes (placed in dwDataSize)...
-        lResult =
-            RegQueryValueExA(hKey, szValueName, 0, &dwType, NULL, &dwDataSize);
-
-        //	Check result and make sure the registry value is a
-        // string(REG_SZ)...
-        if (lResult != ERROR_SUCCESS)
-            return HRESULT_FROM_WIN32(lResult);
-        else if (dwType != REG_SZ)
-            return DISP_E_TYPEMISMATCH;
-
-        //	Allocate memory for string - We add space for a null terminating
-        // character...
-        dwBufSize = dwDataSize + (1 * sizeof(CHAR));
-        *lpszResult = (CHAR*)malloc(dwBufSize);
-
-        if (*lpszResult == NULL)
-            return E_OUTOFMEMORY;
-
-        //	Now get the actual string from the registry...
-        lResult = RegQueryValueExA(hKey, szValueName, 0, &dwType,
-                                   (LPBYTE)*lpszResult, &dwDataSize);
-
-        //	Check result and type again. If we fail here we must free the
-        // memory we
-        // allocated...
-        if (lResult != ERROR_SUCCESS)
-        {
-            free(*lpszResult);
-            return HRESULT_FROM_WIN32(lResult);
-        }
-        else if (dwType != REG_SZ)
-        {
-            free(*lpszResult);
-            return DISP_E_TYPEMISMATCH;
-        }
-
-        //	We are not guaranteed a null terminated string from
-        // RegQueryValueEx so
-        // explicitly null terminate the returned string...
-        (*lpszResult)[(dwBufSize / sizeof(CHAR)) - 1] = '\0';
-
-        return NOERROR;
-    }
-
     // Returns true when mouse activity should dismiss the screensaver (/s).
     bool PollSaverMouseDismiss()
     {
@@ -470,41 +405,12 @@ class CElectricSheep_Win32 : public CElectricSheep
         }
         ApplyDataDirOverride();
 
-        //	Get the application installation directory from the registry.
-        //(stored by
-        // the installer)
-        m_WorkingDir = ".\\";
-
-        HKEY key;
-        if (!RegOpenKeyA(HKEY_LOCAL_MACHINE, "Software\\Infinidream", &key))
-        {
-            LPSTR temp;
-            if (RegGetString(key, "InstallDir", &temp) == NOERROR)
-            {
-                m_WorkingDir = temp;
-                free(temp);
-            }
-            RegCloseKey(key);
-        }
-
-        // Dev/runnable builds often have no installer registry key; in that case
-        // use the executable directory so relative asset loads work regardless
-        // of the terminal's current directory.
-        if (m_WorkingDir == ".\\" || m_WorkingDir == "./" || m_WorkingDir == ".")
-        {
-            const std::string appDir = PlatformUtils::GetAppPath();
-            if (!appDir.empty())
-                m_WorkingDir = appDir;
-        }
-
-        //	If the exe is renamed to .scr, the path lacks trailing slashes
-        // for some
-        // bizarre reason...
-        size_t len = m_WorkingDir.size();
-        if (len > 0 && m_WorkingDir[len - 1] != '\\' && m_WorkingDir[len - 1] != '/')
-        {
-            m_WorkingDir.append("\\");
-        }
+        // The app's files (font, images) sit next to the running exe or .scr, installed or
+        // not, so a dev build uses its own and not an installed copy's (#984). GetAppPath
+        // ends in a backslash.
+        m_WorkingDir = PlatformUtils::GetAppPath();
+        if (m_WorkingDir.empty())
+            m_WorkingDir = ".\\";
 
         // Full screensaver (.scr /S): busy mode only when another instance holds
         // the global mutex (see CMonoInstance block above), matching the macOS
