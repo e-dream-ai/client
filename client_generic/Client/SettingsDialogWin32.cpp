@@ -13,6 +13,7 @@
 #include <cmath>
 #include <algorithm>
 #include <filesystem>
+#include <mutex>
 #include <thread>
 #include <string>
 #include <string_view>
@@ -137,6 +138,9 @@ static inline float S(float v) { return v * g_uiScale; }
 ID3D11ShaderResourceView* g_srvPlaylistIcon = nullptr;
 int g_texPlaylistIconW = 0;
 int g_texPlaylistIconH = 0;
+// Controls tab: the arrow keys and the A and D keys (Runtime/keys-*.png).
+ID3D11ShaderResourceView* g_srvKeysArrows = nullptr;
+ID3D11ShaderResourceView* g_srvKeysSpeed = nullptr;
 
 char g_nicknameBuf[256] = {};
 char g_codeBuf[32] = {};
@@ -166,6 +170,26 @@ char g_statusBuf[256] = {};
 char g_previousLoginEmailBuf[256] = {};
 bool g_hasPreviousLoginEmail = false;
 std::string g_versionText;
+// Just signed out, and nothing typed since: OK is the blue (Return) button, since a sign-out
+// can't be cancelled. Typing an email hands that back to Send Code, as on the Mac.
+bool g_justSignedOut = false;
+
+// Send Code, Validate and Sign out run on a thread of their own, so the dialog keeps drawing
+// while the request is out; the Account tab's controls are off meanwhile.
+enum class AuthJob
+{
+    None,
+    SendCode,
+    Validate,
+    SignOut
+};
+std::atomic<bool> g_authBusy{false};
+std::atomic<bool> g_authDone{false};
+AuthJob g_authJob = AuthJob::None; // set on the UI thread before the request starts
+std::mutex g_authMutex;
+EDreamClient::SendCodeResult g_authSendResult{false, 0, std::string()};
+EDreamClient::ValidateCodeResult g_authValidateResult{
+    false, EDreamClient::ValidationFailureReason::None, 0, std::string()};
 
 static DisplayOutput::CDisplayDX11* TryGetDx11Display()
 {
@@ -268,6 +292,14 @@ static void ReleaseOverlayTextures()
     }
     g_texPlaylistIconW = 0;
     g_texPlaylistIconH = 0;
+    for (ID3D11ShaderResourceView** srv : {&g_srvKeysArrows, &g_srvKeysSpeed})
+    {
+        if (*srv)
+        {
+            (*srv)->Release();
+            *srv = nullptr;
+        }
+    }
 }
 
 static HRESULT CreateSrvFromRgba(ID3D11Device* device, const uint8_t* rgba, UINT w, UINT h,
@@ -392,8 +424,20 @@ static void LoadOverlayTextures(ID3D11Device* device)
     std::string dir = AssetBaseDir();
     if (!dir.empty() && dir.back() != '\\' && dir.back() != '/')
         dir.push_back('\\');
-    TryLoadTextureFromPngUtf8(device, dir + "play-playlist.png", &g_srvPlaylistIcon, &g_texPlaylistIconW,
-                              &g_texPlaylistIconH);
+    // The install folder comes from the registry, so a build run from elsewhere, such as a
+    // dev build beside an installed copy, finds an older set of pictures there: look beside
+    // the exe for any it lacks.
+    std::string exeDir = PlatformUtils::GetAppPath();
+    if (!exeDir.empty() && exeDir.back() != '\\' && exeDir.back() != '/')
+        exeDir.push_back('\\');
+    const auto load = [&](const char* name, ID3D11ShaderResourceView** srv, int* w, int* h) {
+        if (!TryLoadTextureFromPngUtf8(device, dir + name, srv, w, h) && !exeDir.empty())
+            TryLoadTextureFromPngUtf8(device, exeDir + name, srv, w, h);
+    };
+    load("play-playlist.png", &g_srvPlaylistIcon, &g_texPlaylistIconW, &g_texPlaylistIconH);
+    int w = 0, h = 0;
+    load("keys-arrows.png", &g_srvKeysArrows, &w, &h);
+    load("keys-speed.png", &g_srvKeysSpeed, &w, &h);
 }
 
 static void ShutdownImGui()
@@ -503,6 +547,21 @@ static void SetStatus(const std::string& status)
     g_statusBuf[sizeof g_statusBuf - 1] = '\0';
 }
 
+/// Something@something.something, ignoring spaces around it: the test the wizard uses to
+/// turn Send code on (FirstTimeSetupWin32.cpp).
+static bool IsLikelyEmail(std::string_view s)
+{
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front())))
+        s.remove_prefix(1);
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())))
+        s.remove_suffix(1);
+    const size_t at = s.find('@');
+    if (at == std::string_view::npos || at == 0)
+        return false;
+    const size_t dot = s.find('.', at + 1);
+    return dot != std::string_view::npos && dot > at + 1 && dot + 1 < s.size();
+}
+
 struct AuthDialogContent
 {
     const char* title;
@@ -536,6 +595,101 @@ static void ShowAuthWarningDialog(const AuthDialogContent& content)
 #include "SettingsDialogWin32/SettingsDialogWin32.CommonSettingsState.inl"
 #include "SettingsDialogWin32/SettingsDialogWin32.DialogLifecycle.inl"
 
+// Starts a sign-in or sign-out request on a thread of its own; FinishAuthRequest takes up
+// its result on the UI thread.
+static void StartAuthRequest(AuthJob job, std::string code = std::string())
+{
+    if (g_authBusy.exchange(true, std::memory_order_acq_rel))
+        return;
+    g_authJob = job;
+    std::thread([job, code = std::move(code)]() {
+        if (job == AuthJob::SendCode)
+        {
+            EDreamClient::SendCodeResult result = EDreamClient::SendCode();
+            std::lock_guard<std::mutex> lock(g_authMutex);
+            g_authSendResult = std::move(result);
+        }
+        else if (job == AuthJob::Validate)
+        {
+            EDreamClient::ValidateCodeResult result = EDreamClient::ValidateCodeDetailed(code);
+            std::lock_guard<std::mutex> lock(g_authMutex);
+            g_authValidateResult = std::move(result);
+        }
+        else
+        {
+            EDreamClient::SignOut();
+        }
+        g_authDone.store(true, std::memory_order_release);
+    }).detach();
+}
+
+// Once a frame: the result of the request StartAuthRequest started, if it has come back.
+static void FinishAuthRequest()
+{
+    if (!g_authDone.exchange(false, std::memory_order_acq_rel))
+        return;
+    const AuthJob job = g_authJob;
+    g_authJob = AuthJob::None;
+    EDreamClient::SendCodeResult sendResult{false, 0, std::string()};
+    EDreamClient::ValidateCodeResult validateResult{
+        false, EDreamClient::ValidationFailureReason::None, 0, std::string()};
+    {
+        std::lock_guard<std::mutex> lock(g_authMutex);
+        sendResult = g_authSendResult;
+        validateResult = g_authValidateResult;
+    }
+    g_authBusy.store(false, std::memory_order_release);
+
+    if (job == AuthJob::SendCode)
+    {
+        g_sentCode = sendResult.success;
+        if (sendResult.success)
+        {
+            SetStatus(sendResult.message.empty() ? "Check your email for a 6-digit, one-time code"
+                                                 : sendResult.message);
+        }
+        else
+        {
+            const AuthDialogContent dialog = BuildSendCodeFailureDialog(sendResult);
+            SetStatus(dialog.message);
+            ShowAuthWarningDialog(dialog);
+        }
+    }
+    else if (job == AuthJob::Validate)
+    {
+        if (validateResult.success)
+        {
+            const bool accountChanged =
+                g_hasPreviousLoginEmail && std::strcmp(g_previousLoginEmailBuf, g_nicknameBuf) != 0;
+            EDreamClient::DidSignIn();
+            g_sentCode = false;
+            g_codeBuf[0] = '\0';
+            SetStatus("Login successful.");
+            if (accountChanged)
+            {
+                MessageBoxA(nullptr,
+                            "infinidream will now exit. Please restart the application "
+                            "to take your new settings into account.",
+                            "Account Change Detected", MB_OK | MB_ICONINFORMATION);
+                std::exit(0);
+            }
+        }
+        else
+        {
+            const AuthDialogContent dialog = BuildValidateFailureDialog(validateResult);
+            SetStatus(dialog.message);
+            ShowAuthWarningDialog(dialog);
+        }
+    }
+    else if (job == AuthJob::SignOut)
+    {
+        g_sentCode = false;
+        g_codeBuf[0] = '\0';
+        g_justSignedOut = !EDreamClient::IsLoggedIn();
+        SetStatus("Signed out.");
+    }
+}
+
 static void DrawAccountTab()
 {
     #include "SettingsDialogWin32/SettingsDialogWin32.TabAccount.inl"
@@ -563,11 +717,13 @@ static void DrawAdvancedTab()
 
 static void DrawSettingsDialog(float viewportW, float viewportH)
 {
-    const float targetWidth = S(541.f);   // Match macOS settings dialog content width.
+    FinishAuthRequest();
+
+    const float targetWidth = S(595.f);   // Match macOS settings dialog content width (10% wider for the Controls tab).
     // Match macOS settings dialog content height, plus the version line under the
     // buttons (#603), as on the Mac.
     const float versionLineHeight = ImGui::GetTextLineHeight() + S(4.f);
-    const float targetHeight = S(390.f) + versionLineHeight;
+    const float targetHeight = S(440.f) + versionLineHeight; // room for the Controls tab's keyboard help
     const float windowWidth = (viewportW > (targetWidth + S(64.f))) ? targetWidth : (viewportW - S(32.f));
     const float windowHeight = (viewportH > (targetHeight + S(64.f))) ? targetHeight : (viewportH - S(32.f));
     const ImVec2 windowSize((windowWidth < S(460.f)) ? S(460.f) : windowWidth,
@@ -698,9 +854,9 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
             if (ImGui::Button("Cancel", ImVec2(closeButtonWidth, closeButtonHeight)))
                 CloseDialog(false);
 
-            // Once signed in, OK is the default button (blue, Return); while signed out,
-            // Send Code / Validate on the Account tab hold that role.
-            const bool closeIsDefault = EDreamClient::IsLoggedIn();
+            // Once signed in, or just signed out, OK is the default button (blue, Return);
+            // otherwise Send Code / Validate on the Account tab hold that role.
+            const bool closeIsDefault = EDreamClient::IsLoggedIn() || g_justSignedOut;
             if (closeIsDefault)
             {
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 1.00f, 1.00f));
@@ -752,7 +908,7 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
         // while a text field has focus or keyboard nav has a visibly focused widget, so
         // Return still means "press this" there.
         const ImGuiIO& io = ImGui::GetIO();
-        if (EDreamClient::IsLoggedIn() && !io.WantTextInput && !io.NavVisible &&
+        if ((EDreamClient::IsLoggedIn() || g_justSignedOut) && !io.WantTextInput && !io.NavVisible &&
             (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
         {
             if (SettingsChanged())

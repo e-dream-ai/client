@@ -1,16 +1,19 @@
 const float contentWidth = ImGui::GetContentRegionAvail().x;
-// Two rows: the header with Use Default at its right, then the input with Choose...
-const float groupTop = S(6.f);
-const float stackedButtonGap = S(4.f);
-const float fieldRowY = groupTop + ImGui::GetFrameHeight() + stackedButtonGap;
-const float groupHeight = fieldRowY + ImGui::GetFrameHeight() + S(12.f);
+// Box titles are labels above their boxes, as on the Mac, not inside them.
+const float boxLabelH = ImGui::GetTextLineHeight();
+const float boxLabelGap = S(4.f);
+// Storage Location: one row in its box, the input with Use Default and Choose... on its right.
+const float fieldRowY = S(10.f);
+const float groupHeight = fieldRowY + ImGui::GetFrameHeight() + S(10.f);
+const float locationSectionH = boxLabelH + boxLabelGap + groupHeight;
 const float chooseButtonWidth = S(98.f);
 const float horizontalInset = S(14.f);
 const float bottomBorderReserve = S(10.f);
-const float limitBoxH = S(118.f); // header + two radio rows + padding
-float cacheGroupHeight = ImGui::GetContentRegionAvail().y - groupHeight - bottomBorderReserve;
-if (cacheGroupHeight < limitBoxH + S(12.f))
-    cacheGroupHeight = limitBoxH + S(12.f);
+const float limitBoxH = S(84.f); // two radio rows + padding
+const float limitSectionH = boxLabelH + boxLabelGap + limitBoxH;
+float cacheGroupHeight = ImGui::GetContentRegionAvail().y - locationSectionH - bottomBorderReserve;
+if (cacheGroupHeight < limitSectionH + S(12.f))
+    cacheGroupHeight = limitSectionH + S(12.f);
 
 ImGui::BeginChild("disk_cache_group", ImVec2(contentWidth, cacheGroupHeight), false,
                   ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
@@ -60,17 +63,17 @@ const float rowGap = S(6.f);
 const float boxInset = S(10.f);
 
 ImGui::SetCursorPos(ImVec2(rightX, topY));
-ImGui::BeginChild("disk_usage_limit_box", ImVec2(rightColW, limitBoxH), true,
-                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-
-ImGui::SetCursorPos(ImVec2(boxInset, S(6.f)));
 if (g_boldUiFont)
     ImGui::PushFont(g_boldUiFont);
 ImGui::TextUnformatted("Storage limit");
 if (g_boldUiFont)
     ImGui::PopFont();
 
-ImGui::SetCursorPos(ImVec2(boxInset, ImGui::GetCursorPosY() + rowGap));
+ImGui::SetCursorPos(ImVec2(rightX, topY + boxLabelH + boxLabelGap));
+ImGui::BeginChild("disk_usage_limit_box", ImVec2(rightColW, limitBoxH), true,
+                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+
+ImGui::SetCursorPos(ImVec2(boxInset, S(10.f)));
 if (StyledRadioButton("Unlimited", g_unlimitedCache, 0.8f))
     g_unlimitedCache = true;
 
@@ -96,29 +99,28 @@ ImGui::EndChild();
 
 ImGui::EndChild();
 
-ImGui::BeginChild("disk_content_folder_group", ImVec2(contentWidth, groupHeight), true,
-                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-// The header, centred on the Use Default button beside it.
-ImGui::SetCursorPos(ImVec2(horizontalInset, groupTop));
 if (g_boldUiFont)
     ImGui::PushFont(g_boldUiFont);
-ImGui::AlignTextToFramePadding();
 ImGui::TextUnformatted("Storage Location");
 if (g_boldUiFont)
     ImGui::PopFont();
+ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + boxLabelGap);
 
-// The input field, as wide as it can be, with Choose... on its right.
+ImGui::BeginChild("disk_content_folder_group", ImVec2(contentWidth, groupHeight), true,
+                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+// The input field, as wide as it can be, with Use Default and Choose... on its right.
 const float fieldRowGap = S(8.f);
 const float buttonX = contentWidth - horizontalInset - chooseButtonWidth;
+const float useDefaultX = buttonX - fieldRowGap - chooseButtonWidth;
 ImGui::SetCursorPos(ImVec2(horizontalInset, fieldRowY));
-ImGui::PushItemWidth(buttonX - fieldRowGap - horizontalInset);
+ImGui::PushItemWidth(useDefaultX - fieldRowGap - horizontalInset);
 ImGui::InputText("##content_folder", g_contentDirBuf, sizeof g_contentDirBuf);
 DrawFocusedInputDecoration(ImGui::IsItemActive() || ImGui::IsItemFocused());
 ImGui::PopItemWidth();
 
-// Above Choose...: back to the folder in the data folder that infinidream uses when
+// Beside Choose...: back to the folder in the data folder that infinidream uses when
 // none is chosen. OK then moves the dreams back, or not, as for any other folder.
-ImGui::SetCursorPos(ImVec2(buttonX, groupTop));
+ImGui::SetCursorPos(ImVec2(useDefaultX, fieldRowY));
 const std::filesystem::path defaultFolder = Cache::PathManager::defaultRootPath();
 const bool isDefaultFolder = g_contentDirBuf[0] != '\0' &&
                              Cache::PathManager::sameFolder(ChosenContentFolder(), defaultFolder);

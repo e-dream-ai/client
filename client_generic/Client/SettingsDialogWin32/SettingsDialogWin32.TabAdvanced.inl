@@ -8,7 +8,7 @@ const float firstCheckboxDownOffset = S(16.f); // Move checkbox slightly down.
 const float topCheckboxGap = S(5.f);
 const float proxyGroupTopGap = S(12.f);
 const float proxyContentInsetX = S(6.f);
-const float proxyContentInsetY = S(22.f);
+const float proxyContentInsetY = S(10.f);
 const float labelInputGap = S(8.f);
 const float fieldRowGap = S(2.f);
 
@@ -38,17 +38,21 @@ ImGui::PopItemWidth();
 
 ImGui::SetCursorPosY(ImGui::GetCursorPosY() + proxyGroupTopGap);
 const float proxyGroupW = availW;
-const float proxyGroupH = S(160.f); // Close to macOS proxy box visual height.
-ImGui::BeginChild("advanced_proxy_group", ImVec2(proxyGroupW, proxyGroupH), true,
-                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+const float proxyGroupH = S(148.f); // Close to macOS proxy box visual height.
 
-// Draw title like macOS NSBox section header.
+// The box title is a label above the box, as on the Mac, not inside it; full size, as the
+// Disk tab's are.
+ImGui::SetWindowFontScale(1.0f);
 if (g_boldUiFont)
     ImGui::PushFont(g_boldUiFont);
-ImGui::SetCursorPos(ImVec2(proxyContentInsetX, S(2.f)));
 ImGui::TextUnformatted("Proxy");
 if (g_boldUiFont)
     ImGui::PopFont();
+ImGui::SetWindowFontScale(advancedFontScale);
+ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + S(4.f));
+
+ImGui::BeginChild("advanced_proxy_group", ImVec2(proxyGroupW, proxyGroupH), true,
+                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
 const char* hostLabel = "Host:";
 const char* loginLabel = "Login:";

@@ -6,6 +6,7 @@
 #include "PlatformUtils.h"
 
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -27,6 +28,7 @@
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 #include "../DisplayOutput/D3D11/DisplayDX11.h"
+#include "ContentDownloader.h"
 #include "EDreamClient.h"
 #include "Player.h"
 #include "Settings.h"
@@ -633,6 +635,8 @@ static void LoadOverlayTextures(ID3D11Device* device)
 
 static void ApplyFirstTimeWizardPauseState(bool visible)
 {
+    // Nothing downloads behind the wizard either, as with the settings dialog.
+    g_ContentDownloader().m_gDownloader.SetPaused(visible);
     if (visible)
     {
         g_Player().SetFirstRunWizardPlaybackHold(true);
@@ -1045,9 +1049,13 @@ static void DrawWizard()
         if (g_fontOtp)
             ImGui::PushFont(g_fontOtp);
 
-        // Make the OTP input width fit exactly 6 digits (like the macOS layout).
-        const float otpTextW = ImGui::CalcTextSize("000000").x;
-        const float otpInputW = otpTextW + ImGui::GetStyle().FramePadding.x * 2.f;
+        // Six boxes, one per digit, as on macOS (CodeStepViewController's OTPCodeField). An
+        // ordinary text field, drawn invisible, lies over them and takes the typing, pasting
+        // and focus; the boxes show its digits.
+        constexpr int kOtpDigits = 6;
+        const float otpBoxW = ImGui::CalcTextSize("0").x + S(20.f);
+        const float otpBoxGap = S(8.f);
+        const float otpInputW = kOtpDigits * otpBoxW + (kOtpDigits - 1) * otpBoxGap;
         const float otpInputH = ImGui::GetFrameHeight();
         const float rowW = otpInputW + S(kCodeRowGap) + verifyW;
         const float rowX = (S(kCodeStepPanelW) - rowW) * 0.5f;
@@ -1055,10 +1063,15 @@ static void DrawWizard()
         ImGui::PushItemWidth(otpInputW);
         bool otpEnter = false;
         {
-            ImGui::PushStyleColor(ImGuiCol_Border,
-                                  g_otpFieldBorderActive ? kMacInputBorderFocus
-                                  : g_sheetIsDark          ? kMacInputBorderIdleDark
-                                                           : kMacInputBorderIdle);
+            const ImU32 boxFill = ImGui::GetColorU32(ImGuiCol_FrameBg);
+            const ImU32 boxBorderIdle =
+                ImGui::ColorConvertFloat4ToU32(g_sheetIsDark ? kMacInputBorderIdleDark : kMacInputBorderIdle);
+            const ImU32 boxBorderFocus = ImGui::ColorConvertFloat4ToU32(kMacInputBorderFocus);
+            const ImU32 digitCol = ImGui::GetColorU32(ImGuiCol_Text);
+            const ImVec4 clear(0.f, 0.f, 0.f, 0.f);
+            for (ImGuiCol c : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_Border,
+                               ImGuiCol_Text, ImGuiCol_TextSelectedBg, ImGuiCol_InputTextCursor})
+                ImGui::PushStyleColor(c, clear);
             // Focus the OTP field on first appearance so the user can type and press Enter without clicking.
             if (g_focusOtpField)
             {
@@ -1071,8 +1084,39 @@ static void DrawWizard()
                                                     ImGuiInputTextFlags_CallbackEdit |
                                                     ImGuiInputTextFlags_EnterReturnsTrue,
                                                 FilterDigitsOnly);
-            ImGui::PopStyleColor();
+            ImGui::PopStyleColor(7);
             g_otpFieldBorderActive = ImGui::IsItemActive() || ImGui::IsItemFocused();
+
+            // The boxes: the one the next digit goes in is outlined in the accent color while
+            // the field has focus, with a blinking cursor while it's empty.
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImVec2 fieldMin = ImGui::GetItemRectMin();
+            const int typed = static_cast<int>((std::min)(std::strlen(g_codeBuf), static_cast<size_t>(kOtpDigits)));
+            const int current = (std::min)(typed, kOtpDigits - 1);
+            const float rounding = S(6.f);
+            for (int i = 0; i < kOtpDigits; i++)
+            {
+                const ImVec2 boxMin(fieldMin.x + i * (otpBoxW + otpBoxGap), fieldMin.y);
+                const ImVec2 boxMax(boxMin.x + otpBoxW, boxMin.y + otpInputH);
+                const bool isCurrent = g_otpFieldBorderActive && i == current;
+                dl->AddRectFilled(boxMin, boxMax, boxFill, rounding);
+                dl->AddRect(boxMin, boxMax, isCurrent ? boxBorderFocus : boxBorderIdle, rounding, 0,
+                            isCurrent ? S(2.f) : S(1.f));
+                if (i < typed)
+                {
+                    const char* digit = g_codeBuf + i;
+                    const ImVec2 ds = ImGui::CalcTextSize(digit, digit + 1);
+                    dl->AddText(ImVec2(boxMin.x + (otpBoxW - ds.x) * 0.5f, boxMin.y + (otpInputH - ds.y) * 0.5f),
+                                digitCol, digit, digit + 1);
+                }
+                else if (isCurrent && std::fmod(ImGui::GetTime(), 1.0) < 0.5)
+                {
+                    const float cx = boxMin.x + otpBoxW * 0.5f;
+                    const float h = ImGui::GetFontSize();
+                    dl->AddLine(ImVec2(cx, boxMin.y + (otpInputH - h) * 0.5f),
+                                ImVec2(cx, boxMin.y + (otpInputH + h) * 0.5f), digitCol, S(1.5f));
+                }
+            }
         }
         if (g_fontOtp)
             ImGui::PopFont();
