@@ -2,8 +2,9 @@
 // panel (as KeysHelpApple.inl is on the Mac): six short paragraphs, the text flowing around
 // a picture of the arrow keys at the top right and one of the A and D keys beside its end.
 // ImGui can't wrap text around anything, so the lines are laid out here, each as wide as the
-// column less any picture beside it. Included by SettingsDialogWin32.cpp and
-// FirstTimeSetupWin32.cpp, each with its own textures (Runtime/keys-arrows.png and
+// column less any picture beside it. Included by the Windows and the Linux dialogs
+// (SettingsDialogWin32.cpp, FirstTimeSetupWin32.cpp, SettingsDialogVulkan.cpp and
+// FirstTimeSetupVulkan.cpp), each with its own textures (Runtime/keys-arrows.png and
 // keys-speed.png).
 
 #include <algorithm>

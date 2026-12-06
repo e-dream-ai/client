@@ -271,6 +271,8 @@ static void DrawAccountTab()
     #include "SettingsDialogVulkan/SettingsDialogVulkan.TabAccount.inl"
 }
 
+#include "KeysHelpImGui.inl"
+
 static void DrawControlsTab()
 {
     // This tab has the most text: it is set 15% smaller than the rest of the dialog.

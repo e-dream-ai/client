@@ -22,107 +22,15 @@ const float rightX = dividerX + dividerWidth + panelGap;
 const float bottomLineY = ImGui::GetWindowHeight() + ImGui::GetStyle().ItemSpacing.y;
 const float columnBottomY = bottomLineY - panelGap;
 
-// Left column: the keyboard. Each line is as wide as the column, less any picture beside it.
+// Left column: the keyboard (KeysHelpImGui.inl, shared with the first-time setup and with
+// Windows). DialogImage picks a mip no smaller than the size given in both directions, so
+// pass each picture's shorter side.
 {
-    struct Box
-    {
-        float x0, y0, x1, y1;
-    };
-    static const char* const kParagraphs[] = {
-        "Keyboard commands:",
-        "Use the left and right arrow keys to navigate the playlist.",
-        "Use the up arrow key to like a dream, and the down arrow key to dislike and delete a "
-        "dream, and never see it again.",
-        "Infinidream learns from you and from everyone to generate better dreams.",
-        "Use the A and D keys to adjust the speed of playback.",
-        "Press F1 to see more keyboard controls.",
-    };
-    const float pictureGap = S(8.f);
-    const float paragraphSpacing = S(8.f);
-    const float lineH = ImGui::GetTextLineHeight();
-    const float textLeft = rowStartX + panelInnerPadding;
-    const float textRight = rowStartX + panelWidth - panelInnerPadding;
-    const float textTop = rowStartY + panelInnerPadding;
-    const ImVec2 arrowsSize(S(84.f), S(84.f));
-    const ImVec2 speedSize(S(96.f), S(48.f));
-    const Box arrows{textRight - arrowsSize.x, textTop + S(3.f), textRight, textTop + S(3.f) + arrowsSize.y};
-    Box speed{textRight - speedSize.x, 0.f, textRight, 0.f};
-    // DialogImage picks a mip no smaller than the size given in both directions, so pass
-    // the picture's shorter side.
-    const ImTextureID arrowsTex = DialogImage("keys-arrows.png", arrowsSize.y);
-    const ImTextureID speedTex = DialogImage("keys-speed.png", speedSize.y);
-    const bool showArrows = arrowsTex != ImTextureID_Invalid;
-    const bool showSpeed = speedTex != ImTextureID_Invalid;
-
-    ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 wPos = ImGui::GetWindowPos();
-    const ImU32 textCol = ImGui::GetColorU32(ImGuiCol_Text);
-
-    // Lays the paragraphs out, drawing them when `draw`; returns where the text ends.
-    const auto flow = [&](bool withSpeed, bool draw) {
-        float y = textTop;
-        for (const char* paragraph : kParagraphs)
-        {
-            const char* p = paragraph;
-            while (*p)
-            {
-                float right = textRight;
-                const auto narrow = [&](const Box& b) {
-                    if (y < b.y1 && y + lineH > b.y0)
-                        right = (std::min)(right, b.x0 - pictureGap);
-                };
-                if (showArrows)
-                    narrow(arrows);
-                if (withSpeed && showSpeed)
-                    narrow(speed);
-
-                // As many whole words as fit, and at least one.
-                const char* lineEnd = p;
-                const char* scan = p;
-                while (*scan)
-                {
-                    const char* wordEnd = scan;
-                    while (*wordEnd == ' ')
-                        ++wordEnd;
-                    while (*wordEnd && *wordEnd != ' ')
-                        ++wordEnd;
-                    if (lineEnd != p && ImGui::CalcTextSize(p, wordEnd).x > right - textLeft)
-                        break;
-                    lineEnd = scan = wordEnd;
-                }
-                if (draw)
-                    dl->AddText(ImVec2(wPos.x + textLeft, wPos.y + y), textCol, p, lineEnd);
-                y += lineH;
-                p = lineEnd;
-                while (*p == ' ')
-                    ++p;
-            }
-            y += paragraphSpacing;
-        }
-        return y - paragraphSpacing;
-    };
-
-    // The speed picture sits at the bottom right of the text, but moving it changes how the
-    // last lines wrap, and so where the text ends: place it, lay out again, until it stays put.
-    float bottom = flow(false, false);
-    for (int pass = 0; pass < 4; pass++)
-    {
-        speed.y0 = (std::max)(bottom - speedSize.y, arrows.y1 + pictureGap);
-        speed.y1 = speed.y0 + speedSize.y;
-        const float newBottom = flow(true, false);
-        if (std::fabs(newBottom - bottom) < 0.5f)
-            break;
-        bottom = newBottom;
-    }
-    flow(true, true);
-
-    const auto picture = [&](ImTextureID tex, const Box& b) {
-        dl->AddImage(tex, ImVec2(wPos.x + b.x0, wPos.y + b.y0), ImVec2(wPos.x + b.x1, wPos.y + b.y1));
-    };
-    if (showArrows)
-        picture(arrowsTex, arrows);
-    if (showSpeed)
-        picture(speedTex, speed);
+    DrawKeysHelp(ImGui::GetWindowDrawList(),
+                 ImVec2(wPos.x + rowStartX + panelInnerPadding, wPos.y + rowStartY + panelInnerPadding),
+                 panelWidth - 2.f * panelInnerPadding, g_uiScale, DialogImage("keys-arrows.png", S(84.f)),
+                 DialogImage("keys-speed.png", S(48.f)));
 }
 
 // A panel of the right column: text at the top (beside an icon, if any), its button at the bottom.

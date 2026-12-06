@@ -23,6 +23,7 @@
 #include <imgui.h>
 
 #include "ImGuiKeyFeedLinux.h"
+#include "KeysHelpImGui.inl"
 
 typedef void (*ShowFirstTimeSetupCallback_t)();
 extern void ESSetShowFirstTimeSetupCallback(ShowFirstTimeSetupCallback_t);
@@ -43,6 +44,9 @@ constexpr const char* kUrlPlaylists     = "https://alpha.infinidream.ai/playlist
 // Header 128, then a body of ~294 on the sign-in steps (above the Skip row) and ~326 after.
 constexpr float kDesignWinW = 720.f;
 constexpr float kDesignWinH = 490.f;
+// The closing panel holds the settings' Controls content, taller than the other steps (as on
+// Windows and the Mac).
+constexpr float kClosingExtraH = 40.f;
 constexpr float kLogoDisplay = 96.f;
 constexpr float kLogoInset = 24.f; // from the top and left edges
 constexpr float kHeaderToBody = 8.f;
@@ -71,19 +75,17 @@ constexpr float kCodeErrorGap      = 10.f;  // field to the error
 constexpr float kCodeErrorH        = 34.f;  // kept for the error, shown or not
 constexpr float kCodeStartOverW    = 120.f;
 
-// The closing panel, as on Windows: "All set" with two tips side by side, then Dream on!.
+// The closing panel, as on Windows: the settings' Controls content (the keyboard help, the
+// playlist browser and the web remote), then Dream on!.
 constexpr float kThanksPanelW      = 667.f;
 constexpr float kThanksOuterPad    = 20.f;
 constexpr float kThanksColGap      = 20.f;
-constexpr float kThanksTitleTop    = 2.f;
-constexpr float kThanksTitleToGrid = 8.f;
-constexpr float kThanksTextToBtn   = 14.f;  // gap from the taller top-row copy to its button
 constexpr float kThanksCellPad     = 6.f;
 constexpr float kThanksImgTop      = 10.f;
 constexpr float kThanksImgTrail    = 6.f;
 constexpr float kThanksTextImgGap  = 12.f;
 constexpr float kThanksPlaylistImg = 52.f;
-constexpr float kThanksBtnBottom   = 14.f; // matches kThanksTextToBtn above the buttons
+constexpr float kThanksBtnBottom   = 14.f; // gap below the tips buttons, to the end of their part
 constexpr float kThanksDreamOnGap  = 24.f; // from the tips row to Dream on!
 constexpr float kThanksBottomPad   = 4.f;
 constexpr float kThanksOpenRemoteBtnW   = 186.f;
@@ -91,7 +93,7 @@ constexpr float kThanksOpenPlaylistBtnW = 224.f;
 constexpr float kThanksTipsBtnH    = 28.f;
 constexpr float kThanksDreamOnW    = 120.f;
 constexpr float kUiTextSize         = 20.f; // design-space baseline; always used as S(kUiTextSize)
-constexpr float kThanksCopyFontSize = kUiTextSize;
+constexpr float kThanksCopyFontSize = 17.f; // as on Windows: the keyboard help is a lot of text
 constexpr float kThanksBtnFontSize  = kUiTextSize;
 
 static constexpr ImVec4 kMacInputBorderFocus(0.f, 0.478f, 1.f, 1.f);
@@ -539,7 +541,7 @@ static void DrawWizard()
     const ImVec2 dialogPadding = ImGui::GetStyle().WindowPadding;
 
     const ImVec2 panelSize((std::min)(S(kDesignWinW), display.x),
-                           (std::min)(S(kDesignWinH), display.y));
+                           (std::min)(S(kDesignWinH + (g_wizardStep >= 2 ? kClosingExtraH : 0.f)), display.y));
     float panelX = (display.x - panelSize.x) * 0.5f;
     float panelY = (display.y - panelSize.y) * 0.5f;
     panelX = (std::max)(0.f, panelX);
@@ -893,7 +895,9 @@ static void DrawWizard()
 
         ImGui::EndChild(); // codeStep
     }
-    // ---- Step 2: Signed in: two tips side by side, and Dream on! ------------
+    // ---- Step 2: Signed in: the closing panel -------------------------------
+    // What the settings' Controls tab shows, as on Windows and the Mac: the keyboard help on
+    // the left, the playlist browser top right and the web remote below it; then Dream on!.
     else
     {
         g_emailFieldBorderActive = false;
@@ -905,122 +909,111 @@ static void DrawWizard()
 
         const float innerW = panelW - 2.f * S(kThanksOuterPad);
         const float colW   = (innerW - S(kThanksColGap)) * 0.5f;
-        const ImGuiWindowFlags cellFlags = ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
-                                           ImGuiWindowFlags_NoScrollWithMouse;
+        const float leftX  = S(kThanksOuterPad);
+        const float rightX = leftX + colW + S(kThanksColGap);
+        const float sectionGap = S(8.f); // between the right column's two parts and the line between them
+        const ImU32 sepU32 = ImGui::ColorConvertFloat4ToU32(ImGui::GetStyle().Colors[ImGuiCol_Border]);
+        const ImGuiWindowFlags panelFlags = ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
+                                            ImGuiWindowFlags_NoScrollWithMouse;
+        // DialogImage picks a mip no smaller than the size given in both directions, so pass
+        // each picture's shorter side.
+        const ImTextureID arrowsTex    = DialogImage("keys-arrows.png", S(84.f));
+        const ImTextureID speedTex     = DialogImage("keys-speed.png", S(48.f));
+        const ImTextureID playlistIcon = DialogImage("play-playlist.png", S(kThanksPlaylistImg));
+        const bool showPlaylistImg = playlistIcon != ImTextureID_Invalid;
 
-        if (g_fontTitle) ImGui::PushFont(g_fontTitle);
-        const char* tipsTitle = "All set! Quick tips:";
-        const ImVec2 tipsTs   = ImGui::CalcTextSize(tipsTitle);
-        if (g_fontTitle) ImGui::PopFont();
-
-        // Size the row to its copy: both buttons sit a fixed gap below the taller cell,
-        // rather than pinned to the bottom of a fixed-height row (too much space above them).
-        static const char kTlCopy[] =
-            "Use the A and D keys to adjust the speed of playback. Press F1 to see more keyboard "
-            "controls. You can also interact with the remote control from a web browser:";
-        static const char kTrCopy[] =
+        static const char kPlaylistCopy[] =
             "Change your dreams by selecting a playlist from the browser. Click the button on a "
             "thumbnail to start that playlist.";
-        const ImTextureID playlistIcon = DialogImage("play-playlist.png", S(kThanksPlaylistImg));
-        const float tlWrapW = colW - 2.f * S(kThanksCellPad);
-        const float trWrapW = playlistIcon != ImTextureID_Invalid
-                                  ? colW - S(kThanksCellPad) - S(kThanksTextImgGap) - S(kThanksPlaylistImg) - S(kThanksImgTrail)
-                                  : tlWrapW;
+        static const char kRemoteCopy[] =
+            "You can also use the remote control on your phone or in a web browser. It's good for "
+            "controlling the screensaver:";
+        const float keysW = colW - 2.f * S(kThanksCellPad);
+        const float remoteWrapW = colW - 2.f * S(kThanksCellPad);
+        const float playlistWrapW = showPlaylistImg
+                                        ? colW - S(kThanksCellPad) - S(kThanksTextImgGap) - S(kThanksPlaylistImg) - S(kThanksImgTrail)
+                                        : remoteWrapW;
+
+        // Measure: each column is as tall as its content, and both as tall as the taller.
         if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
-        float topContentBottom = (std::max)(
-            S(kThanksCellPad) + ImGui::CalcTextSize(kTlCopy, nullptr, false, tlWrapW).y,
-            S(kThanksCellPad) + ImGui::CalcTextSize(kTrCopy, nullptr, false, trWrapW).y);
+        const float keysH = DrawKeysHelp(nullptr, ImVec2(0.f, 0.f), keysW, g_uiScale, arrowsTex, speedTex, false);
+        const float playlistTextH = ImGui::CalcTextSize(kPlaylistCopy, nullptr, false, playlistWrapW).y;
+        const float remoteTextH   = ImGui::CalcTextSize(kRemoteCopy, nullptr, false, remoteWrapW).y;
         if (g_fontThanksCopy) ImGui::PopFont();
-        if (playlistIcon != ImTextureID_Invalid)
-            topContentBottom = (std::max)(topContentBottom, S(kThanksImgTop) + S(kThanksPlaylistImg));
-        const float topBtnY = topContentBottom + S(kThanksTextToBtn);
-        const float rowTopH = topBtnY + S(kThanksTipsBtnH) + S(kThanksBtnBottom);
+        float playlistContentH = S(kThanksCellPad) + playlistTextH;
+        if (showPlaylistImg)
+            playlistContentH = (std::max)(playlistContentH, S(kThanksImgTop) + S(kThanksPlaylistImg));
+        const float textToButton = S(12.f);
+        const float playlistBtnY = playlistContentH + textToButton;
+        const float playlistH    = playlistBtnY + S(kThanksTipsBtnH) + S(kThanksBtnBottom);
+        const float remoteMinH   = S(kThanksCellPad) + remoteTextH + textToButton + S(kThanksTipsBtnH) +
+                                   S(kThanksBtnBottom);
+        const float columnH = (std::max)(2.f * S(kThanksCellPad) + keysH,
+                                         playlistH + 2.f * sectionGap + 1.f + remoteMinH);
 
-        // The top gap, the title and the gap under it are items, each followed by ItemSpacing.
-        const float panelH = S(kThanksTitleTop) + tipsTs.y + S(kThanksTitleToGrid) +
-                             3.f * ImGui::GetStyle().ItemSpacing.y + rowTopH + S(kThanksDreamOnGap) +
-                             S(kThanksTipsBtnH) + S(kThanksBottomPad);
-
+        const float panelH = columnH + S(kThanksDreamOnGap) + S(kThanksTipsBtnH) + S(kThanksBottomPad);
         const float topPad = (bodyAvail.y - panelH) * 0.5f;
         if (topPad > 0.f) ImGui::Dummy(ImVec2(0.f, topPad));
         if (centerPad > 0.f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + centerPad);
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
-        ImGui::BeginChild("tipsPanel", ImVec2(panelW, panelH), ImGuiChildFlags_None, cellFlags);
+        ImGui::BeginChild("tipsPanel", ImVec2(panelW, panelH), ImGuiChildFlags_None, panelFlags);
+        ImDrawList*  panelDl  = ImGui::GetWindowDrawList();
+        const ImVec2 panelPos = ImGui::GetWindowPos();
 
-        ImGui::Dummy(ImVec2(0.f, S(kThanksTitleTop)));
-        if (g_fontTitle) ImGui::PushFont(g_fontTitle);
-        {
-            const float tipX = (panelW - tipsTs.x) * 0.5f;
-            if (tipX > 0.f) ImGui::SetCursorPosX(tipX);
-            ImGui::TextUnformatted(tipsTitle);
-        }
-        if (g_fontTitle) ImGui::PopFont();
-        ImGui::Dummy(ImVec2(0.f, S(kThanksTitleToGrid)));
-
-        const float    yTop    = ImGui::GetCursorPosY();
-        ImDrawList*    panelDl = ImGui::GetWindowDrawList();
-        const ImU32    sepU32  = ImGui::ColorConvertFloat4ToU32(ImGui::GetStyle().Colors[ImGuiCol_Border]);
-
-        // Left cell
-        ImGui::SetCursorPos(ImVec2(S(kThanksOuterPad), yTop));
-        ImGui::BeginChild("tl", ImVec2(colW, rowTopH), ImGuiChildFlags_None, cellFlags);
-        {
-            if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
-            ImGui::SetCursorPos(ImVec2(S(kThanksCellPad), S(kThanksCellPad)));
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + tlWrapW);
-            ImGui::TextWrapped("%s", kTlCopy);
-            ImGui::PopTextWrapPos();
-            if (g_fontThanksCopy) ImGui::PopFont();
-
-            ImGui::SetCursorPos(ImVec2((colW - S(kThanksOpenRemoteBtnW)) * 0.5f, topBtnY));
+        // A button of the right column, centred in it at y.
+        const auto tipButton = [&](const char* label, float w, float y) {
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
             if (g_fontThanksBtn) ImGui::PushFont(g_fontThanksBtn);
-            const bool openRemote =
-                ImGui::Button("Open web remote", ImVec2(S(kThanksOpenRemoteBtnW), S(kThanksTipsBtnH)));
+            ImGui::SetCursorPos(ImVec2(rightX + (colW - S(w)) * 0.5f, y));
+            const bool clicked = ImGui::Button(label, ImVec2(S(w), S(kThanksTipsBtnH)));
             if (g_fontThanksBtn) ImGui::PopFont();
             ImGui::PopStyleVar();
-            if (openRemote) PlatformUtils::OpenURLExternally(kUrlWebRemote);
-        }
-        ImGui::EndChild();
-        const ImVec2 tlRectMin = ImGui::GetItemRectMin();
-        const ImVec2 tlRectMax = ImGui::GetItemRectMax();
+            return clicked;
+        };
 
-        // Right cell
-        ImGui::SetCursorPos(ImVec2(S(kThanksOuterPad) + colW + S(kThanksColGap), yTop));
-        ImGui::BeginChild("tr", ImVec2(colW, rowTopH), ImGuiChildFlags_None, cellFlags);
+        if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
+
+        // Left: the keyboard help.
+        DrawKeysHelp(panelDl, ImVec2(panelPos.x + leftX + S(kThanksCellPad), panelPos.y + S(kThanksCellPad)),
+                     keysW, g_uiScale, arrowsTex, speedTex);
+
+        // Right, top: the playlist browser, its picture beside the text.
+        ImGui::SetCursorPos(ImVec2(rightX + S(kThanksCellPad), S(kThanksCellPad)));
+        ImGui::PushTextWrapPos(rightX + S(kThanksCellPad) + playlistWrapW);
+        ImGui::TextWrapped("%s", kPlaylistCopy);
+        ImGui::PopTextWrapPos();
+        if (showPlaylistImg)
         {
-            if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
-            ImGui::SetCursorPos(ImVec2(S(kThanksCellPad), S(kThanksCellPad)));
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + trWrapW);
-            ImGui::TextWrapped("%s", kTrCopy);
-            ImGui::PopTextWrapPos();
-            if (g_fontThanksCopy) ImGui::PopFont();
-
-            if (playlistIcon != ImTextureID_Invalid)
-            {
-                ImGui::SetCursorPos(ImVec2(colW - S(kThanksImgTrail) - S(kThanksPlaylistImg), S(kThanksImgTop)));
-                ImGui::Image(playlistIcon, ImVec2(S(kThanksPlaylistImg), S(kThanksPlaylistImg)));
-            }
-
-            ImGui::SetCursorPos(ImVec2((colW - S(kThanksOpenPlaylistBtnW)) * 0.5f, topBtnY));
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
-            if (g_fontThanksBtn) ImGui::PushFont(g_fontThanksBtn);
-            const bool openPl =
-                ImGui::Button("Open playlist browser", ImVec2(S(kThanksOpenPlaylistBtnW), S(kThanksTipsBtnH)));
-            if (g_fontThanksBtn) ImGui::PopFont();
-            ImGui::PopStyleVar();
-            if (openPl) PlatformUtils::OpenURLExternally(kUrlPlaylists);
+            const ImVec2 imgMin(panelPos.x + rightX + colW - S(kThanksImgTrail) - S(kThanksPlaylistImg),
+                                panelPos.y + S(kThanksImgTop));
+            panelDl->AddImage(playlistIcon, imgMin,
+                              ImVec2(imgMin.x + S(kThanksPlaylistImg), imgMin.y + S(kThanksPlaylistImg)));
         }
-        ImGui::EndChild();
 
-        // Vertical separator between the cells
-        const float vSepX = tlRectMax.x + S(kThanksColGap) * 0.5f;
-        panelDl->AddRectFilled(ImVec2(vSepX, tlRectMin.y),
-                               ImVec2(vSepX + 1.f, tlRectMin.y + rowTopH), sepU32);
+        // Right, below a line: the web remote, its button at the bottom of the column.
+        const float lineY   = playlistH + sectionGap;
+        const float remoteY = lineY + 1.f + sectionGap;
+        ImGui::SetCursorPos(ImVec2(rightX + S(kThanksCellPad), remoteY + S(kThanksCellPad)));
+        ImGui::PushTextWrapPos(rightX + S(kThanksCellPad) + remoteWrapW);
+        ImGui::TextWrapped("%s", kRemoteCopy);
+        ImGui::PopTextWrapPos();
+
+        if (g_fontThanksCopy) ImGui::PopFont();
+
+        if (tipButton("Open playlist browser", kThanksOpenPlaylistBtnW, playlistBtnY))
+            PlatformUtils::OpenURLExternally(kUrlPlaylists);
+        if (tipButton("Open web remote", kThanksOpenRemoteBtnW, columnH - S(kThanksBtnBottom) - S(kThanksTipsBtnH)))
+            PlatformUtils::OpenURLExternally(kUrlWebRemote);
+
+        // The lines: between the columns, and across the right one.
+        const float vSepX = panelPos.x + leftX + colW + S(kThanksColGap) * 0.5f;
+        panelDl->AddRectFilled(ImVec2(vSepX, panelPos.y), ImVec2(vSepX + 1.f, panelPos.y + columnH), sepU32);
+        panelDl->AddRectFilled(ImVec2(panelPos.x + rightX, panelPos.y + lineY),
+                               ImVec2(panelPos.x + rightX + colW, panelPos.y + lineY + 1.f), sepU32);
 
         // Dream on!: the default (accent) button; Return triggers it. Closes the wizard.
-        ImGui::SetCursorPos(ImVec2((panelW - S(kThanksDreamOnW)) * 0.5f, yTop + rowTopH + S(kThanksDreamOnGap)));
+        ImGui::SetCursorPos(ImVec2((panelW - S(kThanksDreamOnW)) * 0.5f, columnH + S(kThanksDreamOnGap)));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
         PushAccentButtonColors();
         if (g_fontThanksBtn) ImGui::PushFont(g_fontThanksBtn);
@@ -1127,7 +1120,7 @@ void FirstTimeSetupVulkan_DrawIfNeeded()
         // its contents spilling out, putting the skip footer over the email field.
         const ImVec2 display = ImGui::GetIO().DisplaySize;
         if (display.x > 0.f && display.y > 0.f)
-            g_uiScale = (std::min)(g_uiScale, (std::min)(display.x / kDesignWinW, display.y / kDesignWinH));
+            g_uiScale = (std::min)(g_uiScale, (std::min)(display.x / kDesignWinW, display.y / (kDesignWinH + kClosingExtraH)));
 
         // Load wizard fonts into the shared atlas on first show.
         // ImGui_ImplVulkan_NewFrame() handles re-uploading the atlas automatically.

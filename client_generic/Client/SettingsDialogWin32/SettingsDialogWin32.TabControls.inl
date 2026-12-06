@@ -21,7 +21,7 @@ const float rightX = dividerX + dividerWidth + panelGap;
 const float bottomLineY = ImGui::GetWindowHeight() + ImGui::GetStyle().ItemSpacing.y;
 const float columnBottomY = bottomLineY - panelGap;
 
-// Left column: the keyboard (KeysHelpWin32.inl, shared with the first-time setup).
+// Left column: the keyboard (KeysHelpImGui.inl, shared with the first-time setup).
 {
     const ImVec2 wPos = ImGui::GetWindowPos();
     const auto tex = [](ID3D11ShaderResourceView* srv) {

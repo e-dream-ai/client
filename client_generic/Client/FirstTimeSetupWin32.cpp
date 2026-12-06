@@ -237,7 +237,7 @@ int g_texLogoW = 0;
 int g_texLogoH = 0;
 int g_texPlaylistW = 0;
 int g_texPlaylistH = 0;
-// The last panel's keyboard help (KeysHelpWin32.inl): Runtime/keys-arrows.png and keys-speed.png.
+// The last panel's keyboard help (KeysHelpImGui.inl): Runtime/keys-arrows.png and keys-speed.png.
 ID3D11ShaderResourceView* g_srvKeysArrows = nullptr;
 ID3D11ShaderResourceView* g_srvKeysSpeed = nullptr;
 
@@ -266,7 +266,7 @@ struct AuthDialogContent
 };
 
 #include "AuthFailureDialogsWin32.inl"
-#include "KeysHelpWin32.inl"
+#include "KeysHelpImGui.inl"
 
 static DisplayOutput::CDisplayDX11* TryGetDx11Display();
 

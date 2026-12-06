@@ -570,7 +570,7 @@ struct AuthDialogContent
 };
 
 #include "AuthFailureDialogsWin32.inl"
-#include "KeysHelpWin32.inl"
+#include "KeysHelpImGui.inl"
 
 static void ShowAuthWarningDialog(const AuthDialogContent& content)
 {
