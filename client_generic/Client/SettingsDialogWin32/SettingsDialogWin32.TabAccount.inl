@@ -13,7 +13,7 @@ if (loggedIn)
 else if (g_sentCode)
 {
     authColor = ImVec4(0.95f, 0.66f, 0.18f, 1.0f);
-    authText = "Check your e-mail for confirmation code";
+    authText = "Check your email for a 6-digit, one-time code";
 }
 
 const float availW = ImGui::GetContentRegionAvail().x;
@@ -79,7 +79,7 @@ if (!loggedIn)
     ImGui::SameLine(0.f, fieldGap);
     ImGui::PushItemWidth(codeInputW);
     // EnterReturnsTrue: pressing Return in the code field triggers Validate below.
-    codeEnter = InputTextWithPlaceholder("##code", "6 digit code", g_codeBuf, sizeof g_codeBuf,
+    codeEnter = InputTextWithPlaceholder("##code", "", g_codeBuf, sizeof g_codeBuf,
                                          ImGuiInputTextFlags_CallbackCharFilter |
                                              ImGuiInputTextFlags_CallbackEdit |
                                              ImGuiInputTextFlags_EnterReturnsTrue,
@@ -129,7 +129,7 @@ if (!loggedIn)
             g_sentCode = result.success;
             if (result.success)
             {
-                SetStatus(result.message.empty() ? "Check your e-mail for confirmation code" : result.message);
+                SetStatus(result.message.empty() ? "Check your email for a 6-digit, one-time code" : result.message);
             }
             else
             {

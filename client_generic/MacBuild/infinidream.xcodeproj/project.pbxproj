@@ -559,8 +559,14 @@
 		F0F6D4282BCD504500222647 /* osd-dislike.png in Resources */ = {isa = PBXBuildFile; fileRef = F0F6D4252BCD504500222647 /* osd-dislike.png */; };
 		F0F6D4292BCD504500222647 /* osd-dislike.png in Resources */ = {isa = PBXBuildFile; fileRef = F0F6D4252BCD504500222647 /* osd-dislike.png */; };
 		F0PLAYLIST02 /* ../Runtime/play-playlist.png in Resources */ = {isa = PBXBuildFile; fileRef = F0PLAYLIST01 /* ../Runtime/play-playlist.png */; };
+		F0KEYARROW02 /* ../Runtime/keys-arrows.png in Resources */ = {isa = PBXBuildFile; fileRef = F0KEYARROW01 /* ../Runtime/keys-arrows.png */; };
+		F0KEYSPEED02 /* ../Runtime/keys-speed.png in Resources */ = {isa = PBXBuildFile; fileRef = F0KEYSPEED01 /* ../Runtime/keys-speed.png */; };
 		F0PLAYLIST03 /* ../Runtime/play-playlist.png in Resources */ = {isa = PBXBuildFile; fileRef = F0PLAYLIST01 /* ../Runtime/play-playlist.png */; };
+		F0KEYARROW03 /* ../Runtime/keys-arrows.png in Resources */ = {isa = PBXBuildFile; fileRef = F0KEYARROW01 /* ../Runtime/keys-arrows.png */; };
+		F0KEYSPEED03 /* ../Runtime/keys-speed.png in Resources */ = {isa = PBXBuildFile; fileRef = F0KEYSPEED01 /* ../Runtime/keys-speed.png */; };
 		F0PLAYLIST04 /* ../Runtime/play-playlist.png in Resources */ = {isa = PBXBuildFile; fileRef = F0PLAYLIST01 /* ../Runtime/play-playlist.png */; };
+		F0KEYARROW04 /* ../Runtime/keys-arrows.png in Resources */ = {isa = PBXBuildFile; fileRef = F0KEYARROW01 /* ../Runtime/keys-arrows.png */; };
+		F0KEYSPEED04 /* ../Runtime/keys-speed.png in Resources */ = {isa = PBXBuildFile; fileRef = F0KEYSPEED01 /* ../Runtime/keys-speed.png */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXBuildRule section */
@@ -964,6 +970,8 @@
 		F0F6D4242BCD504500222647 /* osd-like.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "osd-like.png"; sourceTree = "<group>"; };
 		F0F6D4252BCD504500222647 /* osd-dislike.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "osd-dislike.png"; sourceTree = "<group>"; };
 		F0PLAYLIST01 /* ../Runtime/play-playlist.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "../Runtime/play-playlist.png"; sourceTree = SOURCE_ROOT; };
+		F0KEYARROW01 /* ../Runtime/keys-arrows.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "../Runtime/keys-arrows.png"; sourceTree = SOURCE_ROOT; };
+		F0KEYSPEED01 /* ../Runtime/keys-speed.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "../Runtime/keys-speed.png"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1433,6 +1441,8 @@
 				F059946A2BA0A07300B018C7 /* osd-bg-sq.png */,
 				F05994642BA0A07200B018C7 /* osd-play.png */,
 				F0PLAYLIST01 /* ../Runtime/play-playlist.png */,
+				F0KEYARROW01 /* ../Runtime/keys-arrows.png */,
+				F0KEYSPEED01 /* ../Runtime/keys-speed.png */,
 				F05994682BA0A07300B018C7 /* osd-pause.png */,
 				F05994692BA0A07300B018C7 /* osd-back.png */,
 				F05994622BA0A07100B018C7 /* osd-back10.png */,
@@ -1752,6 +1762,8 @@
 				A87015172E0194BB00BFFFF4 /* TipsStepViewController.xib in Resources */,
 				F059946F2BA0A07300B018C7 /* osd-play.png in Resources */,
 				F0PLAYLIST02 /* ../Runtime/play-playlist.png in Resources */,
+				F0KEYARROW02 /* ../Runtime/keys-arrows.png in Resources */,
+				F0KEYSPEED02 /* ../Runtime/keys-speed.png in Resources */,
 				F06C22AC2DA6CAE500D54DB2 /* osd-report.png in Resources */,
 				CD80F9F308E4B2A2DD48AE89 /* osd-playlist.png in Resources */,
 				4628A55E2B0F84EF001C3078 /* Lato-Regular.ttf in Resources */,
@@ -1804,6 +1816,8 @@
 				1243576D2B31FC1B00CCD62A /* BuildData.json in Resources */,
 				F05994702BA0A07300B018C7 /* osd-play.png in Resources */,
 				F0PLAYLIST03 /* ../Runtime/play-playlist.png in Resources */,
+				F0KEYARROW03 /* ../Runtime/keys-arrows.png in Resources */,
+				F0KEYSPEED03 /* ../Runtime/keys-speed.png in Resources */,
 				F00638D72E83121600A1B908 /* infinidream.saver in Resources */,
 				F02C14EF2E01904600BFFFF4 /* StartupWindowController.xib in Resources */,
 				F0F6D4292BCD504500222647 /* osd-dislike.png in Resources */,
@@ -1892,6 +1906,8 @@
 				F0E9CE452C136B0500C4D694 /* BuildData.json in Resources */,
 				F0E9CE462C136B0500C4D694 /* osd-play.png in Resources */,
 				F0PLAYLIST04 /* ../Runtime/play-playlist.png in Resources */,
+				F0KEYARROW04 /* ../Runtime/keys-arrows.png in Resources */,
+				F0KEYSPEED04 /* ../Runtime/keys-speed.png in Resources */,
 				F00638D82E83121600A1B908 /* infinidream-stage.saver in Resources */,
 				F02C14F22E01904600BFFFF4 /* StartupWindowController.xib in Resources */,
 				F0E9CE472C136B0500C4D694 /* osd-dislike.png in Resources */,

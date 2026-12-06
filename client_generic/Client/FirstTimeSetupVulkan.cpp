@@ -163,7 +163,7 @@ static std::string CodePromptText(const char* email, float maxW)
 {
     std::string line(email);
     if (line.empty())
-        return "Enter the 6-digit code we sent to your email";
+        return "Enter the 6-digit, one-time code we sent to your email";
     if (ImGui::CalcTextSize(line.c_str()).x > maxW)
     {
         while (!line.empty() && ImGui::CalcTextSize((line + "...").c_str()).x > maxW)
@@ -175,7 +175,7 @@ static std::string CodePromptText(const char* email, float maxW)
         }
         line += "...";
     }
-    return "Enter the 6-digit code we sent to\n" + line;
+    return "Enter the 6-digit, one-time code we sent to\n" + line;
 }
 
 /// Return pressed for a panel's default button. Not while keyboard navigation has another

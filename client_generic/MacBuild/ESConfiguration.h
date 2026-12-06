@@ -67,6 +67,13 @@
     IBOutlet NSButton* cancelButton;
 
     IBOutlet NSTabView* tabView;
+    // Account tab: "Sign In" above the box, shown only while signed out.
+    __weak IBOutlet NSTextField* signInHeading;
+    // Account tab: holds signInButton at the bottom right of the box. Weaker than the
+    // constraint that puts it on the Code row, until -updateAuthUI raises it for Sign out.
+    __weak IBOutlet NSLayoutConstraint* signOutAtBottom;
+    // Controls tab, left column: filled by -buildKeysHelp.
+    __weak IBOutlet NSView* controlsKeysView;
 
     
     __weak IBOutlet NSButton *installAndUpdateScreensaverButton;

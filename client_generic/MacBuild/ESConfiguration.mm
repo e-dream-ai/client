@@ -32,6 +32,10 @@ static CFC::Move g_contentMove;
 @interface ESConfiguration () <NSTextFieldDelegate>
 {
     id m_escapeMonitor;
+    // Just signed out, and nothing typed since: OK is the blue button, since a sign-out
+    // can't be cancelled. Typing an email hands Return back to Send code.
+    BOOL m_justSignedOut;
+    BOOL m_authBusy; // a sign-in or sign-out request is running off the main thread
     id m_textChangeObserver;
     NSArray* m_savedValues;  // the settings as loaded or saved: OK is on when they differ
     void (^m_cancelMove)(void);  // the Cancel button of a content folder move
@@ -46,6 +50,13 @@ static CFC::Move g_contentMove;
         return;
     if (m_checkingLogin || m_confirming)
         return;
+
+    // Nothing changed: OK just closes, as Cancel does.
+    if (m_savedValues && [[self editableValues] isEqualToArray:m_savedValues])
+    {
+        [NSApp endSheet:self.window returnCode:m_loginWasSuccessful];
+        return;
+    }
 
     // Ask before a lower storage limit deletes dreams, then before changing the content
     // folder (#603). Either can be cancelled, which leaves the settings open.
@@ -469,7 +480,9 @@ static NSString* StoredContentFolder()
 
 - (void)updateOKButton
 {
-    okButton.enabled = m_savedValues && ![[self editableValues] isEqualToArray:m_savedValues];
+    // Always on, as on Windows and Linux: -ok: saves when something changed and
+    // otherwise just closes. Blue (Return) once signed in; see -updateAuthUI.
+    okButton.enabled = YES;
 
     // Use Default is off when the field already shows the default folder.
     NSString* defaultFolder = DefaultContentFolder();
@@ -524,8 +537,100 @@ static NSString* StoredContentFolder()
     [alert beginSheetModalForWindow:self.window completionHandler:nil];
 }
 
+// Controls tab, left column: what the arrow keys and the A and D keys do, the text flowing
+// around a picture for each, then where to find the other keys. A text view, because a label can't wrap around anything.
+- (void)buildKeysHelp
+{
+    if (!controlsKeysView || controlsKeysView.subviews.count)
+        return;
+
+    static const CGFloat kInset = 8, kGap = 8;
+    static const NSSize kArrowsSize = {84, 84}, kSpeedSize = {96, 48};
+    NSString* heading = @"Keyboard commands:";
+    NSString* arrows = @"Use the left and right arrow keys to navigate the playlist.";
+    NSString* likes = @"Use the up arrow key to like a dream, and the down arrow key to dislike "
+                      @"and delete a dream, and never see it again.";
+    NSString* learns = @"Infinidream learns from you and from everyone to generate better dreams.";
+    NSString* speed = @"Use the A and D keys to adjust the speed of playback.";
+    NSString* more = @"Press F1 to see more keyboard controls.";
+
+    // Placed so its first line and left edge match the label in the right column.
+    // The column is not flipped: y is the gap under the text, and the height sets the top.
+    NSRect frame = NSInsetRect(controlsKeysView.bounds, kInset, 0);
+    frame.origin.y = 2;
+    frame.size.height -= 2 + kInset + 4;
+    NSTextView* text = [[NSTextView alloc] initWithFrame:frame];
+    text.verticallyResizable = NO; // or text that doesn't fit would push the top up
+    text.editable = NO;
+    text.selectable = NO;
+    text.drawsBackground = NO;
+    text.textContainerInset = NSZeroSize;
+    text.textContainer.lineFragmentPadding = 0;
+
+    NSMutableParagraphStyle* style = [[NSMutableParagraphStyle alloc] init];
+    // Not justified as the right column's labels are: the short lines beside a picture
+    // would stretch into wide gaps.
+    style.alignment = NSTextAlignmentLeft;
+    style.paragraphSpacing = 10;
+    [text.textStorage setAttributedString:
+        [[NSAttributedString alloc]
+            initWithString:[@[ heading, arrows, likes, learns, speed, more ]
+                               componentsJoinedByString:@"\n"]
+                attributes:@{
+                    NSFontAttributeName : [NSFont systemFontOfSize:12],
+                    NSForegroundColorAttributeName : NSColor.labelColor,
+                    NSParagraphStyleAttributeName : style
+                }]];
+
+    // The arrows picture sits at the top right of the column and the speed one at the bottom
+    // right of the text, leaving the middle paragraphs the full width.
+    NSLayoutManager* layout = text.layoutManager;
+    NSTextContainer* container = text.textContainer;
+    const CGFloat width = NSWidth(text.bounds);
+    NSBezierPath* (^around)(NSRect) = ^(NSRect picture) {
+        picture.origin.x -= kGap;
+        picture.size.width += kGap;
+        return [NSBezierPath bezierPathWithRect:picture];
+    };
+    CGFloat (^textBottom)(void) = ^{
+        [layout ensureLayoutForTextContainer:container];
+        return NSMaxY([layout usedRectForTextContainer:container]);
+    };
+    const NSRect arrowsRect =
+        NSMakeRect(width - kArrowsSize.width, 3, kArrowsSize.width, kArrowsSize.height);
+    container.exclusionPaths = @[ around(arrowsRect) ];
+    // Moving the speed picture changes how the last lines wrap, and so where the text ends:
+    // place it, lay out again, and repeat until the text's end stays put.
+    NSRect speedRect = NSMakeRect(width - kSpeedSize.width, 0, kSpeedSize.width, kSpeedSize.height);
+    CGFloat bottom = textBottom();
+    for (int pass = 0; pass < 4; pass++)
+    {
+        speedRect.origin.y = MAX(bottom - kSpeedSize.height, NSMaxY(arrowsRect) + kGap);
+        container.exclusionPaths = @[ around(arrowsRect), around(speedRect) ];
+        const CGFloat newBottom = textBottom();
+        if (fabs(newBottom - bottom) < 0.5)
+            break;
+        bottom = newBottom;
+    }
+
+    // The pictures come from our bundle: in the screensaver the main bundle is the host's.
+    NSBundle* bundle = [NSBundle bundleForClass:[self class]];
+    NSImageView* (^picture)(NSString*, NSRect) = ^(NSString* name, NSRect place) {
+        NSImageView* view = [[NSImageView alloc] initWithFrame:place];
+        view.image = [bundle imageForResource:name];
+        view.imageScaling = NSImageScaleProportionallyUpOrDown;
+        return view;
+    };
+    // The text view is flipped, so these frames are measured from its top, as the text is.
+    [text addSubview:picture(@"keys-arrows", arrowsRect)];
+    [text addSubview:picture(@"keys-speed", speedRect)];
+    [controlsKeysView addSubview:text];
+}
+
 - (void)awakeFromNib // was - (NSWindow *)window
 {
+    [self buildKeysHelp];
+
     // Escape cancels, closing the window without saving (#850, #603).
     // The OK button's key equivalent is Return once signed in, and
     // cancelOperation: alone isn't enough: a focused text field's editor
@@ -569,6 +674,7 @@ static NSString* StoredContentFolder()
     // Filter the verification code field to digits-only, max 6 chars
     // (mirrors CodeStepViewController on first startup).
     digitCodeTextField.delegate = self;
+    emailTextField.delegate = self;
 
     // OK is on only when a setting differs from the saved one: watch the checkboxes
     // and typing in every field (the tab view keeps all tabs' views, so this finds them).
@@ -626,6 +732,11 @@ static NSString* StoredContentFolder()
 
 - (void)updateAuthUI:(NSString*)failMessage
 {
+    // Hidden, the heading still holds its place, so the box under it doesn't move.
+    signInHeading.hidden = EDreamClient::IsLoggedIn();
+    // Send code and Verify sit on the Code row; Sign out, with that row gone, at the bottom right.
+    signOutAtBottom.priority = EDreamClient::IsLoggedIn() ? 900 : 250;
+
     if (EDreamClient::IsLoggedIn())
     {
         loginStatusImage.image = self->greenImage;
@@ -674,7 +785,7 @@ static NSString* StoredContentFolder()
             //[signInButton.superview setNeedsLayout:true];
         } else {
             loginStatusImage.image = self->yellowImage;
-            loginTestStatusText.stringValue = @"Check your e-mail for confirmation code";
+            loginTestStatusText.stringValue = @"Check your email for a 6-digit, one-time code";
             m_loginWasSuccessful = NO;
             
             signInButton.title = @"Validate";
@@ -697,11 +808,16 @@ static NSString* StoredContentFolder()
         }
     }
 
-    // Return goes to the default (blue) button: OK once signed in, otherwise Send
-    // code / Validate. Escape cancels via the monitor in awakeFromNib.
-    BOOL signedIn = EDreamClient::IsLoggedIn();
-    okButton.keyEquivalent = signedIn ? @"\r" : @"";
-    signInButton.keyEquivalent = signedIn ? @"" : @"\r";
+    [self updateDefaultButton];
+}
+
+// Return goes to the default (blue) button: OK once signed in or just signed out,
+// otherwise Send code / Validate. Escape cancels via the monitor in awakeFromNib.
+- (void)updateDefaultButton
+{
+    BOOL okIsDefault = EDreamClient::IsLoggedIn() || m_justSignedOut;
+    okButton.keyEquivalent = okIsDefault ? @"\r" : @"";
+    signInButton.keyEquivalent = okIsDefault ? @"" : @"\r";
 }
 
 - (void)cancelOperation:(id)sender
@@ -1066,18 +1182,45 @@ static NSString* StoredContentFolder()
 }
 
 // MARK: Validate login
+
+// Runs a sign-in or sign-out request off the main thread, then `done` back on it. On the
+// Mac the main thread is the render thread, and a network request there stops drawing
+// until it finishes (#913): Debug builds assert on it. The sign-in controls are off
+// meanwhile; `done` turns them back on through -updateAuthUI.
+- (void)runAuthRequest:(void (^)(void))request then:(void (^)(void))done
+{
+    m_authBusy = YES;
+    [signInButton setEnabled:NO];
+    [retryLoginButton setEnabled:NO];
+    [emailTextField setEnabled:NO];
+    [digitCodeTextField setEnabled:NO];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        request();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->m_authBusy = NO;
+            done();
+        });
+    });
+}
+
 - (IBAction)validateLogin:(id)__unused sender
 {
+    if (m_authBusy)
+        return;
+
     if (EDreamClient::IsLoggedIn())
     {
         // Store the current email before signing out
         m_previousLoginEmail = [emailTextField.stringValue copy];
-        
-        EDreamClient::SignOut();
 
-        m_sentCode = false;
-        digitCodeTextField.stringValue = @"";
-        [self updateAuthUI];
+        [self runAuthRequest:^{
+            EDreamClient::SignOut();
+        } then:^{
+            self->m_sentCode = false;
+            self->digitCodeTextField.stringValue = @"";
+            self->m_justSignedOut = !EDreamClient::IsLoggedIn();
+            [self updateAuthUI];
+        }];
     }
     else
     {
@@ -1097,50 +1240,54 @@ static NSString* StoredContentFolder()
             emailTextField.stringValue = trimmedEmail;
 
             // Ask for the code to be sent
-            auto result = EDreamClient::SendCode();
-
-            if (result.success) {
-                m_sentCode = true;
-                //loginTestStatusText.stringValue = @(result.message.c_str());
-                [self updateAuthUI];
-            } else {
-                m_sentCode = false;
-                loginStatusImage.image = redImage;
-                // Keep email field enabled and reset the UI state
-                [emailTextField setEnabled:YES];
-                [digitCodeTextField setEnabled:NO];
-                MagicLink_ShowSendFailureAlert(self.window, result);
-                [self updateAuthUI];
-            }
+            m_justSignedOut = NO;
+            auto result = std::make_shared<EDreamClient::SendCodeResult>();
+            [self runAuthRequest:^{
+                *result = EDreamClient::SendCode();
+            } then:^{
+                if (result->success) {
+                    self->m_sentCode = true;
+                    [self updateAuthUI];
+                } else {
+                    self->m_sentCode = false;
+                    self->loginStatusImage.image = self->redImage;
+                    MagicLink_ShowSendFailureAlert(self.window, *result);
+                    // Back to the email field, enabled, for another try.
+                    [self updateAuthUI];
+                }
+            }];
         } else {
             if (digitCodeTextField.stringValue.length != 6) {
                 return;
             }
 
             // Try validating code
-            EDreamClient::ValidateCodeResult validateResult =
-                EDreamClient::ValidateCodeDetailed(digitCodeTextField.stringValue.UTF8String);
-            if (validateResult.success) {
-                // Login successful
-                m_sentCode = false;
-                m_loginWasSuccessful = true;
-                
-                // Check if the email has changed from the previous login
-                if (m_previousLoginEmail && ![m_previousLoginEmail isEqualToString:emailTextField.stringValue]) {
+            const std::string code = digitCodeTextField.stringValue.UTF8String;
+            auto validateResult = std::make_shared<EDreamClient::ValidateCodeResult>();
+            [self runAuthRequest:^{
+                *validateResult = EDreamClient::ValidateCodeDetailed(code);
+            } then:^{
+                if (validateResult->success) {
+                    // Login successful
+                    self->m_sentCode = false;
+                    self->m_loginWasSuccessful = true;
 
-                    [self showRestartMessageAndRelaunch];
+                    // Check if the email has changed from the previous login
+                    if (self->m_previousLoginEmail &&
+                        ![self->m_previousLoginEmail isEqualToString:self->emailTextField.stringValue]) {
+                        [self showRestartMessageAndRelaunch];
+                    }
+
+                    EDreamClient::DidSignIn(); // Let client know we signed in
+
+                    [self updateAuthUI];
+                } else {
+                    // Code validation failed
+                    self->m_loginWasSuccessful = false;
+                    MagicLink_ShowValidateFailureAlert(self.window, *validateResult);
+                    [self updateAuthUI];
                 }
-                
-                
-                EDreamClient::DidSignIn(); // Let client know we signed in
-                
-                [self updateAuthUI];
-            } else {
-                // Code validation failed
-                m_loginWasSuccessful = false;
-                MagicLink_ShowValidateFailureAlert(self.window, validateResult);
-                [self updateAuthUI];
-            }
+            }];
         }
     }
 }
@@ -1178,6 +1325,13 @@ static NSString* StoredContentFolder()
 
 - (void)controlTextDidChange:(NSNotification *)notification
 {
+    if (notification.object == emailTextField) {
+        if (m_justSignedOut) {
+            m_justSignedOut = NO;
+            [self updateDefaultButton];
+        }
+        return;
+    }
     if (notification.object != digitCodeTextField) {
         return;
     }

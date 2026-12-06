@@ -26,7 +26,10 @@
                 <outlet property="keepScreensaverEnabledButton" destination="Bnq-I4-c9S" id="37C-4p-862"/>
                 <outlet property="loginStatusImage" destination="1119" id="1121"/>
                 <outlet property="loginTestStatusText" destination="1099" id="1108"/>
+                <outlet property="controlsKeysView" destination="re5-b6-cNB" id="ctl-L4-out"/>
                 <outlet property="okButton" destination="331" id="Qns-8w-LN7"/>
+                <outlet property="signInHeading" destination="box-T1-sgn" id="box-T1-sg3"/>
+                <outlet property="signOutAtBottom" destination="acc-B2-c03" id="acc-B2-out"/>
                 <outlet property="cancelButton" destination="CnB-tn-Btn" id="CnB-tn-Out"/>
                 <outlet property="preserveAR" destination="1191" id="1193"/>
                 <outlet property="rotatePortrait" destination="Rp1-bt-n01" id="Rp3-ol-n03"/>
@@ -50,11 +53,11 @@
         <window title="Window" allowsToolTipsWhenApplicationIsInactive="NO" autorecalculatesKeyViewLoop="NO" releasedWhenClosed="NO" visibleAtLaunch="NO" animationBehavior="default" id="322" userLabel="Panel" customClass="NSPanel">
             <windowStyleMask key="styleMask" titled="YES"/>
             <windowPositionMask key="initialPositionMask" leftStrut="YES" rightStrut="YES" topStrut="YES" bottomStrut="YES"/>
-            <rect key="contentRect" x="212" y="280" width="541" height="402"/>
+            <rect key="contentRect" x="212" y="280" width="595" height="402"/>
             <rect key="screenRect" x="0.0" y="0.0" width="1920" height="1055"/>
-            <value key="minSize" type="size" width="541" height="389"/>
+            <value key="minSize" type="size" width="595" height="389"/>
             <view key="contentView" id="323">
-                <rect key="frame" x="0.0" y="0.0" width="539" height="402"/>
+                <rect key="frame" x="0.0" y="0.0" width="595" height="402"/>
                 <autoresizingMask key="autoresizingMask"/>
                 <subviews>
                     <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="331">
@@ -99,13 +102,21 @@
                         <tabViewItems>
                             <tabViewItem label="Account" identifier="1" id="327">
                                 <view key="view" id="326">
-                                    <rect key="frame" x="10" y="33" width="495" height="298"/>
+                                    <rect key="frame" x="10" y="33" width="549" height="298"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                     <subviews>
-                                        <box autoresizesSubviews="NO" borderType="line" title="Sign In" translatesAutoresizingMaskIntoConstraints="NO" id="715">
-                                            <rect key="frame" x="5" y="54" width="485" height="214"/>
+                                        <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="box-T1-sgn">
+                                            <rect key="frame" x="14" y="260" width="54" height="16"/>
+                                            <textFieldCell key="cell" lineBreakMode="clipping" title="Sign In" id="box-T1-sgn-c">
+                                                <font key="font" textStyle="headline" name=".SFNS-Bold"/>
+                                                <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
+                                                <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                            </textFieldCell>
+                                        </textField>
+                                        <box autoresizesSubviews="NO" borderType="line" title="Sign In" titlePosition="noTitle" translatesAutoresizingMaskIntoConstraints="NO" id="715">
+                                            <rect key="frame" x="5" y="54" width="539" height="200"/>
                                             <view key="contentView" id="JqF-GJ-vEJ">
-                                                <rect key="frame" x="4" y="5" width="477" height="192"/>
+                                                <rect key="frame" x="4" y="5" width="531" height="192"/>
                                                 <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                                 <subviews>
                                                     <textField focusRingType="none" verticalHuggingPriority="750" contentType="username" translatesAutoresizingMaskIntoConstraints="NO" id="696">
@@ -137,7 +148,7 @@
                                                         </textFieldCell>
                                                     </textField>
                                                     <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="1097">
-                                                        <rect key="frame" x="331" y="58" width="102" height="32"/>
+                                                        <rect key="frame" x="358" y="118" width="102" height="32"/>
                                                         <buttonCell key="cell" type="push" title="Send Code" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="1098">
                                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                             <font key="font" metaFont="system"/>
@@ -174,7 +185,7 @@ DQ
                                                         <imageCell key="cell" refusesFirstResponder="YES" alignment="left" id="1120"/>
                                                     </imageView>
                                                     <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="I6t-NM-EPC">
-                                                        <rect key="frame" x="229" y="58" width="102" height="32"/>
+                                                        <rect key="frame" x="358" y="58" width="102" height="32"/>
                                                         <buttonCell key="cell" type="push" title="Start again" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="qEF-T2-HCH">
                                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                             <font key="font" metaFont="system"/>
@@ -192,7 +203,7 @@ DQ
                                                         <constraints>
                                                             <constraint firstAttribute="width" constant="96" id="pMc-we-Wht"/>
                                                         </constraints>
-                                                        <textFieldCell key="cell" controlSize="large" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" placeholderString="6 digit code" drawsBackground="YES" id="eGR-HH-IaY">
+                                                        <textFieldCell key="cell" controlSize="large" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" drawsBackground="YES" id="eGR-HH-IaY">
                                                             <font key="font" metaFont="system"/>
                                                             <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                                                             <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
@@ -212,19 +223,20 @@ DQ
                                                 <constraints>
                                                     <constraint firstItem="7I2-lU-FvA" firstAttribute="leading" secondItem="697" secondAttribute="leading" id="3jP-AI-jsy"/>
                                                     <constraint firstItem="1097" firstAttribute="trailing" secondItem="7I2-lU-FvA" secondAttribute="trailing" id="E3g-aF-eWl"/>
-                                                    <constraint firstItem="696" firstAttribute="leading" secondItem="JqF-GJ-vEJ" secondAttribute="leading" constant="100" id="Ehy-cu-DOw"/>
+                                                    <constraint firstItem="696" firstAttribute="leading" secondItem="JqF-GJ-vEJ" secondAttribute="leading" constant="127" id="Ehy-cu-DOw"/>
                                                     <constraint firstItem="7I2-lU-FvA" firstAttribute="leading" secondItem="1119" secondAttribute="leading" id="OKZ-ab-nfk"/>
                                                     <constraint firstItem="1099" firstAttribute="centerY" secondItem="1119" secondAttribute="centerY" id="QMQ-Z9-aqK"/>
                                                     <constraint firstItem="1099" firstAttribute="leading" secondItem="1119" secondAttribute="trailing" constant="8" symbolic="YES" id="Shd-DS-hoD"/>
                                                     <constraint firstItem="4IA-ih-tPf" firstAttribute="top" secondItem="696" secondAttribute="bottom" constant="8" id="Tpb-C8-BGL"/>
                                                     <constraint firstItem="696" firstAttribute="leading" secondItem="697" secondAttribute="trailing" constant="8" symbolic="YES" id="YVJ-3O-hvt"/>
                                                     <constraint firstAttribute="bottom" secondItem="7I2-lU-FvA" secondAttribute="bottom" constant="16" id="Ybu-fQ-7rH"/>
-                                                    <constraint firstItem="1097" firstAttribute="bottom" secondItem="I6t-NM-EPC" secondAttribute="bottom" id="Z5T-5h-LmY"/>
                                                     <constraint firstItem="4IA-ih-tPf" firstAttribute="leading" secondItem="712" secondAttribute="trailing" constant="8" symbolic="YES" id="ZcC-RT-g6K"/>
                                                     <constraint firstItem="696" firstAttribute="firstBaseline" secondItem="697" secondAttribute="firstBaseline" id="eB0-JA-4HC"/>
-                                                    <constraint firstItem="1097" firstAttribute="leading" secondItem="I6t-NM-EPC" secondAttribute="trailing" constant="12" symbolic="YES" id="fou-8h-eA8"/>
                                                     <constraint firstItem="4IA-ih-tPf" firstAttribute="firstBaseline" secondItem="712" secondAttribute="firstBaseline" id="hbk-Tx-nRD"/>
-                                                    <constraint firstItem="7I2-lU-FvA" firstAttribute="top" secondItem="1097" secondAttribute="bottom" constant="20" symbolic="YES" id="mBY-hP-agT"/>
+                                                    <constraint firstItem="7I2-lU-FvA" firstAttribute="top" secondItem="I6t-NM-EPC" secondAttribute="bottom" constant="20" symbolic="YES" id="mBY-hP-agT"/>
+                                                    <constraint firstItem="1097" firstAttribute="centerY" secondItem="4IA-ih-tPf" secondAttribute="centerY" priority="750" id="acc-B2-c01"/>
+                                                    <constraint firstItem="1097" firstAttribute="bottom" secondItem="7I2-lU-FvA" secondAttribute="bottom" priority="250" id="acc-B2-c03"/>
+                                                    <constraint firstItem="I6t-NM-EPC" firstAttribute="trailing" secondItem="696" secondAttribute="trailing" id="acc-B2-c02"/>
                                                     <constraint firstItem="1119" firstAttribute="top" secondItem="4IA-ih-tPf" secondAttribute="bottom" constant="12" id="mXL-kp-qoD"/>
                                                     <constraint firstItem="696" firstAttribute="top" secondItem="JqF-GJ-vEJ" secondAttribute="top" constant="18" id="nCy-Hp-cww"/>
                                                     <constraint firstItem="4IA-ih-tPf" firstAttribute="leading" secondItem="696" secondAttribute="leading" id="vyd-mC-oDD"/>
@@ -232,7 +244,7 @@ DQ
                                                 </constraints>
                                             </view>
                                             <constraints>
-                                                <constraint firstAttribute="height" constant="210" id="Nxn-Qk-qPh"/>
+                                                <constraint firstAttribute="height" constant="196" id="Nxn-Qk-qPh"/>
                                             </constraints>
                                             <font key="titleFont" textStyle="headline" name=".SFNS-Bold"/>
                                         </box>
@@ -240,54 +252,37 @@ DQ
                                     <constraints>
                                         <constraint firstAttribute="trailing" secondItem="715" secondAttribute="trailing" constant="8" id="6dw-va-k93"/>
                                         <constraint firstItem="715" firstAttribute="leading" secondItem="326" secondAttribute="leading" constant="8" id="Ggc-5a-QkS"/>
-                                        <constraint firstItem="715" firstAttribute="top" secondItem="326" secondAttribute="top" constant="30" id="ViB-bf-Juo"/>
+                                        <constraint firstItem="715" firstAttribute="top" secondItem="326" secondAttribute="top" constant="44" id="ViB-bf-Juo"/>
+                                        <constraint firstItem="715" firstAttribute="top" secondItem="box-T1-sgn" secondAttribute="bottom" constant="6" id="box-T1-sg1"/>
+                                        <constraint firstItem="box-T1-sgn" firstAttribute="leading" secondItem="715" secondAttribute="leading" constant="9" id="box-T1-sg2"/>
                                     </constraints>
                                 </view>
                             </tabViewItem>
                             <tabViewItem label="Controls" identifier="4" id="2001">
                                 <view key="view" id="2002">
-                                    <rect key="frame" x="10" y="33" width="493" height="298"/>
+                                    <rect key="frame" x="10" y="33" width="549" height="298"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                     <subviews>
-                                        <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="2006">
-                                            <rect key="frame" x="277" y="23" width="182" height="42"/>
-                                            <buttonCell key="cell" type="push" title="View Help Page" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="2007">
-                                                <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                                                <font key="font" metaFont="system"/>
-                                            </buttonCell>
-                                            <constraints>
-                                                <constraint firstAttribute="height" constant="30" id="AUZ-Mg-brE"/>
-                                                <constraint firstAttribute="width" constant="170" id="e9t-6T-vh1"/>
-                                            </constraints>
-                                            <connections>
-                                                <action selector="goToHelpPage:" target="-2" id="2008"/>
-                                            </connections>
-                                        </button>
                                         <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="TkH-Ah-Ctn">
-                                            <rect key="frame" x="8" y="89" width="477" height="5"/>
+                                            <rect key="frame" x="283" y="137" width="258" height="5"/>
                                         </box>
-                                        <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="2003">
-                                            <rect key="frame" x="52" y="36" width="226" height="16"/>
-                                            <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="For more controls and explanation:" id="2005">
-                                                <font key="font" metaFont="system"/>
-                                                <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                                <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
-                                            </textFieldCell>
-                                        </textField>
                                         <box horizontalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="CDn-F3-rhu">
-                                            <rect key="frame" x="244" y="100" width="5" height="190"/>
-                                            <constraints>
-                                                <constraint firstAttribute="height" constant="190" id="6dV-r7-DSW"/>
-                                            </constraints>
+                                            <rect key="frame" x="272" y="8" width="5" height="282"/>
                                         </box>
                                         <customView translatesAutoresizingMaskIntoConstraints="NO" id="re5-b6-cNB">
-                                            <rect key="frame" x="8" y="100" width="230" height="190"/>
+                                            <rect key="frame" x="8" y="8" width="258" height="282"/>
+                                            <constraints>
+                                                <constraint firstAttribute="width" constant="258" id="0ke-99-3PM"/>
+                                            </constraints>
+                                        </customView>
+                                        <customView translatesAutoresizingMaskIntoConstraints="NO" id="ctl-R2-box">
+                                            <rect key="frame" x="283" y="8" width="258" height="123"/>
                                             <subviews>
-                                                <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="oFI-IT-xx5">
-                                                    <rect key="frame" x="6" y="48" width="218" height="134"/>
-                                                    <textFieldCell key="cell" alignment="justified" id="XD2-m5-iyM">
-                                                        <font key="font" metaFont="system" size="14"/>
-                                                        <string key="title">Use the A and D keys to adjust the speed of playback. Press F1 to see more keyboard controls. You can also interact with the remote control installed on your phone, or from a web browser:</string>
+                                                <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" preferredMaxLayoutWidth="242" id="ctl-R2-txt">
+                                                    <rect key="frame" x="6" y="56" width="218" height="51"/>
+                                                    <textFieldCell key="cell" alignment="justified" id="ctl-R2-cel">
+                                                        <font key="font" metaFont="system" size="12"/>
+                                                        <string key="title">You can also use the remote control on your phone or in a web browser. It's good for controlling the screensaver:</string>
                                                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
                                                         <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                     </textFieldCell>
@@ -296,7 +291,7 @@ DQ
                                                     <rect key="frame" x="24" y="4" width="182" height="42"/>
                                                     <buttonCell key="cell" type="push" title="Open web remote" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="iFh-vJ-fSa">
                                                         <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                                                        <font key="font" metaFont="system" size="14"/>
+                                                        <font key="font" metaFont="system" size="12"/>
                                                     </buttonCell>
                                                     <constraints>
                                                         <constraint firstAttribute="height" constant="30" id="Y5Q-ft-pIW"/>
@@ -308,23 +303,20 @@ DQ
                                                 </button>
                                             </subviews>
                                             <constraints>
-                                                <constraint firstItem="oFI-IT-xx5" firstAttribute="leading" secondItem="re5-b6-cNB" secondAttribute="leading" constant="8" id="0Gd-Ws-WhR"/>
-                                                <constraint firstAttribute="width" constant="230" id="0ke-99-3PM"/>
-                                                <constraint firstItem="oFI-IT-xx5" firstAttribute="top" secondItem="re5-b6-cNB" secondAttribute="top" constant="8" id="I0M-LF-JpO"/>
-                                                <constraint firstItem="oFI-IT-xx5" firstAttribute="trailing" secondItem="re5-b6-cNB" secondAttribute="trailing" constant="-8" id="WoM-1G-PDY"/>
-                                                <constraint firstItem="IUi-mF-ebX" firstAttribute="top" secondItem="oFI-IT-xx5" secondAttribute="bottom" constant="8" id="mOv-1X-j1e"/>
-                                                <constraint firstItem="IUi-mF-ebX" firstAttribute="centerX" secondItem="re5-b6-cNB" secondAttribute="centerX" id="vik-xt-1Jo"/>
-                                                <constraint firstAttribute="height" constant="190" id="vln-aB-niC"/>
-                                                <constraint firstItem="IUi-mF-ebX" firstAttribute="bottom" secondItem="re5-b6-cNB" secondAttribute="bottom" constant="-10" id="yQQ-h9-9tw"/>
+                                                <constraint firstItem="ctl-R2-txt" firstAttribute="top" secondItem="ctl-R2-box" secondAttribute="top" constant="8" id="ctl-R2-c01"/>
+                                                <constraint firstItem="ctl-R2-txt" firstAttribute="leading" secondItem="ctl-R2-box" secondAttribute="leading" constant="8" id="ctl-R2-c02"/>
+                                                <constraint firstItem="ctl-R2-txt" firstAttribute="trailing" secondItem="ctl-R2-box" secondAttribute="trailing" constant="-8" id="ctl-R2-c03"/>
+                                                <constraint firstItem="IUi-mF-ebX" firstAttribute="centerX" secondItem="ctl-R2-box" secondAttribute="centerX" id="ctl-R2-c04"/>
+                                                <constraint firstItem="IUi-mF-ebX" firstAttribute="bottom" secondItem="ctl-R2-box" secondAttribute="bottom" constant="-10" id="ctl-R2-c05"/>
                                             </constraints>
                                         </customView>
                                         <customView translatesAutoresizingMaskIntoConstraints="NO" id="QOM-Vb-n0X">
-                                            <rect key="frame" x="255" y="100" width="230" height="190"/>
+                                            <rect key="frame" x="283" y="148" width="258" height="142"/>
                                             <subviews>
                                                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="m8k-Cs-EPI">
                                                     <rect key="frame" x="6" y="48" width="171" height="134"/>
                                                     <textFieldCell key="cell" alignment="justified" title="Change your dreams by selecting a playlist from the browser. Click the button on a thumbnail to start that playlist." id="btD-Zc-pd6">
-                                                        <font key="font" metaFont="system" size="14"/>
+                                                        <font key="font" metaFont="system" size="12"/>
                                                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
                                                         <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                     </textFieldCell>
@@ -341,7 +333,7 @@ DQ
                                                     <rect key="frame" x="24" y="4" width="182" height="42"/>
                                                     <buttonCell key="cell" type="push" title="Open playlist browser" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="csA-tt-BPJ">
                                                         <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                                                        <font key="font" metaFont="system" size="14"/>
+                                                        <font key="font" metaFont="system" size="12"/>
                                                     </buttonCell>
                                                     <constraints>
                                                         <constraint firstAttribute="height" constant="30" id="4U6-LJ-2Ay"/>
@@ -353,12 +345,12 @@ DQ
                                                 </button>
                                             </subviews>
                                             <constraints>
-                                                <constraint firstAttribute="height" constant="190" id="2lT-ig-m5A"/>
+                                                <constraint firstAttribute="height" constant="142" id="2lT-ig-m5A"/>
                                                 <constraint firstItem="m8k-Cs-EPI" firstAttribute="top" secondItem="QOM-Vb-n0X" secondAttribute="top" constant="8" id="EN7-Bu-bHW"/>
                                                 <constraint firstItem="m8k-Cs-EPI" firstAttribute="trailing" secondItem="o0z-H3-CgH" secondAttribute="leading" constant="-8" id="KRi-4D-3n2"/>
                                                 <constraint firstItem="0s8-hg-JWV" firstAttribute="centerX" secondItem="QOM-Vb-n0X" secondAttribute="centerX" id="TJo-lR-cdb"/>
                                                 <constraint firstItem="0s8-hg-JWV" firstAttribute="top" secondItem="m8k-Cs-EPI" secondAttribute="bottom" constant="8" id="TQJ-mr-uDQ"/>
-                                                <constraint firstAttribute="width" constant="230" id="Vfe-M3-j8C"/>
+                                                <constraint firstAttribute="width" constant="258" id="Vfe-M3-j8C"/>
                                                 <constraint firstItem="0s8-hg-JWV" firstAttribute="bottom" secondItem="QOM-Vb-n0X" secondAttribute="bottom" constant="-10" id="lcq-BE-ias"/>
                                                 <constraint firstItem="o0z-H3-CgH" firstAttribute="top" secondItem="QOM-Vb-n0X" secondAttribute="top" constant="32" id="r5X-Bu-P53"/>
                                                 <constraint firstItem="o0z-H3-CgH" firstAttribute="trailing" secondItem="QOM-Vb-n0X" secondAttribute="trailing" constant="-6" id="x9D-b4-EdI"/>
@@ -367,20 +359,19 @@ DQ
                                         </customView>
                                     </subviews>
                                     <constraints>
-                                        <constraint firstItem="2003" firstAttribute="leading" secondItem="2002" secondAttribute="leading" constant="54" id="2009"/>
-                                        <constraint firstAttribute="trailing" secondItem="2003" secondAttribute="trailing" constant="217" id="2010"/>
-                                        <constraint firstItem="2003" firstAttribute="top" secondItem="2002" secondAttribute="top" constant="246" id="2011"/>
-                                        <constraint firstAttribute="trailing" secondItem="2006" secondAttribute="trailing" constant="40" id="4D5-Lf-C3a"/>
                                         <constraint firstItem="CDn-F3-rhu" firstAttribute="top" secondItem="2002" secondAttribute="top" constant="8" id="ABx-gu-S37"/>
+                                        <constraint firstAttribute="bottom" secondItem="re5-b6-cNB" secondAttribute="bottom" constant="8" id="ctl-L1-bot"/>
+                                        <constraint firstItem="TkH-Ah-Ctn" firstAttribute="leading" secondItem="QOM-Vb-n0X" secondAttribute="leading" id="ctl-L1-sep"/>
+                                        <constraint firstItem="ctl-R2-box" firstAttribute="top" secondItem="TkH-Ah-Ctn" secondAttribute="bottom" constant="8" id="ctl-R2-c06"/>
+                                        <constraint firstItem="ctl-R2-box" firstAttribute="leading" secondItem="QOM-Vb-n0X" secondAttribute="leading" id="ctl-R2-c07"/>
+                                        <constraint firstItem="ctl-R2-box" firstAttribute="trailing" secondItem="QOM-Vb-n0X" secondAttribute="trailing" id="ctl-R2-c08"/>
+                                        <constraint firstAttribute="bottom" secondItem="ctl-R2-box" secondAttribute="bottom" constant="8" id="ctl-R2-c09"/>
                                         <constraint firstAttribute="trailing" secondItem="QOM-Vb-n0X" secondAttribute="trailing" constant="8" id="Apf-FI-nKu"/>
                                         <constraint firstItem="QOM-Vb-n0X" firstAttribute="leading" secondItem="CDn-F3-rhu" secondAttribute="trailing" constant="8" symbolic="YES" id="Hx4-i0-9qe"/>
                                         <constraint firstItem="QOM-Vb-n0X" firstAttribute="top" secondItem="2002" secondAttribute="top" constant="8" id="IQd-FS-UfZ"/>
                                         <constraint firstItem="CDn-F3-rhu" firstAttribute="leading" secondItem="re5-b6-cNB" secondAttribute="trailing" constant="8" symbolic="YES" id="Kwr-ET-NWz"/>
-                                        <constraint firstItem="TkH-Ah-Ctn" firstAttribute="leading" secondItem="2002" secondAttribute="leading" constant="8" id="PqT-AE-XPT"/>
-                                        <constraint firstItem="TkH-Ah-Ctn" firstAttribute="top" secondItem="re5-b6-cNB" secondAttribute="bottom" constant="8" symbolic="YES" id="Rao-pz-UyO"/>
                                         <constraint firstAttribute="trailing" secondItem="TkH-Ah-Ctn" secondAttribute="trailing" constant="8" id="UqJ-hy-kGP"/>
-                                        <constraint firstItem="2006" firstAttribute="top" secondItem="TkH-Ah-Ctn" secondAttribute="bottom" constant="32" id="YLg-wU-lIT"/>
-                                        <constraint firstAttribute="bottom" secondItem="CDn-F3-rhu" secondAttribute="bottom" constant="100" id="bXe-nL-Znx"/>
+                                        <constraint firstAttribute="bottom" secondItem="CDn-F3-rhu" secondAttribute="bottom" constant="8" id="bXe-nL-Znx"/>
                                         <constraint firstItem="TkH-Ah-Ctn" firstAttribute="top" secondItem="QOM-Vb-n0X" secondAttribute="bottom" constant="8" symbolic="YES" id="c2P-qs-Jxt"/>
                                         <constraint firstItem="re5-b6-cNB" firstAttribute="leading" secondItem="2002" secondAttribute="leading" constant="8" id="i0g-Bq-BTd"/>
                                         <constraint firstItem="re5-b6-cNB" firstAttribute="top" secondItem="2002" secondAttribute="top" constant="8" id="iPe-vV-IKr"/>
@@ -389,18 +380,27 @@ DQ
                             </tabViewItem>
                             <tabViewItem label="Disk" identifier="Item 5" id="1011">
                                 <view key="view" id="1012">
-                                    <rect key="frame" x="10" y="33" width="495" height="298"/>
+                                    <rect key="frame" x="10" y="33" width="549" height="298"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                     <subviews>
-                                        <box autoresizesSubviews="NO" fixedFrame="YES" borderType="line" title="Storage Location" translatesAutoresizingMaskIntoConstraints="NO" id="706">
-                                            <rect key="frame" x="7" y="43" width="483" height="87"/>
+                                                                                <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="box-T1-dsk">
+                                            <rect key="frame" x="16" y="122" width="300" height="16"/>
+                                            <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                                            <textFieldCell key="cell" lineBreakMode="clipping" title="Storage Location" id="box-T1-dsk-c">
+                                                <font key="font" textStyle="headline" name=".SFNS-Bold"/>
+                                                <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
+                                                <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                            </textFieldCell>
+                                        </textField>
+                                        <box autoresizesSubviews="NO" fixedFrame="YES" borderType="line" title="Storage Location" titlePosition="noTitle" translatesAutoresizingMaskIntoConstraints="NO" id="706">
+                                            <rect key="frame" x="7" y="43" width="537" height="73"/>
                                             <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                                             <view key="contentView" id="LU7-TS-BoS">
-                                                <rect key="frame" x="4" y="5" width="475" height="65"/>
+                                                <rect key="frame" x="4" y="5" width="529" height="65"/>
                                                 <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                                 <subviews>
                                                     <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="482">
-                                                        <rect key="frame" x="15" y="30" width="377" height="22"/>
+                                                        <rect key="frame" x="15" y="30" width="431" height="22"/>
                                                         <autoresizingMask key="autoresizingMask"/>
                                                         <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" sendsActionOnEndEditing="YES" state="on" placeholderString="Storage Location" id="624">
                                                             <font key="font" metaFont="system"/>
@@ -409,7 +409,7 @@ DQ
                                                         </textFieldCell>
                                                     </textField>
                                                     <button verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="479">
-                                                        <rect key="frame" x="370" y="7" width="98" height="28"/>
+                                                        <rect key="frame" x="424" y="7" width="98" height="28"/>
                                                         <autoresizingMask key="autoresizingMask"/>
                                                         <buttonCell key="cell" type="push" title="Choose..." bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="622">
                                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -420,7 +420,7 @@ DQ
                                                         </connections>
                                                     </button>
                                                     <button verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="UsD-fl-Btn">
-                                                        <rect key="frame" x="250" y="7" width="110" height="28"/>
+                                                        <rect key="frame" x="304" y="7" width="110" height="28"/>
                                                         <autoresizingMask key="autoresizingMask"/>
                                                         <buttonCell key="cell" type="push" title="Use Default" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="UsD-fl-Cel">
                                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -435,7 +435,7 @@ DQ
                                             <font key="titleFont" textStyle="headline" name=".SFNS-Bold"/>
                                         </box>
                                         <textField hidden="YES" focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="CfE-rr-Txt">
-                                            <rect key="frame" x="15" y="4" width="465" height="36"/>
+                                            <rect key="frame" x="15" y="4" width="519" height="36"/>
                                             <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                                             <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" id="CfE-rr-Cel">
                                                 <font key="font" metaFont="smallSystem"/>
@@ -444,7 +444,7 @@ DQ
                                             </textFieldCell>
                                         </textField>
                                         <view id="Ka6-iZ-f1h">
-                                            <rect key="frame" x="10" y="134" width="477" height="161"/>
+                                            <rect key="frame" x="10" y="134" width="531" height="161"/>
                                             <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                             <subviews>
                                                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="pzr-ms-FUU">
@@ -555,7 +555,7 @@ room for new ones</string>
                             </tabViewItem>
                             <tabViewItem label="Display" identifier="2" id="325">
                                 <view key="view" id="324">
-                                    <rect key="frame" x="10" y="33" width="495" height="298"/>
+                                    <rect key="frame" x="10" y="33" width="549" height="298"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                     <subviews>
                                         <button hidden="YES" translatesAutoresizingMaskIntoConstraints="NO" id="933">
@@ -623,14 +623,22 @@ room for new ones</string>
                             </tabViewItem>
                             <tabViewItem label="Advanced" identifier="3" id="329">
                                 <view key="view" id="330">
-                                    <rect key="frame" x="10" y="33" width="495" height="298"/>
+                                    <rect key="frame" x="10" y="33" width="549" height="298"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                     <subviews>
                                         <box verticalHuggingPriority="750" fixedFrame="YES" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="705">
                                             <rect key="frame" x="188" y="190" width="96" height="5"/>
                                             <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                                         </box>
-                                        <box autoresizesSubviews="NO" borderType="line" title="Proxy" translatesAutoresizingMaskIntoConstraints="NO" id="EBg-xh-hZV" userLabel="Proxy">
+                                                                                <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="box-T1-prx">
+                                            <rect key="frame" x="14" y="165" width="42" height="16"/>
+                                            <textFieldCell key="cell" lineBreakMode="clipping" title="Proxy" id="box-T1-prx-c">
+                                                <font key="font" textStyle="headline" name=".SFNS-Bold"/>
+                                                <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
+                                                <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                            </textFieldCell>
+                                        </textField>
+                                        <box autoresizesSubviews="NO" borderType="line" title="Proxy" titlePosition="noTitle" translatesAutoresizingMaskIntoConstraints="NO" id="EBg-xh-hZV" userLabel="Proxy">
                                             <rect key="frame" x="5" y="14" width="485" height="159"/>
                                             <view key="contentView" id="PmZ-TH-ktJ">
                                                 <rect key="frame" x="4" y="5" width="477" height="137"/>
@@ -716,7 +724,7 @@ room for new ones</string>
                                                 </constraints>
                                             </view>
                                             <constraints>
-                                                <constraint firstAttribute="height" constant="155" id="nzb-Gr-LlB"/>
+                                                <constraint firstAttribute="height" constant="141" id="nzb-Gr-LlB"/>
                                             </constraints>
                                             <font key="titleFont" textStyle="headline" name=".SFNS-Bold"/>
                                         </box>
@@ -772,7 +780,9 @@ room for new ones</string>
                                     </subviews>
                                     <constraints>
                                         <constraint firstItem="EBg-xh-hZV" firstAttribute="leading" secondItem="330" secondAttribute="leading" constant="8" id="8fE-Il-Xep"/>
-                                        <constraint firstItem="EBg-xh-hZV" firstAttribute="top" secondItem="0CM-8A-V8W" secondAttribute="bottom" constant="8" symbolic="YES" id="Fy6-z6-SmL"/>
+                                        <constraint firstItem="EBg-xh-hZV" firstAttribute="top" secondItem="0CM-8A-V8W" secondAttribute="bottom" constant="22" id="Fy6-z6-SmL"/>
+                                        <constraint firstItem="EBg-xh-hZV" firstAttribute="top" secondItem="box-T1-prx" secondAttribute="bottom" constant="6" id="box-T1-px1"/>
+                                        <constraint firstItem="box-T1-prx" firstAttribute="leading" secondItem="EBg-xh-hZV" secondAttribute="leading" constant="9" id="box-T1-px2"/>
                                         <constraint firstAttribute="trailing" secondItem="EBg-xh-hZV" secondAttribute="trailing" constant="8" id="SUv-Ox-BDd"/>
                                         <constraint firstItem="0CM-8A-V8W" firstAttribute="firstBaseline" secondItem="zTr-up-fzK" secondAttribute="firstBaseline" id="UvD-qT-Bmr"/>
                                         <constraint firstItem="921" firstAttribute="top" secondItem="330" secondAttribute="top" constant="20" id="Ytg-A7-04a"/>

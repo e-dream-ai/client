@@ -81,6 +81,10 @@
         [self.startupWindowController.window setWindowController:self.startupWindowController];
     }
     
+    // Nothing plays or downloads behind the wizard, as with the settings sheet.
+    if ([parentWindow isKindOfClass:[ESWindow class]])
+        [(ESWindow *)parentWindow pauseForSetupSheet];
+
     // Present as sheet instead of modal
     [parentWindow beginSheet:self.startupWindowController.window 
            completionHandler:^(NSModalResponse response) {
@@ -105,6 +109,11 @@
     } else {
         g_Log->Info("First-time setup sheet closed with response: %ld", (long)response);
     }
+
+    // Downloads again. If the player was restarted above this finds it running and leaves
+    // it; otherwise (closed without signing in) it resumes where the wizard paused it.
+    if ([parentWindow isKindOfClass:[ESWindow class]])
+        [(ESWindow *)parentWindow resumeFromSetupSheet];
     
     // Clean up
     self.startupWindowController = nil;

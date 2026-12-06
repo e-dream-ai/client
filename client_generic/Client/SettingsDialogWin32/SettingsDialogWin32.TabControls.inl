@@ -24,8 +24,9 @@ const float columnBottomY = bottomLineY - panelGap;
 ImGui::SetCursorPos(ImVec2(rowStartX + panelInnerPadding, rowStartY + panelInnerPadding));
 ImGui::PushTextWrapPos(rowStartX + panelWidth - panelInnerPadding);
 ImGui::TextWrapped("%s",
-                   "Left and Right arrows go back and forward. Up likes a dream, helping us learn what "
-                   "the audience loves. Down dislikes it, and you'll never see it again.");
+                   "Use the left and right arrow keys to navigate the playlist. Use the up arrow key "
+                   "to like a dream, and the down arrow key to dislike and delete a dream, and never "
+                   "see it again.");
 ImGui::Spacing();
 ImGui::SetCursorPosX(rowStartX + panelInnerPadding);
 ImGui::TextWrapped("%s",

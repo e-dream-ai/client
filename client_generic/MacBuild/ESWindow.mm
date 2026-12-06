@@ -357,6 +357,22 @@ static void QuitCallback()
     }
 }
 
+// The first-time setup sheet is opening over this window: stop playing and downloading
+// behind it, as showPreferences does for the settings. Does nothing before the player starts.
+- (void)pauseForSetupSheet
+{
+    [mESView pauseAnimationForSheet];
+    g_ContentDownloader().m_gDownloader.SetPaused(true);
+}
+
+// The setup sheet closed. FirstTimeSetupManager restarts the player from scratch when the
+// user signed in or skipped; this resumes it in any other case, and downloads in all.
+- (void)resumeFromSetupSheet
+{
+    g_ContentDownloader().m_gDownloader.SetPaused(false);
+    [mESView resumeAnimationFromSheet];
+}
+
 - (BOOL)showPreferences:(id)__unused sender
 {
     //@TODO: is the full screen check needed? disabling for now

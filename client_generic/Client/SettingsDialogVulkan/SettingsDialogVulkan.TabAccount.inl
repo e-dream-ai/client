@@ -16,7 +16,7 @@ if (loggedIn)
 else if (g_sentCode)
 {
     authColor = ImVec4(0.95f, 0.66f, 0.18f, 1.0f);
-    authText = "Check your e-mail for confirmation code";
+    authText = "Check your email for a 6-digit, one-time code";
 }
 
 const float availW = ImGui::GetContentRegionAvail().x;
@@ -102,7 +102,7 @@ if (!loggedIn)
     ImGui::BeginDisabled(!g_sentCode);
     ImGui::SameLine(0.f, fieldGap);
     ImGui::PushItemWidth(codeInputW);
-    codeEnter = InputTextWithPlaceholder("##code", "6 digit code", g_codeBuf, sizeof g_codeBuf,
+    codeEnter = InputTextWithPlaceholder("##code", "", g_codeBuf, sizeof g_codeBuf,
                                          ImGuiInputTextFlags_CharsDecimal |
                                              ImGuiInputTextFlags_EnterReturnsTrue);
     StripNonDigits(g_codeBuf);
@@ -149,7 +149,7 @@ if (!loggedIn)
             if (result.success)
             {
                 std::strncpy(g_statusBuf,
-                             result.message.empty() ? "Check your e-mail for confirmation code"
+                             result.message.empty() ? "Check your email for a 6-digit, one-time code"
                                                     : result.message.c_str(),
                              sizeof g_statusBuf - 1);
                 g_statusBuf[sizeof g_statusBuf - 1] = '\0';
