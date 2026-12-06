@@ -5,9 +5,6 @@
 {
     // IBOutlet NSMatrix* displayMode;
 
-    IBOutlet NSTextField* playerFPS;
-    IBOutlet NSButton* synchronizeVBL;
-    IBOutlet NSButton* blackoutMonitors;
     IBOutlet NSButton* preserveAR;
     IBOutlet NSButton* rotatePortrait;
     IBOutlet NSButton* syphonOutput;
@@ -28,12 +25,6 @@
     IBOutlet NSTextField* emailLabel;
     IBOutlet NSTextField* digitCodeLabel;
 
-    // needs cheking, this definitely changed in modern macOS
-    IBOutlet NSButton* useProxy;
-    IBOutlet NSTextField* proxyHost;
-    IBOutlet NSTextField* proxyLogin;
-    IBOutlet NSSecureTextField* proxyPassword;
-
     //IBOutlet NSMatrix* cacheType;
     //IBOutlet NSFormCell* cacheSize;
     
@@ -47,7 +38,6 @@
     IBOutlet NSTextField* diskErrorText;
     IBOutlet NSTextField* contentFolderErrorText;
     IBOutlet NSButton* useDefaultContentFolderButton;
-    IBOutlet NSButton* debugLog;
 
     IBOutlet NSTextField* membershipText;
 
@@ -60,8 +50,6 @@
     IBOutlet NSImageView* loginStatusImage;
 
 
-    IBOutlet NSTextField* serverLabel;
-    IBOutlet NSTextField* serverField;
 
     IBOutlet NSButton* okButton;
     IBOutlet NSButton* cancelButton;

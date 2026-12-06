@@ -133,6 +133,12 @@ int CCurlTransfer::customProgressCallback(void* _pUserData, double _downTotal,
         Proxy().
         Set proxy info used during transfer.
 */
+std::string CManager::ProxyUrl()
+{
+    std::scoped_lock locker(m_Lock);
+    return m_ProxyUrl;
+}
+
 void CManager::Proxy(const std::string& _url, const std::string& _userName,
                      const std::string& _password)
 {

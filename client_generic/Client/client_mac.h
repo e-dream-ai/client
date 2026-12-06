@@ -385,6 +385,12 @@ class CElectricSheep_Mac : public CElectricSheep
         return (CFStringRef)verStr;
     }
 
+    // The proxy macOS has for our server, looked up at launch by GetClientProxy().
+    std::string SystemProxy() override
+    {
+        return (m_proxyEnabled && *m_proxyHost) ? std::string((char*)m_proxyHost) : std::string();
+    }
+
     void GetClientProxy(void)
     {
         // Keep the string alive: getDreamServer() returns by value, so taking c_str() of the
@@ -488,24 +494,6 @@ class CElectricSheep_Mac : public CElectricSheep
             g_Log->Info("⛓️‍💥⛓️‍💥⛓️‍💥 Running in busy mode ⛓️‍💥⛓️‍💥⛓️‍💥");
         }
         
-        // if m_proxyHost is set, the proxy resolver found one. If not, we
-        // should not override preferences.
-        if (*m_proxyHost)
-        {
-            g_Settings()->Set("settings.content.use_proxy",
-                              (bool)(m_proxyEnabled != 0));
-
-            g_Settings()->Set("settings.content.proxy",
-                              std::string((char*)m_proxyHost));
-
-            // for now the resolver doesn't support user/password combination,
-            // so we should not touch it so user can set it in prefs.
-            // g_Settings()->Set( "settings.content.proxy_username",
-            // std::string( (char*)m_proxyUser ) ); g_Settings()->Set(
-            // "settings.content.proxy_password", std::string(
-            // (char*)m_proxyPass ) );
-        }
-
         g_Log->Info("Working dir: %s", m_WorkingDir.c_str());
 
         std::vector<CGraphicsContext>::const_iterator it =

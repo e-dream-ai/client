@@ -1409,6 +1409,9 @@ EDreamClient::SendCodeResult EDreamClient::SendCode() {
         
         MagicLinkHeaderCtx hdrCtx;
         char errorBuffer[CURL_ERROR_SIZE] = {0};
+        // The system proxy, as every other request gets it (#974).
+        if (g_NetworkManager)
+            g_NetworkManager->Prepare(curl.get());
         curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
         curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, jsonBody.c_str());
         curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, WriteCallback);
@@ -1505,6 +1508,9 @@ EDreamClient::ValidateCodeResult EDreamClient::ValidateCodeDetailed(const std::s
 
         MagicLinkHeaderCtx hdrCtx;
         char errorBuffer[CURL_ERROR_SIZE] = {0};
+        // The system proxy, as every other request gets it (#974).
+        if (g_NetworkManager)
+            g_NetworkManager->Prepare(curl.get());
         curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
         curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, jsonBody.c_str());
         curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, WriteCallback);
@@ -3125,6 +3131,18 @@ void EDreamClient::ConnectRemoteControlSocket()
     g_Log->Info("Connecting to WebSocket server: %s", 
                 ServerConfig::ServerConfigManager::getInstance().getWebsocketServer().c_str());
     
+    // Through the same proxy as every other request (#974): the system's, or else the one
+    // in the environment, which libcurl follows by itself.
+    std::string proxy = g_NetworkManager ? g_NetworkManager->ProxyUrl() : std::string();
+    for (const char* name : {"https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"})
+    {
+        if (!proxy.empty())
+            break;
+        if (const char* value = std::getenv(name))
+            proxy = value;
+    }
+    s_SIOClient.set_proxy(proxy);
+
     // Always call connect() - Socket.IO client will handle reconnection internally
     s_SIOClient.connect(ServerConfig::ServerConfigManager::getInstance().getWebsocketServer(), query, headers);
     

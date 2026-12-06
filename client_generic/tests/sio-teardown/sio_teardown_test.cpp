@@ -5,6 +5,7 @@
 //   sio_teardown_test <port> <scenario> <iterations> [flood]
 //   scenario: close | reconnect | watchdog
 //   flood: the server streams large events nonstop, so reads are in flight
+//   SIO_PROXY=host:port in the environment: connect through that HTTP proxy
 
 #include "sio_client.h"
 #include "sio_message.h"
@@ -55,6 +56,8 @@ int main(int argc, char** argv)
     };
 
     sio::client client;
+    if (const char* proxy = std::getenv("SIO_PROXY"))
+        client.set_proxy(proxy);
     client.set_reconnect_delay(10);
     client.set_reconnect_delay_max(10);
     client.set_open_listener([] {

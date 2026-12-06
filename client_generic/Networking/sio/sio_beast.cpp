@@ -406,6 +406,53 @@ public:
         return inserted.first->second;
     }
 
+    // Tunnel through this HTTP proxy from the next do_connect() on; "" for a direct
+    // connection. The forms libcurl takes for CURLOPT_PROXY: "host", "host:port",
+    // "http://[user:pass@]host:port[/]". Its default port, 1080, when none is given.
+    // A login is not sent, and a proxy of another kind (socks, https) is not used.
+    void set_proxy(std::string const& uri)
+    {
+        std::string host, port;
+        std::string rest = uri;
+        bool usable = !rest.empty();
+        if (auto const scheme = rest.find("://"); usable && scheme != std::string::npos)
+        {
+            usable = rest.compare(0, scheme, "http") == 0;
+            rest.erase(0, scheme + 3);
+        }
+        if (usable)
+        {
+            rest = rest.substr(0, rest.find('/'));
+            if (auto const at = rest.rfind('@'); at != std::string::npos)
+                rest.erase(0, at + 1);
+            port = "1080";
+            if (!rest.empty() && rest.front() == '[') // an IPv6 address
+            {
+                auto const close = rest.find(']');
+                host = rest.substr(1, close == std::string::npos ? close : close - 1);
+                if (close != std::string::npos && close + 2 < rest.size() && rest[close + 1] == ':')
+                    port = rest.substr(close + 2);
+            }
+            else if (auto const colon = rest.rfind(':'); colon != std::string::npos)
+            {
+                host = rest.substr(0, colon);
+                if (colon + 1 < rest.size())
+                    port = rest.substr(colon + 1);
+            }
+            else
+            {
+                host = rest;
+            }
+        }
+        if (!uri.empty() && host.empty())
+            g_Log->Warning("Socket.IO: can't use the proxy %s, connecting directly", uri.c_str());
+        // On the strand, as connect() is, so it can't race a do_connect() reading these.
+        net::post(m_strand, [self = shared_from_this(), host, port]() {
+            self->m_proxy_host = host;
+            self->m_proxy_port = port;
+        });
+    }
+
     void connect(std::string const& uri,
                  std::map<std::string, std::string> const& query,
                  std::map<std::string, std::string> const& headers,
@@ -591,8 +638,11 @@ private:
         }
         m_buffer = std::make_shared<beast::flat_buffer>();
 
+        // Through a proxy, the TCP connection is to the proxy; on_connect() then asks it
+        // for a tunnel to the server.
+        m_via_proxy = !m_proxy_host.empty();
         m_resolver.async_resolve(
-            m_parsed.host, m_parsed.port,
+            m_via_proxy ? m_proxy_host : m_parsed.host, m_via_proxy ? m_proxy_port : m_parsed.port,
             beast::bind_front_handler(&client_impl::on_resolve, shared_from_this(), id));
     }
 
@@ -646,6 +696,70 @@ private:
             return;
         }
 
+        if (m_via_proxy)
+            start_proxy_tunnel(id);
+        else
+            on_reached_server(id);
+    }
+
+    // Ask the proxy for a tunnel to the server: CONNECT host:port. After its 200 the
+    // connection carries our bytes untouched, and TLS and the websocket go on as usual.
+    void start_proxy_tunnel(std::uint64_t id)
+    {
+        std::string const target = m_parsed.host + ":" + m_parsed.port;
+        g_Log->Info("Socket.IO: asking the proxy %s:%s for a tunnel to %s", m_proxy_host.c_str(),
+                    m_proxy_port.c_str(), target.c_str());
+        auto req = std::make_shared<http::request<http::empty_body>>(http::verb::connect, target, 11);
+        req->set(http::field::host, target);
+        lowest_layer().expires_after(std::chrono::seconds(30));
+        http::async_write(
+            lowest_layer(), *req,
+            keep_alive([req, self = shared_from_this(), id](beast::error_code ec, std::size_t) {
+                self->on_proxy_request_sent(id, ec);
+            }));
+    }
+
+    void on_proxy_request_sent(std::uint64_t id, beast::error_code ec)
+    {
+        if (!is_current(id))
+            return;
+        if (ec)
+        {
+            g_Log->Error("Socket.IO: couldn't ask the proxy for a tunnel: %s", ec.message().c_str());
+            fail_and_maybe_reconnect();
+            return;
+        }
+        // The answer to CONNECT is headers only: skip(true) stops the parser there.
+        auto parser = std::make_shared<http::response_parser<http::empty_body>>();
+        parser->skip(true);
+        auto buffer = std::make_shared<beast::flat_buffer>();
+        http::async_read(
+            lowest_layer(), *buffer, *parser,
+            keep_alive([parser, buffer, self = shared_from_this(), id](beast::error_code ec,
+                                                                       std::size_t) {
+                self->on_proxy_answer(id, ec, parser->get().result_int());
+            }));
+    }
+
+    void on_proxy_answer(std::uint64_t id, beast::error_code ec, unsigned status)
+    {
+        if (!is_current(id))
+            return;
+        if (ec || status / 100 != 2)
+        {
+            if (ec)
+                g_Log->Error("Socket.IO: no answer from the proxy: %s", ec.message().c_str());
+            else
+                g_Log->Error("Socket.IO: the proxy refused the tunnel (HTTP %u)", status);
+            fail_and_maybe_reconnect();
+            return;
+        }
+        on_reached_server(id);
+    }
+
+    // The connection reaches the server, directly or through the proxy's tunnel.
+    void on_reached_server(std::uint64_t id)
+    {
         if (!m_parsed.secure)
         {
             start_ws_handshake(id);
@@ -1120,6 +1234,10 @@ private:
     std::map<std::string, std::string> m_query;
     std::map<std::string, std::string> m_headers;
     parsed_uri m_parsed;
+    // The HTTP proxy to tunnel through, empty for none (set_proxy), and whether the
+    // connection being made goes through it.
+    std::string m_proxy_host, m_proxy_port;
+    bool m_via_proxy = false;
     std::string m_sid;
 
     struct pending_emit
@@ -1332,7 +1450,7 @@ sio::socket::ptr const& client::socket(const std::string& nsp)
 void client::close() { m_impl->close(); }
 void client::sync_close() { m_impl->sync_close(); }
 bool client::wait_for_writes(std::chrono::milliseconds timeout) { return m_impl->wait_for_writes(timeout); }
-void client::set_proxy_basic_auth(const std::string&, const std::string&, const std::string&) {}
+void client::set_proxy(const std::string& uri) { m_impl->set_proxy(uri); }
 bool client::opened() const { return m_impl->opened(); }
 std::string const& client::get_sessionid() const { return m_impl->get_sessionid(); }
 

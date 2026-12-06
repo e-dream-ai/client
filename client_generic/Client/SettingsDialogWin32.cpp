@@ -145,22 +145,14 @@ ID3D11ShaderResourceView* g_srvKeysSpeed = nullptr;
 char g_nicknameBuf[256] = {};
 char g_codeBuf[32] = {};
 
-double g_playerFps = 23.0;
 bool g_preserveAR = false;
 bool g_rotatePortrait = false;
 bool g_spoutOutput = false;
-bool g_blackoutMonitors = true;
 
 char g_contentDirBuf[512] = {};
 bool g_unlimitedCache = false;
 int g_cacheSizeGb = 10;
 
-bool g_useProxy = false;
-char g_proxyHostBuf[512] = {};
-char g_proxyLoginBuf[256] = {};
-char g_proxyPasswordBuf[256] = {};
-bool g_debugLog = false;
-char g_serverBuf[512] = {};
 
 bool g_keepScreensaverEnabled = true;
 std::function<void()> g_onKeepScreensaverEnabled;
@@ -711,10 +703,6 @@ static void DrawDisplayTab()
     #include "SettingsDialogWin32/SettingsDialogWin32.TabDisplay.inl"
 }
 
-static void DrawAdvancedTab()
-{
-    #include "SettingsDialogWin32/SettingsDialogWin32.TabAdvanced.inl"
-}
 
 static void DrawSettingsDialog(float viewportW, float viewportH)
 {
@@ -809,7 +797,6 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
             drawTabItem("Controls", DrawControlsTab);
             drawTabItem("Disk", DrawDiskTab);
             drawTabItem("Display", DrawDisplayTab);
-            drawTabItem("Advanced", DrawAdvancedTab);
             ImGui::EndTabBar();
         }
 

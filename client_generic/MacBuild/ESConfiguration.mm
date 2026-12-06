@@ -463,12 +463,10 @@ static NSString* StoredContentFolder()
 - (NSArray*)editableValues
 {
     return @[
-        @(playerFPS.doubleValue), @(synchronizeVBL.state), @(preserveAR.state),
-        @(rotatePortrait.state), @(syphonOutput.state), @(blackoutMonitors.state),
-        @(useProxy.state), proxyHost.stringValue, proxyLogin.stringValue,
-        proxyPassword.stringValue, contentFldr.stringValue.stringByStandardizingPath,
-        @(cacheTypeMatrix.selectedCell.tag), @(cacheSizeField.intValue), @(debugLog.state),
-        serverField.stringValue, @(installAndUpdateScreensaverButton.state),
+        @(preserveAR.state), @(rotatePortrait.state), @(syphonOutput.state),
+        contentFldr.stringValue.stringByStandardizingPath,
+        @(cacheTypeMatrix.selectedCell.tag), @(cacheSizeField.intValue),
+        @(installAndUpdateScreensaverButton.state),
         @(keepScreensaverEnabledButton.state),
     ];
 }
@@ -813,12 +811,6 @@ static NSString* StoredContentFolder()
 
 - (void)loadSettings
 {
-    playerFPS.doubleValue =
-        ESScreensaver_GetDoubleSetting("settings.player.player_fps", 23.0);
-
-    synchronizeVBL.state =
-        ESScreensaver_GetBoolSetting("settings.player.vbl_sync", false);
-
     preserveAR.state =
         ESScreensaver_GetBoolSetting("settings.player.preserve_AR", false);
 
@@ -846,20 +838,6 @@ static NSString* StoredContentFolder()
     [syphonLink setHidden:YES];
 #endif
 
-    blackoutMonitors.state =
-        ESScreensaver_GetBoolSetting("settings.player.blackout_monitors", true);
-
-#ifdef SCREEN_SAVER
-    [blackoutMonitors setHidden:true];
-#endif
-
-    useProxy.state =
-        ESScreensaver_GetBoolSetting("settings.content.use_proxy", false);
-
-    proxyHost.stringValue =
-        (__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting(
-            "settings.content.proxy", "");
-
     m_origNickname =
         (__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting(
             "settings.generator.nickname", "");
@@ -867,14 +845,6 @@ static NSString* StoredContentFolder()
     emailTextField.stringValue = m_origNickname;
 
     digitCodeTextField.stringValue = @"";
-
-    proxyLogin.stringValue =
-        (__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting(
-            "settings.content.proxy_username", "");
-
-    proxyPassword.stringValue =
-        (__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting(
-            "settings.content.proxy_password", "");
 
     bool unlimited_cache =
         ESScreensaver_GetBoolSetting("settings.content.unlimited_cache", false);
@@ -896,17 +866,11 @@ static NSString* StoredContentFolder()
 
     cacheSizeField.intValue = cache_size;
 
-    debugLog.state = ESScreensaver_GetBoolSetting("settings.app.log", false);
-    serverField.stringValue = (__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting("settings.content.server", ServerConfig::DEFAULT_DREAM_SERVER);
 
     contentFldr.stringValue = StoredContentFolder().stringByAbbreviatingWithTildeInPath;
 
     version.stringValue = [NSString stringWithUTF8String:PlatformUtils::GetVersionLine().c_str()];
 
-#ifndef DEBUG
-    serverLabel.hidden = YES;
-    serverField.hidden = YES;
-#endif
 
     
     [self fixFlockSize];
@@ -923,18 +887,8 @@ static NSString* StoredContentFolder()
 
 - (void)saveSettings
 {
-    double player_fps = playerFPS.doubleValue;
-
-    if (player_fps < .1)
-        player_fps = 20.0;
-
-    ESScreensaver_SetDoubleSetting("settings.player.player_fps", player_fps);
-
     // Hardcode displaymode for now to Cubic as we have removed the setting
     ESScreensaver_SetIntSetting("settings.player.DisplayMode",2);
-
-    ESScreensaver_SetBoolSetting("settings.player.vbl_sync",
-                                 synchronizeVBL.state);
 
     ESScreensaver_SetBoolSetting("settings.player.preserve_AR",
                                  preserveAR.state);
@@ -944,14 +898,6 @@ static NSString* StoredContentFolder()
 
     ESScreensaver_SetBoolSetting("settings.player.syphon_output",
                                  syphonOutput.state);
-
-    ESScreensaver_SetBoolSetting("settings.player.blackout_monitors",
-                                 blackoutMonitors.state);
-
-    ESScreensaver_SetBoolSetting("settings.content.use_proxy", useProxy.state);
-
-    ESScreensaver_SetStringSetting("settings.content.proxy",
-                                   proxyHost.stringValue.UTF8String);
 
     // The default folder is saved as none chosen, so it keeps following the default.
     NSString* contentFolder = contentFldr.stringValue.stringByStandardizingPath;
@@ -963,12 +909,6 @@ static NSString* StoredContentFolder()
 
     ESScreensaver_SetStringSetting("settings.generator.nickname",
                                    emailTextField.stringValue.UTF8String);
-
-    ESScreensaver_SetStringSetting("settings.content.proxy_username",
-                                   proxyLogin.stringValue.UTF8String);
-
-    ESScreensaver_SetStringSetting("settings.content.proxy_password",
-                                   proxyPassword.stringValue.UTF8String);
 
     bool unlimited_cache = (cacheTypeMatrix.selectedCell.tag == 0);
 
@@ -995,9 +935,7 @@ static NSString* StoredContentFolder()
     }
     
     
-    ESScreensaver_SetBoolSetting("settings.app.log", debugLog.state);
 
-    ESScreensaver_SetStringSetting("settings.content.server", serverField.stringValue.UTF8String);
     
     ESScreensaver_SetBoolSetting("settings.app.auto_install_screensaver", installAndUpdateScreensaverButton.state);
     const bool keptScreensaverEnabled =

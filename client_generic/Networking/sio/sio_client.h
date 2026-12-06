@@ -101,7 +101,9 @@ namespace sio
         // Block until queued emits have been written, or the timeout passes.
         bool wait_for_writes(std::chrono::milliseconds timeout);
 
-        void set_proxy_basic_auth(const std::string& uri, const std::string& username, const std::string& password);
+        // An HTTP proxy to tunnel the connection through (CONNECT), as "host:port" or
+        // "http://host:port"; "" for none. Takes effect at the next connect().
+        void set_proxy(const std::string& uri);
 
         bool opened() const;
 

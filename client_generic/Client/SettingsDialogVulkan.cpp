@@ -129,7 +129,6 @@ char g_statusBuf[256]            = {};
 char g_errorPopupMessage[512]    = {};
 std::string g_versionText;
 
-double g_playerFps      = 23.0;
 bool   g_preserveAR     = false;
 bool   g_rotatePortrait = false;
 
@@ -137,12 +136,6 @@ char g_contentDirBuf[512] = {};
 bool g_unlimitedCache     = false;
 int  g_cacheSizeGb        = 10;
 
-bool g_useProxy              = false;
-char g_proxyHostBuf[512]     = {};
-char g_proxyLoginBuf[256]    = {};
-char g_proxyPasswordBuf[256] = {};
-bool g_debugLog              = false;
-char g_serverBuf[512]        = {};
 
 // ---------------------------------------------------------------------------
 // Font loading
@@ -291,10 +284,6 @@ static void DrawDisplayTab()
     #include "SettingsDialogVulkan/SettingsDialogVulkan.TabDisplay.inl"
 }
 
-static void DrawAdvancedTab()
-{
-    #include "SettingsDialogVulkan/SettingsDialogVulkan.TabAdvanced.inl"
-}
 
 // ---------------------------------------------------------------------------
 // Dialog layout
@@ -386,7 +375,6 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
             drawTabItem("Controls", DrawControlsTab);
             drawTabItem("Disk",     DrawDiskTab);
             drawTabItem("Display",  DrawDisplayTab);
-            drawTabItem("Advanced", DrawAdvancedTab);
             ImGui::EndTabBar();
         }
 

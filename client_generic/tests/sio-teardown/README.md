@@ -15,6 +15,10 @@ Engine.IO v4 server) on `wss://127.0.0.1:8766` with a throwaway CA trusted throu
 - `watchdog`: the server never pings, so the ping watchdog tears each
   connection down and the client reconnects.
 
+A fourth scenario, `proxy`, runs `close` again through `proxy.py`, a minimal HTTP
+proxy that only answers CONNECT, and checks that every connection opened a tunnel
+there (`sio::client::set_proxy`, #974).
+
 ```
 ./run.py                          # 200 iterations per scenario
 ./run.py 500
