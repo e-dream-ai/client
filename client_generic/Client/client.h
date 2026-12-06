@@ -524,7 +524,7 @@ class CElectricSheep
         spStats->Add(
             new Hud::CStringStat("all", "Content cache: ", "unknown..."));
         if (m_MultipleInstancesMode == true)
-            m_DownloaderIdleText = "Downloading disabled, busy mode";
+            m_DownloaderIdleText = "Downloading disabled, already open";
         else if (g_Settings()->Get("settings.content.download_mode", true) ==
                  false)
             m_DownloaderIdleText = "Downloading disabled";
@@ -1906,9 +1906,9 @@ class CElectricSheep
                 
                 // Calculate dynamic spacing based on which indicators will be shown AFTER each one
                 // Order (left to right): Disk -> Busy -> Net -> Server -> Update
-                // Each indicator width (including dot and space): Disk=12, Busy=12, Net=10, Server=17, Sign in=16, Update=16
+                // Each indicator width (including dot and space): Disk=12, Already open=26, Net=10, Server=17, Sign in=16, Update=16
                 const int WIDTH_DISK = 12;     // "● Disk"
-                const int WIDTH_BUSY = 12;    // "● Busy"
+                const int WIDTH_BUSY = 26;    // "● Already open"
                 const int WIDTH_NET = 10;     // "● Net"
                 const int WIDTH_SERVER = signInLabel ? 16 : 17;  // "● Sign in" or "● Server"
                 const int WIDTH_UPDATE = 16;  // "● Update"
@@ -1950,7 +1950,7 @@ class CElectricSheep
                         // Busy indicator - show when timer is active
                         if (showBusy) {
                             ((Hud::CStringStat*)spNetIndicator->Get("net-indicator-busy"))
-                                ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Busy" +
+                                ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Already open" +
                                     std::string(spacesForBusyIndicator, ' '));
                             spNetIndicator->SetColor("net-indicator-busy", Base::Math::CVector4(1, 0, 0, 1));  // Red
                         } else {
@@ -2038,7 +2038,7 @@ class CElectricSheep
                     // Busy indicator - show when in offline/multiple instances mode
                     if (showBusy) {
                         ((Hud::CStringStat*)spStats->Get("credits-busy"))
-                            ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Busy" +
+                            ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Already open" +
                                     std::string(spacesForBusyIndicator, ' '));
                         spStats->SetColor("credits-busy", Base::Math::CVector4(1, 0, 0, 1));  // Red
                     } else {
@@ -2225,7 +2225,7 @@ class CElectricSheep
                     else
                     {
                         if (m_MultipleInstancesMode) {
-                            pTmp->SetSample("Busy mode, please close other instances of infnidream");
+                            pTmp->SetSample("Already open, please close the other copy of infinidream");
                         } else {
                             pTmp->SetSample("Not signed in");
                         }

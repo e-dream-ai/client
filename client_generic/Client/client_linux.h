@@ -121,7 +121,7 @@ class CElectricSheep_Linux : public CElectricSheep
         if (!m_LockUnavailable.empty())
             g_Log->Warning("%s", m_LockUnavailable.c_str());
         if (m_MultipleInstancesMode)
-            g_Log->Info("Another copy is running (it holds %slock): running in busy mode",
+            g_Log->Info("Another copy is running (it holds %slock): running offline",
                         m_AppData.c_str());
 
         g_Log->Info("Working dir: %s", m_WorkingDir.c_str());

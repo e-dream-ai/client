@@ -491,7 +491,7 @@ class CElectricSheep_Mac : public CElectricSheep
 
         // This was determined in constructor, and we've already initialized logging
         if (m_MultipleInstancesMode) {
-            g_Log->Info("⛓️‍💥⛓️‍💥⛓️‍💥 Running in busy mode ⛓️‍💥⛓️‍💥⛓️‍💥");
+            g_Log->Info("⛓️‍💥⛓️‍💥⛓️‍💥 Already open: running offline ⛓️‍💥⛓️‍💥⛓️‍💥");
         }
         
         g_Log->Info("Working dir: %s", m_WorkingDir.c_str());
