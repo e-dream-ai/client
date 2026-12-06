@@ -143,11 +143,25 @@ static NSFont *OTPSpacedFont(void) {
     [self respace];
 }
 
+// A text field selects all its text when it takes the focus. Here the cursor goes to the
+// end instead: a wrong code comes back ready to be corrected, not to be typed over.
+- (void)cursorToEnd {
+    NSText *editor = self.currentEditor;
+    editor.selectedRange = NSMakeRange(editor.string.length, 0);
+}
+
 - (BOOL)becomeFirstResponder {
     BOOL became = [super becomeFirstResponder];
-    if (became)
+    if (became) {
         [self respace];
+        [self cursorToEnd];
+    }
     return became;
+}
+
+- (void)selectText:(id)sender {
+    [super selectText:sender];
+    [self cursorToEnd];
 }
 
 // After the delegate has dropped anything that isn't one of six digits.
