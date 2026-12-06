@@ -112,8 +112,8 @@
                     </constraints>
                 </customView>
                 <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="next-button">
-                    <rect key="frame" x="296" y="6" width="75" height="40"/>
-                    <buttonCell key="cell" type="push" title="Next" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="next-button-cell">
+                    <rect key="frame" x="282" y="6" width="103" height="40"/>
+                    <buttonCell key="cell" type="push" title="Dream on!" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="next-button-cell">
                         <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                         <font key="font" metaFont="system" size="15"/>
                         <string key="keyEquivalent" base64-UTF8="YES">
@@ -121,7 +121,7 @@ DQ
 </string>
                     </buttonCell>
                     <connections>
-                        <action selector="next:" target="-2" id="next-button-action"/>
+                        <action selector="dreamOn:" target="-2" id="next-button-action"/>
                     </connections>
                 </button>
             </subviews>

@@ -877,9 +877,9 @@ static NSString* StoredContentFolder()
     [self updateDiskErrors];
     
     installAndUpdateScreensaverButton.state = 
-        ESScreensaver_GetBoolSetting("settings.app.auto_install_screensaver", false);
+        ESScreensaver_GetBoolSetting("settings.app.auto_install_screensaver", true);
     keepScreensaverEnabledButton.state = 
-        ESScreensaver_GetBoolSetting("settings.app.keep_screensaver_enabled", false);
+        ESScreensaver_GetBoolSetting("settings.app.keep_screensaver_enabled", true);
 
     [self updateAuthUI];
     [self rememberSavedValues];
@@ -939,7 +939,7 @@ static NSString* StoredContentFolder()
     
     ESScreensaver_SetBoolSetting("settings.app.auto_install_screensaver", installAndUpdateScreensaverButton.state);
     const bool keptScreensaverEnabled =
-        ESScreensaver_GetBoolSetting("settings.app.keep_screensaver_enabled", false);
+        ESScreensaver_GetBoolSetting("settings.app.keep_screensaver_enabled", true);
     ESScreensaver_SetBoolSetting("settings.app.keep_screensaver_enabled", keepScreensaverEnabledButton.state);
 #ifndef SCREEN_SAVER
     // Turning it on takes effect now, not at the next app start (#892). Turning it off

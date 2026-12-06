@@ -9,7 +9,6 @@
 #import "EmailStepViewController.h"
 #import "CodeStepViewController.h"
 #import "TipsStepViewController.h"
-#import "ThanksStepViewController.h"
 #import <QuartzCore/QuartzCore.h>
 
 @interface StartupWindow : NSWindow
@@ -33,7 +32,6 @@
 @property (strong) EmailStepViewController *emailStepVC;
 @property (strong) CodeStepViewController *codeStepVC;
 @property (strong) TipsStepViewController *tipsStepVC;
-@property (strong) ThanksStepViewController *thanksStepVC;
 @property (strong) NSViewController *currentStepVC;
 @property (weak) IBOutlet NSButton *skipButton;
 @property (weak) IBOutlet NSImageView *headerIcon;
@@ -65,7 +63,6 @@
     self.emailStepVC = [[EmailStepViewController alloc] init];
     self.codeStepVC = [[CodeStepViewController alloc] init];
     self.tipsStepVC = [[TipsStepViewController alloc] init];
-    self.thanksStepVC = [[ThanksStepViewController alloc] init];
 
     // Show first step
     [self showEmailStep];
@@ -172,15 +169,10 @@
     [self switchToViewController:self.codeStepVC];
 }
 
-// Signed in: the two closing panels (tips, then screensaver and updates).
+// Signed in: the closing panel, whose Dream on! ends the setup.
 - (void)showTipsStep {
     [_skipButton setHidden:true];
     [self switchToViewController:self.tipsStepVC];
-}
-
-- (void)showThanksStep {
-    [_skipButton setHidden:true];
-    [self switchToViewController:self.thanksStepVC];
 }
 
 - (IBAction)dismissSheet:(id)sender {
