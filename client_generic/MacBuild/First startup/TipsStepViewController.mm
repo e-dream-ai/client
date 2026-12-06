@@ -6,7 +6,19 @@
 #import "TipsStepViewController.h"
 #import "StartupWindowController.h"
 
+#include "../KeysHelpApple.inl"
+
+@interface TipsStepViewController ()
+@property (weak) IBOutlet NSView *keysView; // left column, filled by KeysHelp_Build
+@end
+
 @implementation TipsStepViewController
+
+// The same content as the settings' Controls tab. Built once the column has its size.
+- (void)viewDidLayout {
+    [super viewDidLayout];
+    KeysHelp_Build(self.keysView, [NSBundle bundleForClass:[self class]], 12);
+}
 
 - (IBAction)openRemote:(id)sender {
 #ifdef STAGE

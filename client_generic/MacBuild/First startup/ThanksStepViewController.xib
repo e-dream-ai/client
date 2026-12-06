@@ -15,7 +15,7 @@
         <customObject id="-1" userLabel="First Responder" customClass="FirstResponder"/>
         <customObject id="-3" userLabel="Application" customClass="NSObject"/>
         <customView id="Hz6-mo-xeY">
-            <rect key="frame" x="0.0" y="0.0" width="667" height="244"/>
+            <rect key="frame" x="0.0" y="0.0" width="667" height="312"/>
             <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
             <subviews>
                 <customView translatesAutoresizingMaskIntoConstraints="NO" id="bottom-left-cell">
@@ -111,9 +111,9 @@ DQ
             </subviews>
             <constraints>
                 <constraint firstItem="bJr-1O-LEd" firstAttribute="centerX" secondItem="Hz6-mo-xeY" secondAttribute="centerX" id="dream-on-centerX"/>
-                <constraint firstItem="bJr-1O-LEd" firstAttribute="bottom" secondItem="Hz6-mo-xeY" secondAttribute="bottom" constant="-16" id="dream-on-bottom"/>
-                <constraint firstItem="bottom-left-cell" firstAttribute="top" secondItem="Hz6-mo-xeY" secondAttribute="top" constant="20" id="bl-top"/>
-                <constraint firstItem="bottom-left-cell" firstAttribute="bottom" secondItem="Hz6-mo-xeY" secondAttribute="bottom" constant="-60" id="bl-bottom"/>
+                <constraint firstItem="bJr-1O-LEd" firstAttribute="bottom" secondItem="Hz6-mo-xeY" secondAttribute="bottom" constant="-4" id="dream-on-bottom"/>
+                <constraint firstItem="bottom-left-cell" firstAttribute="top" secondItem="Hz6-mo-xeY" secondAttribute="top" constant="50" id="bl-top"/>
+                <constraint firstItem="bottom-left-cell" firstAttribute="bottom" secondItem="Hz6-mo-xeY" secondAttribute="bottom" constant="-98" id="bl-bottom"/>
                 <constraint firstItem="bottom-left-cell" firstAttribute="leading" secondItem="Hz6-mo-xeY" secondAttribute="leading" constant="20" id="bl-leading"/>
                 <constraint firstItem="bottom-left-cell" firstAttribute="width" secondItem="Hz6-mo-xeY" secondAttribute="width" multiplier="0.455" id="bl-width"/>
                 <constraint firstItem="bottom-right-cell" firstAttribute="top" secondItem="bottom-left-cell" secondAttribute="top" id="br-align-top"/>

@@ -9,103 +9,106 @@
         <customObject id="-2" userLabel="File's Owner" customClass="TipsStepViewController">
             <connections>
                 <outlet property="view" destination="Hz6-mo-xeY" id="0bl-1N-x8E"/>
+                <outlet property="keysView" destination="tip-L1-key" id="tip-L1-out"/>
             </connections>
         </customObject>
         <customObject id="-1" userLabel="First Responder" customClass="FirstResponder"/>
         <customObject id="-3" userLabel="Application" customClass="NSObject"/>
         <customView id="Hz6-mo-xeY">
-            <rect key="frame" x="0.0" y="0.0" width="667" height="280"/>
+            <rect key="frame" x="0.0" y="0.0" width="700" height="312"/>
             <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
             <subviews>
-                <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Yu6-br-bXQ">
-                    <rect key="frame" x="244" y="240" width="178" height="26"/>
-                    <textFieldCell key="cell" alignment="center" title="All set! Quick tips:" id="byu-F2-qmZ">
-                        <font key="font" textStyle="title1" name=".SFNS-Regular"/>
-                        <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                        <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                    </textFieldCell>
-                </textField>
-                <customView translatesAutoresizingMaskIntoConstraints="NO" id="top-left-cell">
-                    <rect key="frame" x="20" y="60" width="303" height="160"/>
-                    <subviews>
-                        <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="3KU-bv-GQ2">
-                            <rect key="frame" x="6" y="46" width="291" height="106"/>
-                            <textFieldCell key="cell" alignment="left" id="B5a-EM-Ctv">
-                                <font key="font" metaFont="system" size="15"/>
-                                <string key="title">Use the A and D keys to adjust the speed of playback. Press F1 to see more keyboard controls. You can also interact with the remote control installed on your phone, or from a web browser:</string>
-                                <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                                <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                            </textFieldCell>
-                        </textField>
-                        <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="qPR-jz-dEJ">
-                            <rect key="frame" x="75" y="4" width="154" height="40"/>
-                            <buttonCell key="cell" type="push" title="Open web remote" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="T0x-7s-ZU4">
-                                <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                                <font key="font" metaFont="system" size="15"/>
-                            </buttonCell>
-                            <connections>
-                                <action selector="openRemote:" target="-2" id="N7O-uq-QGy"/>
-                            </connections>
-                        </button>
-                    </subviews>
-                    <constraints>
-                        <constraint firstItem="qPR-jz-dEJ" firstAttribute="top" secondItem="3KU-bv-GQ2" secondAttribute="bottom" constant="8" id="tl-btn-below-text"/>
-                        <constraint firstItem="qPR-jz-dEJ" firstAttribute="bottom" secondItem="top-left-cell" secondAttribute="bottom" constant="-10" id="tl-btn-bottom"/>
-                        <constraint firstItem="qPR-jz-dEJ" firstAttribute="centerX" secondItem="top-left-cell" secondAttribute="centerX" id="tl-btn-centerX"/>
-                        <constraint firstItem="3KU-bv-GQ2" firstAttribute="leading" secondItem="top-left-cell" secondAttribute="leading" constant="8" id="tl-text-leading"/>
-                        <constraint firstItem="3KU-bv-GQ2" firstAttribute="top" secondItem="top-left-cell" secondAttribute="top" constant="8" id="tl-text-top"/>
-                        <constraint firstItem="3KU-bv-GQ2" firstAttribute="trailing" secondItem="top-left-cell" secondAttribute="trailing" constant="-8" id="tl-text-trailing"/>
-                    </constraints>
+                <customView translatesAutoresizingMaskIntoConstraints="NO" id="tip-L1-key">
+                    <rect key="frame" x="16" y="64" width="309" height="240"/>
                 </customView>
-                <customView translatesAutoresizingMaskIntoConstraints="NO" id="top-right-cell">
-                    <rect key="frame" x="343" y="60" width="304" height="160"/>
-                    <subviews>
-                        <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="0PL-G4-b8W">
-                            <rect key="frame" x="6" y="46" width="222" height="106"/>
-                            <textFieldCell key="cell" alignment="left" title="Change your dreams by selecting a playlist from the browser. Click the button on a thumbnail to start that playlist." id="V81-sN-HPh">
-                                <font key="font" metaFont="system" size="15"/>
-                                <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                                <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                            </textFieldCell>
-                        </textField>
-                        <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="aJz-2o-GyE">
-                            <rect key="frame" x="62" y="4" width="181" height="40"/>
-                            <buttonCell key="cell" type="push" title="Open playlist browser" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="kNX-kE-nnN">
-                                <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                                <font key="font" metaFont="system" size="15"/>
-                            </buttonCell>
-                            <connections>
-                                <action selector="openPlaylistBrowser:" target="-2" id="LEN-bN-gdi"/>
-                            </connections>
-                        </button>
-                        <imageView horizontalHuggingPriority="251" verticalHuggingPriority="251" translatesAutoresizingMaskIntoConstraints="NO" id="playlist-image">
-                            <rect key="frame" x="238" y="82" width="60" height="60"/>
-                            <constraints>
-                                <constraint firstAttribute="height" constant="60" id="playlist-img-height"/>
-                                <constraint firstAttribute="width" constant="60" id="playlist-img-width"/>
-                            </constraints>
-                            <imageCell key="cell" refusesFirstResponder="YES" alignment="left" imageScaling="proportionallyDown" image="play-playlist" id="playlist-img-cell"/>
-                        </imageView>
-                    </subviews>
-                    <constraints>
-                        <constraint firstItem="playlist-image" firstAttribute="top" secondItem="top-right-cell" secondAttribute="top" constant="18" id="playlist-img-top"/>
-                        <constraint firstItem="playlist-image" firstAttribute="trailing" secondItem="top-right-cell" secondAttribute="trailing" constant="-6" id="playlist-img-trailing"/>
-                        <constraint firstItem="aJz-2o-GyE" firstAttribute="top" secondItem="0PL-G4-b8W" secondAttribute="bottom" constant="8" id="tr-btn-below-text"/>
-                        <constraint firstItem="aJz-2o-GyE" firstAttribute="bottom" secondItem="top-right-cell" secondAttribute="bottom" constant="-10" id="tr-btn-bottom"/>
-                        <constraint firstItem="aJz-2o-GyE" firstAttribute="centerX" secondItem="top-right-cell" secondAttribute="centerX" id="tr-btn-centerX"/>
-                        <constraint firstItem="0PL-G4-b8W" firstAttribute="trailing" secondItem="playlist-image" secondAttribute="leading" constant="-12" id="tr-text-beside-image"/>
-                        <constraint firstItem="0PL-G4-b8W" firstAttribute="leading" secondItem="top-right-cell" secondAttribute="leading" constant="8" id="tr-text-leading"/>
-                        <constraint firstItem="0PL-G4-b8W" firstAttribute="top" secondItem="top-right-cell" secondAttribute="top" constant="8" id="tr-text-top"/>
-                    </constraints>
-                </customView>
-                <box horizontalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="vertical-separator-top">
-                    <rect key="frame" x="331" y="60" width="5" height="160"/>
-                    <constraints>
-                        <constraint firstAttribute="width" constant="1" id="vsep-top-width"/>
-                    </constraints>
+                <box horizontalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="tip-V1-sep">
+                    <rect key="frame" x="331" y="64" width="5" height="240"/>
                 </box>
+                <customView translatesAutoresizingMaskIntoConstraints="NO" id="tip-R1-box">
+                    <rect key="frame" x="342" y="194" width="309" height="110"/>
+                    <subviews>
+                        <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" preferredMaxLayoutWidth="262" id="tip-R1-txt">
+                            <rect key="frame" x="6" y="46" width="240" height="48"/>
+                            <textFieldCell key="cell" alignment="justified" title="Change your dreams by selecting a playlist from the browser. Click the button on a thumbnail to start that playlist." id="tip-R1-txt-c">
+                                <font key="font" metaFont="system" size="12"/>
+                                <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
+                                <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                            </textFieldCell>
+                        </textField>
+                        <imageView horizontalHuggingPriority="251" verticalHuggingPriority="251" translatesAutoresizingMaskIntoConstraints="NO" id="tip-R1-img">
+                            <rect key="frame" x="262" y="58" width="41" height="44"/>
+                            <constraints>
+                                <constraint firstAttribute="width" constant="41" id="tip-R1-iw"/>
+                                <constraint firstAttribute="height" constant="44" id="tip-R1-ih"/>
+                            </constraints>
+                            <imageCell key="cell" refusesFirstResponder="YES" alignment="left" imageScaling="proportionallyDown" image="play-playlist" id="tip-R1-ic"/>
+                        </imageView>
+                        <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="tip-R1-btn">
+                            <rect key="frame" x="60" y="4" width="182" height="42"/>
+                            <buttonCell key="cell" type="push" title="Open playlist browser" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="tip-R1-btn-c">
+                                <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                                <font key="font" metaFont="system" size="12"/>
+                            </buttonCell>
+                            <constraints>
+                                <constraint firstAttribute="height" constant="30" id="tip-R1-btn-h"/>
+                                <constraint firstAttribute="width" constant="180" id="tip-R1-btn-w"/>
+                            </constraints>
+                            <connections>
+                                <action selector="openPlaylistBrowser:" target="-2" id="tip-R1-btn-a"/>
+                            </connections>
+                        </button>
+                    </subviews>
+                    <constraints>
+                        <constraint firstAttribute="height" constant="110" id="tip-R1-c00"/>
+                        <constraint firstItem="tip-R1-txt" firstAttribute="top" secondItem="tip-R1-box" secondAttribute="top" constant="8" id="tip-R1-c01"/>
+                        <constraint firstItem="tip-R1-txt" firstAttribute="leading" secondItem="tip-R1-box" secondAttribute="leading" constant="8" id="tip-R1-c02"/>
+                        <constraint firstItem="tip-R1-txt" firstAttribute="trailing" secondItem="tip-R1-img" secondAttribute="leading" constant="-8" id="tip-R1-c03"/>
+                        <constraint firstItem="tip-R1-img" firstAttribute="top" secondItem="tip-R1-box" secondAttribute="top" constant="10" id="tip-R1-c04"/>
+                        <constraint firstItem="tip-R1-img" firstAttribute="trailing" secondItem="tip-R1-box" secondAttribute="trailing" constant="-6" id="tip-R1-c05"/>
+                        <constraint firstItem="tip-R1-btn" firstAttribute="centerX" secondItem="tip-R1-box" secondAttribute="centerX" id="tip-R1-c06"/>
+                        <constraint firstItem="tip-R1-btn" firstAttribute="bottom" secondItem="tip-R1-box" secondAttribute="bottom" constant="-10" id="tip-R1-c07"/>
+                        <constraint firstItem="tip-R1-btn" firstAttribute="top" relation="greaterThanOrEqual" secondItem="tip-R1-txt" secondAttribute="bottom" constant="8" id="tip-R1-c08"/>
+                    </constraints>
+                </customView>
+                <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="tip-H1-sep">
+                    <rect key="frame" x="342" y="183" width="309" height="5"/>
+                </box>
+                <customView translatesAutoresizingMaskIntoConstraints="NO" id="tip-R2-box">
+                    <rect key="frame" x="342" y="64" width="309" height="113"/>
+                    <subviews>
+                        <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" preferredMaxLayoutWidth="309" id="tip-R2-txt">
+                            <rect key="frame" x="6" y="46" width="240" height="48"/>
+                            <textFieldCell key="cell" alignment="justified" title="You can also use the remote control on your phone or in a web browser. It&apos;s good for controlling the screensaver:" id="tip-R2-txt-c">
+                                <font key="font" metaFont="system" size="12"/>
+                                <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
+                                <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                            </textFieldCell>
+                        </textField>
+                        <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="tip-R2-btn">
+                            <rect key="frame" x="60" y="4" width="182" height="42"/>
+                            <buttonCell key="cell" type="push" title="Open web remote" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="tip-R2-btn-c">
+                                <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                                <font key="font" metaFont="system" size="12"/>
+                            </buttonCell>
+                            <constraints>
+                                <constraint firstAttribute="height" constant="30" id="tip-R2-btn-h"/>
+                                <constraint firstAttribute="width" constant="180" id="tip-R2-btn-w"/>
+                            </constraints>
+                            <connections>
+                                <action selector="openRemote:" target="-2" id="tip-R2-btn-a"/>
+                            </connections>
+                        </button>
+                    </subviews>
+                    <constraints>
+                        <constraint firstItem="tip-R2-txt" firstAttribute="top" secondItem="tip-R2-box" secondAttribute="top" constant="8" id="tip-R2-c01"/>
+                        <constraint firstItem="tip-R2-txt" firstAttribute="leading" secondItem="tip-R2-box" secondAttribute="leading" constant="8" id="tip-R2-c02"/>
+                        <constraint firstItem="tip-R2-txt" firstAttribute="trailing" secondItem="tip-R2-box" secondAttribute="trailing" constant="-8" id="tip-R2-c03"/>
+                        <constraint firstItem="tip-R2-btn" firstAttribute="centerX" secondItem="tip-R2-box" secondAttribute="centerX" id="tip-R2-c04"/>
+                        <constraint firstItem="tip-R2-btn" firstAttribute="bottom" secondItem="tip-R2-box" secondAttribute="bottom" constant="-10" id="tip-R2-c05"/>
+                    </constraints>
+                </customView>
                 <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="next-button">
-                    <rect key="frame" x="296" y="10" width="75" height="40"/>
+                    <rect key="frame" x="296" y="6" width="75" height="40"/>
                     <buttonCell key="cell" type="push" title="Next" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="next-button-cell">
                         <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                         <font key="font" metaFont="system" size="15"/>
@@ -119,22 +122,25 @@ DQ
                 </button>
             </subviews>
             <constraints>
-                <constraint firstItem="Yu6-br-bXQ" firstAttribute="centerX" secondItem="Hz6-mo-xeY" secondAttribute="centerX" id="title-centerX"/>
-                <constraint firstItem="Yu6-br-bXQ" firstAttribute="top" secondItem="Hz6-mo-xeY" secondAttribute="top" constant="14" id="title-top"/>
-                <constraint firstItem="top-left-cell" firstAttribute="top" secondItem="Yu6-br-bXQ" secondAttribute="bottom" constant="20" id="tl-below-title"/>
-                <constraint firstItem="top-left-cell" firstAttribute="height" constant="160" id="tl-height"/>
-                <constraint firstItem="top-left-cell" firstAttribute="leading" secondItem="Hz6-mo-xeY" secondAttribute="leading" constant="20" id="tl-leading"/>
-                <constraint firstItem="top-left-cell" firstAttribute="width" secondItem="Hz6-mo-xeY" secondAttribute="width" multiplier="0.455" id="tl-width"/>
-                <constraint firstItem="top-right-cell" firstAttribute="top" secondItem="top-left-cell" secondAttribute="top" id="tr-align-top"/>
-                <constraint firstItem="top-right-cell" firstAttribute="leading" secondItem="top-left-cell" secondAttribute="trailing" constant="20" id="tr-beside-tl"/>
-                <constraint firstItem="top-right-cell" firstAttribute="height" secondItem="top-left-cell" secondAttribute="height" id="tr-height-match-tl"/>
-                <constraint firstItem="top-right-cell" firstAttribute="trailing" secondItem="Hz6-mo-xeY" secondAttribute="trailing" constant="-20" id="tr-trailing"/>
-                <constraint firstItem="top-right-cell" firstAttribute="width" secondItem="top-left-cell" secondAttribute="width" id="tr-width-match-tl"/>
-                <constraint firstItem="vertical-separator-top" firstAttribute="bottom" secondItem="top-left-cell" secondAttribute="bottom" id="vsep-top-align-bottom"/>
-                <constraint firstItem="vertical-separator-top" firstAttribute="top" secondItem="top-left-cell" secondAttribute="top" id="vsep-top-align-top"/>
-                <constraint firstItem="vertical-separator-top" firstAttribute="leading" secondItem="top-left-cell" secondAttribute="trailing" constant="10" id="vsep-top-beside-tl"/>
+                <constraint firstItem="tip-L1-key" firstAttribute="leading" secondItem="Hz6-mo-xeY" secondAttribute="leading" constant="16" id="tip-c01"/>
+                <constraint firstItem="tip-L1-key" firstAttribute="top" secondItem="Hz6-mo-xeY" secondAttribute="top" constant="8" id="tip-c02"/>
+                <constraint firstAttribute="bottom" secondItem="tip-L1-key" secondAttribute="bottom" constant="52" id="tip-c03"/>
+                <constraint firstItem="tip-V1-sep" firstAttribute="leading" secondItem="tip-L1-key" secondAttribute="trailing" constant="8" id="tip-c04"/>
+                <constraint firstItem="tip-V1-sep" firstAttribute="top" secondItem="tip-L1-key" secondAttribute="top" id="tip-c05"/>
+                <constraint firstItem="tip-V1-sep" firstAttribute="bottom" secondItem="tip-L1-key" secondAttribute="bottom" id="tip-c06"/>
+                <constraint firstItem="tip-R1-box" firstAttribute="leading" secondItem="tip-V1-sep" secondAttribute="trailing" constant="8" id="tip-c07"/>
+                <constraint firstItem="tip-R1-box" firstAttribute="top" secondItem="tip-L1-key" secondAttribute="top" id="tip-c08"/>
+                <constraint firstAttribute="trailing" secondItem="tip-R1-box" secondAttribute="trailing" constant="16" id="tip-c09"/>
+                <constraint firstItem="tip-R1-box" firstAttribute="width" secondItem="tip-L1-key" secondAttribute="width" id="tip-c10"/>
+                <constraint firstItem="tip-H1-sep" firstAttribute="leading" secondItem="tip-R1-box" secondAttribute="leading" id="tip-c11"/>
+                <constraint firstItem="tip-H1-sep" firstAttribute="trailing" secondItem="tip-R1-box" secondAttribute="trailing" id="tip-c12"/>
+                <constraint firstItem="tip-H1-sep" firstAttribute="top" secondItem="tip-R1-box" secondAttribute="bottom" constant="8" id="tip-c13"/>
+                <constraint firstItem="tip-R2-box" firstAttribute="top" secondItem="tip-H1-sep" secondAttribute="bottom" constant="8" id="tip-c14"/>
+                <constraint firstItem="tip-R2-box" firstAttribute="leading" secondItem="tip-R1-box" secondAttribute="leading" id="tip-c15"/>
+                <constraint firstItem="tip-R2-box" firstAttribute="trailing" secondItem="tip-R1-box" secondAttribute="trailing" id="tip-c16"/>
+                <constraint firstItem="tip-R2-box" firstAttribute="bottom" secondItem="tip-L1-key" secondAttribute="bottom" id="tip-c17"/>
                 <constraint firstItem="next-button" firstAttribute="centerX" secondItem="Hz6-mo-xeY" secondAttribute="centerX" id="next-centerX"/>
-                <constraint firstItem="next-button" firstAttribute="bottom" secondItem="Hz6-mo-xeY" secondAttribute="bottom" constant="-16" id="next-bottom"/>
+                <constraint firstItem="next-button" firstAttribute="bottom" secondItem="Hz6-mo-xeY" secondAttribute="bottom" constant="-4" id="next-bottom"/>
             </constraints>
             <point key="canvasLocation" x="108" y="268"/>
         </customView>
