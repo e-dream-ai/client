@@ -20,7 +20,7 @@ ImGui::BeginChild("disk_cache_group", ImVec2(contentWidth, cacheGroupHeight), fa
 
 const float bodyInset = S(18.f);
 const float colGap = S(20.f);
-// Right column wide enough for the "Storage limit" header, "Unlimited" radio,
+// Right column wide enough for the "Storage Limit" header, "Unlimited" radio,
 // and the "[NN] GB" radio + input row.
 const float rightColW = S(200.f);
 const float leftColW = contentWidth - rightColW - bodyInset * 2.f - colGap;
@@ -65,7 +65,7 @@ const float boxInset = S(10.f);
 ImGui::SetCursorPos(ImVec2(rightX, topY));
 if (g_boldUiFont)
     ImGui::PushFont(g_boldUiFont);
-ImGui::TextUnformatted("Storage limit");
+ImGui::TextUnformatted("Storage Limit");
 if (g_boldUiFont)
     ImGui::PopFont();
 

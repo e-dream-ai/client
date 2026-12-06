@@ -73,7 +73,7 @@ const float rightX = bodyInset + leftColW + colGap;
 
 ImGui::SetCursorPos(ImVec2(rightX, topY));
 if (g_boldUiFont) ImGui::PushFont(g_boldUiFont);
-ImGui::TextUnformatted("Storage limit");
+ImGui::TextUnformatted("Storage Limit");
 if (g_boldUiFont) ImGui::PopFont();
 
 ImGui::SetCursorPos(ImVec2(rightX, topY + boxLabelH + boxLabelGap));

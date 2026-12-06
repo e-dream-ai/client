@@ -209,7 +209,7 @@ static NSString* StoredContentFolder()
 {
     field.stringValue = [NSString stringWithUTF8String:text.c_str()];
     field.hidden = text.empty();
-    // Room for two lines: anything longer ends in "…", and hovering shows all of it.
+    // Room for two or three lines: anything longer ends in "…", and hovering shows all of it.
     field.cell.truncatesLastVisibleLine = YES;
     field.toolTip = text.empty() ? nil : field.stringValue;
 }
