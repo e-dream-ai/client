@@ -11,7 +11,9 @@
 #include "storage.h"
 #include "ThemeLinux.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -221,6 +223,29 @@ static int FilterDigitsOnly(ImGuiInputTextCallbackData* data)
         data->BufDirty  = true;
         return 0;
     }
+    return 0;
+}
+
+// The six-box code field (the code step): the hidden text field's cursor and selection, read
+// each frame so the boxes can show them, and the cursor position a click on a box asks for,
+// held while the button is down so a drag doesn't move it by the hidden text's own layout.
+static int g_otpCursor   = 0;
+static int g_otpSelStart = 0;
+static int g_otpSelEnd   = 0;
+static int g_otpClickPos = -1;
+
+static int OtpFieldCallback(ImGuiInputTextCallbackData* data)
+{
+    if (data->EventFlag != ImGuiInputTextFlags_CallbackAlways)
+        return FilterDigitsOnly(data);
+    if (g_otpClickPos >= 0)
+    {
+        const int pos = (std::min)(g_otpClickPos, data->BufTextLen);
+        data->CursorPos = data->SelectionStart = data->SelectionEnd = pos;
+    }
+    g_otpCursor   = data->CursorPos;
+    g_otpSelStart = (std::min)(data->SelectionStart, data->SelectionEnd);
+    g_otpSelEnd   = (std::max)(data->SelectionStart, data->SelectionEnd);
     return 0;
 }
 
@@ -477,7 +502,9 @@ static void PollWorkerResults()
         {
             const AuthDialogContent dlg = BuildValidateFailureDialog(g_validateResult);
             ShowAuthWarning(dlg);
-            g_codeBuf[0] = '\0';
+            // The digits stay, to be corrected or deleted, and the field takes the focus
+            // back (Return gave it up).
+            g_focusedStep = -1;
         }
     }
 }
@@ -706,30 +733,107 @@ static void DrawWizard()
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(10.f), S(10.f)));
         if (g_fontOtp) ImGui::PushFont(g_fontOtp);
 
-        const float otpTextW  = ImGui::CalcTextSize("000000").x;
-        const float otpInputW = otpTextW + ImGui::GetStyle().FramePadding.x * 2.f;
+        // Six boxes, one per digit, as on macOS (CodeStepViewController's OTPCodeField) and
+        // Windows. An ordinary text field, drawn invisible, lies over them and takes the
+        // typing, pasting and focus; the boxes show its digits.
+        constexpr int kOtpDigits = 6;
+        const float otpBoxW   = ImGui::CalcTextSize("0").x + S(20.f);
+        const float otpBoxGap = S(8.f);
+        const float otpInputW = kOtpDigits * otpBoxW + (kOtpDigits - 1) * otpBoxGap;
         const float otpInputH = ImGui::GetFrameHeight();
         const float rowX = (S(kCodeStepPanelW) - (otpInputW + S(kCodeRowGap) + S(kCodeVerifyW))) * 0.5f;
         ImGui::SetCursorPos(ImVec2(rowX, rowY));
         ImGui::PushItemWidth(otpInputW);
         bool otpEnter = false;
         {
-            ImGui::PushStyleColor(ImGuiCol_Border,
-                                  g_otpFieldBorderActive ? kMacInputBorderFocus
-                                  : g_sheetIsDark          ? kMacInputBorderIdleDark
-                                                           : kMacInputBorderIdle);
+            const ImU32 boxFill = ImGui::GetColorU32(ImGuiCol_FrameBg);
+            const ImU32 boxBorderIdle =
+                ImGui::ColorConvertFloat4ToU32(g_sheetIsDark ? kMacInputBorderIdleDark : kMacInputBorderIdle);
+            const ImU32 boxBorderFocus = ImGui::ColorConvertFloat4ToU32(kMacInputBorderFocus);
+            const ImU32 digitCol = ImGui::GetColorU32(ImGuiCol_Text);
+            const ImU32 selectionFill = ImGui::ColorConvertFloat4ToU32(
+                ImVec4(kMacInputBorderFocus.x, kMacInputBorderFocus.y, kMacInputBorderFocus.z, 0.35f));
+            const int typed = static_cast<int>((std::min)(std::strlen(g_codeBuf), static_cast<size_t>(kOtpDigits)));
+            const float pitch = otpBoxW + otpBoxGap;
+
+            // A click on the boxes puts the cursor at the nearest boundary between digits: the
+            // left half of a box before its digit, the right half after it. Held while the
+            // button is down, so a drag doesn't move it by the hidden text's own layout.
+            const ImVec2 fieldMin = ImGui::GetCursorScreenPos();
+            const ImVec2 mouse = ImGui::GetIO().MousePos;
+            const bool overField = mouse.x >= fieldMin.x && mouse.x < fieldMin.x + otpInputW &&
+                                   mouse.y >= fieldMin.y && mouse.y < fieldMin.y + otpInputH;
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && overField && ImGui::IsWindowHovered())
+            {
+                const int pos = static_cast<int>(std::floor((mouse.x - fieldMin.x + otpBoxGap * 0.5f) / pitch + 0.5f));
+                g_otpClickPos = (std::max)(0, (std::min)(pos, typed));
+            }
+            else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+                g_otpClickPos = -1;
+
+            // The text field itself is invisible, including the outline keyboard focus draws.
+            const ImVec4 clear(0.f, 0.f, 0.f, 0.f);
+            for (ImGuiCol c : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_Border,
+                               ImGuiCol_Text, ImGuiCol_TextSelectedBg, ImGuiCol_InputTextCursor, ImGuiCol_NavCursor})
+                ImGui::PushStyleColor(c, clear);
             if (g_focusedStep != 1)
             {
                 ImGui::SetKeyboardFocusHere();
                 g_focusedStep = 1;
             }
+            // CallbackAlways reads and sets the cursor (OtpFieldCallback).
             otpEnter = ImGui::InputTextWithHint("##otp", "", g_codeBuf, sizeof g_codeBuf,
                                                 ImGuiInputTextFlags_CallbackCharFilter |
                                                     ImGuiInputTextFlags_CallbackEdit |
+                                                    ImGuiInputTextFlags_CallbackAlways |
                                                     ImGuiInputTextFlags_EnterReturnsTrue,
-                                                FilterDigitsOnly);
-            ImGui::PopStyleColor();
-            g_otpFieldBorderActive = ImGui::IsItemActive() || ImGui::IsItemFocused();
+                                                OtpFieldCallback);
+            ImGui::PopStyleColor(8);
+            g_otpFieldBorderActive = ImGui::IsItemActive();
+
+            // The boxes, showing the field's digits, cursor and selection. The box the cursor is
+            // in is outlined in the accent color: the box of the digit after the cursor, or the
+            // last box once all six are in.
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            // Again: typing in the field may have changed it.
+            const int shown = static_cast<int>((std::min)(std::strlen(g_codeBuf), static_cast<size_t>(kOtpDigits)));
+            const int cursor = g_otpFieldBorderActive ? (std::min)(g_otpCursor, shown) : shown;
+            const bool hasSelection = g_otpFieldBorderActive && g_otpSelEnd > g_otpSelStart;
+            const int cursorBox = (std::min)(cursor, kOtpDigits - 1);
+            const float rounding = S(6.f);
+            const float caretH = ImGui::GetFontSize();
+            const bool caretOn = g_otpFieldBorderActive && !hasSelection && std::fmod(ImGui::GetTime(), 1.0) < 0.5;
+            for (int i = 0; i < kOtpDigits; i++)
+            {
+                const ImVec2 boxMin(fieldMin.x + i * pitch, fieldMin.y);
+                const ImVec2 boxMax(boxMin.x + otpBoxW, boxMin.y + otpInputH);
+                const bool isCurrent = g_otpFieldBorderActive && !hasSelection && i == cursorBox;
+                const bool selected = hasSelection && i >= g_otpSelStart && i < g_otpSelEnd;
+                dl->AddRectFilled(boxMin, boxMax, selected ? selectionFill : boxFill, rounding);
+                dl->AddRect(boxMin, boxMax, isCurrent ? boxBorderFocus : boxBorderIdle, rounding, 0,
+                            isCurrent ? S(2.f) : S(1.f));
+
+                float digitLeft = boxMin.x + otpBoxW * 0.5f;
+                float digitRight = digitLeft;
+                if (i < shown)
+                {
+                    const char* digit = g_codeBuf + i;
+                    const ImVec2 ds = ImGui::CalcTextSize(digit, digit + 1);
+                    digitLeft = boxMin.x + (otpBoxW - ds.x) * 0.5f;
+                    digitRight = digitLeft + ds.x;
+                    dl->AddText(ImVec2(digitLeft, boxMin.y + (otpInputH - ds.y) * 0.5f), digitCol, digit, digit + 1);
+                }
+                if (caretOn && i == cursorBox)
+                {
+                    // Before the box's digit; in the middle of an empty box; after the last
+                    // digit once all six are in.
+                    const float cx = (cursor == kOtpDigits) ? digitRight + S(2.f)
+                                     : (i < shown)          ? digitLeft - S(2.f)
+                                                            : digitLeft;
+                    dl->AddLine(ImVec2(cx, boxMin.y + (otpInputH - caretH) * 0.5f),
+                                ImVec2(cx, boxMin.y + (otpInputH + caretH) * 0.5f), digitCol, S(1.5f));
+                }
+            }
         }
         if (g_fontOtp) ImGui::PopFont();
         ImGui::PopStyleVar();
@@ -1031,6 +1135,17 @@ void FirstTimeSetupVulkan_DrawIfNeeded()
 
         // Save current style and apply wizard sheet style.
         // (Restored in the same call via PushStyleVar/Color inside DrawWizard.)
+        // Start from ImGui's own sizes each time: ScaleAllSizes multiplies what is there, so
+        // without this the padding grew by the UI scale on every open, and the settings dialog's
+        // (padding, spacing) carried over into this one. Font sizing is kept.
+        {
+            ImGuiStyle& style = ImGui::GetStyle();
+            ImGuiStyle fresh;
+            fresh.FontSizeBase = style.FontSizeBase;
+            fresh.FontScaleMain = style.FontScaleMain;
+            fresh.FontScaleDpi = style.FontScaleDpi;
+            style = fresh;
+        }
         ApplySheetColors(ThemeLinux::IsDark());
         ApplySheetStyle();
         ImGui::GetStyle().ScaleAllSizes(g_uiScale);

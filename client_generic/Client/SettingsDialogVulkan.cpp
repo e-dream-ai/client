@@ -17,6 +17,7 @@
 #include "ThemeLinux.h"
 #include "Log.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cmath>
@@ -272,7 +273,10 @@ static void DrawAccountTab()
 
 static void DrawControlsTab()
 {
+    // This tab has the most text: it is set 15% smaller than the rest of the dialog.
+    ImGui::PushFont(nullptr, ImGui::GetFontSize() * 0.85f);
     #include "SettingsDialogVulkan/SettingsDialogVulkan.TabControls.inl"
+    ImGui::PopFont();
 }
 
 static void DrawDiskTab()
@@ -298,7 +302,7 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
 {
     // The version line goes under the buttons, in its own row, as on Windows.
     const float versionLineHeight = kVersionLineHeight * g_uiScale;
-    const float targetWidth  = S(541.f);
+    const float targetWidth  = S(595.f);
     const float targetHeight = S(450.f) + versionLineHeight;
     const float windowWidth  = (viewportW > (targetWidth + S(64.f))) ? targetWidth : (viewportW - S(32.f));
     const float windowHeight = (viewportH > (targetHeight + S(64.f))) ? targetHeight : (viewportH - S(32.f));
@@ -417,15 +421,15 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
             const float buttonGap     = S(8.f);
             const float cancelX       = closeX - buttonGap - closeButtonWidth;
 
-            // Cancel closes without saving; OK saves, on only when a setting changed (#603).
+            // Cancel closes without saving; OK saves, or just closes when nothing changed
+            // (#603).
             ImGui::SetCursorPos(ImVec2(cancelX, buttonY));
             if (ImGui::Button("Cancel", ImVec2(closeButtonWidth, closeButtonHeight)))
                 CloseDialog(false);
 
             // Once signed in, OK is the default button (blue, Return); while signed out,
             // Send Code / Validate on the Account tab hold that role.
-            const bool changed = SettingsChanged();
-            const bool closeIsDefault = EDreamClient::IsLoggedIn() && changed;
+            const bool closeIsDefault = EDreamClient::IsLoggedIn();
             if (closeIsDefault)
             {
                 ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.00f, 0.48f, 1.00f, 1.00f));
@@ -435,10 +439,13 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
                 if (g_boldUiFont) ImGui::PushFont(g_boldUiFont);
             }
             ImGui::SetCursorPos(ImVec2(closeX, buttonY));
-            ImGui::BeginDisabled(!changed);
             if (ImGui::Button("OK", ImVec2(closeButtonWidth, closeButtonHeight)))
-                OkPressed();
-            ImGui::EndDisabled();
+            {
+                if (SettingsChanged())
+                    OkPressed();
+                else
+                    CloseDialog(false);
+            }
             if (closeIsDefault)
             {
                 if (g_boldUiFont) ImGui::PopFont();
@@ -555,10 +562,10 @@ void SettingsDialogVulkan_DrawIfNeeded()
         g_showRequested.store(false, std::memory_order_release);
 
         g_uiScale = PlatformUtils_GetUIScale();
-        // Shrink to fit the 541x450 design, the version line and a margin in the window.
+        // Shrink to fit the 595x450 design, the version line and a margin in the window.
         const ImVec2 display = ImGui::GetIO().DisplaySize;
         if (display.x > 0.f && display.y > 0.f)
-            g_uiScale = (std::min)(g_uiScale, (std::min)(display.x / 605.f, display.y / (514.f + kVersionLineHeight)));
+            g_uiScale = (std::min)(g_uiScale, (std::min)(display.x / 659.f, display.y / (514.f + kVersionLineHeight)));
         LoadDialogFonts();
 
         // Re-apply io.FontDefault on every open: the wizard may have overwritten it
@@ -566,6 +573,17 @@ void SettingsDialogVulkan_DrawIfNeeded()
         if (g_regularUiFont)
             ImGui::GetIO().FontDefault = g_regularUiFont;
 
+        // Start from ImGui's own sizes each time: ScaleAllSizes multiplies what is there, so
+        // without this the padding grew by the UI scale on every open, and the wizard's style
+        // (padding, spacing) carried over into this one. Font sizing is kept.
+        {
+            ImGuiStyle& style = ImGui::GetStyle();
+            ImGuiStyle fresh;
+            fresh.FontSizeBase = style.FontSizeBase;
+            fresh.FontScaleMain = style.FontScaleMain;
+            fresh.FontScaleDpi = style.FontScaleDpi;
+            style = fresh;
+        }
         ImGui::GetStyle().ScaleAllSizes(g_uiScale);
         SetStyleColors(ThemeLinux::IsDark());
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;

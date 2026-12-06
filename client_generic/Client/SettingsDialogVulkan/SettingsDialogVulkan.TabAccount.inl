@@ -96,6 +96,13 @@ if (!loggedIn)
     ImGui::PopItemWidth();
     ImGui::EndDisabled();
 
+    // Code, with Send Code / Validate at the right of the row, just under the email
+    // field, as on Windows.
+    // The button is taller than the field it is centred on: move the row down by what
+    // it sticks up, and a little more, to keep it clear of the email field.
+    const float codeRowY = ImGui::GetCursorPosY() + S(6.f) +
+                           (std::max)(0.f, (actionButtonHeight - ImGui::GetFrameHeight()) * 0.5f);
+    ImGui::SetCursorPosY(codeRowY);
     ImGui::SetCursorPosX(leftX);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Code:");
@@ -110,29 +117,10 @@ if (!loggedIn)
     ImGui::PopItemWidth();
     ImGui::EndDisabled();
 
-    ImGui::SetCursorPosX(leftX);
-    {
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        const float dotRadius = S(10.f);
-        const float lineHeight = ImGui::GetTextLineHeight();
-        const ImVec2 dotCenter(ImGui::GetCursorScreenPos().x + dotRadius,
-                               ImGui::GetCursorScreenPos().y + lineHeight * 0.5f);
-        drawList->AddCircleFilled(dotCenter, dotRadius, ImGui::ColorConvertFloat4ToU32(authColor), 24);
-        ImGui::Dummy(ImVec2(dotRadius * 2.f, lineHeight));
-        ImGui::SameLine(0.f, 8.f);
-    }
-    ImGui::TextUnformatted(authText);
-
-    const float buttonRowW = actionButtonWidth * 2.f + ImGui::GetStyle().ItemSpacing.x;
-    const float buttonX = safePanelWidth - sidePadding - buttonRowW;
-    if (buttonX > 0.f) ImGui::SetCursorPosX(buttonX);
-
+    const float actionX = safePanelWidth - sidePadding - actionButtonWidth;
+    ImGui::SetCursorPos(ImVec2(actionX, codeRowY + (ImGui::GetFrameHeight() - actionButtonHeight) * 0.5f));
     if (!g_sentCode)
     {
-        ImGui::BeginDisabled();
-        ImGui::Button("Start Again", ImVec2(actionButtonWidth, actionButtonHeight));
-        ImGui::EndDisabled();
-        ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 1.00f, 1.00f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.56f, 1.00f, 1.00f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.00f, 0.40f, 0.86f, 1.00f));
@@ -169,13 +157,6 @@ if (!loggedIn)
     }
     else
     {
-        if (ImGui::Button("Start again", ImVec2(actionButtonWidth, actionButtonHeight)))
-        {
-            g_sentCode = false;
-            g_codeBuf[0] = '\0';
-            std::strncpy(g_statusBuf, "Code flow restarted.", sizeof g_statusBuf - 1);
-        }
-        ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 1.00f, 1.00f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.56f, 1.00f, 1.00f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.00f, 0.40f, 0.86f, 1.00f));
@@ -212,6 +193,32 @@ if (!loggedIn)
         if (g_boldUiFont) ImGui::PopFont();
         ImGui::PopStyleColor(4);
     }
+
+    // The status line, then Start again under it at the right.
+    ImGui::SetCursorPosY(codeRowY + (std::max)(ImGui::GetFrameHeight(), actionButtonHeight) +
+                         ImGui::GetStyle().ItemSpacing.y);
+    ImGui::SetCursorPosX(leftX);
+    {
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        const float dotRadius = S(10.f);
+        const float lineHeight = ImGui::GetTextLineHeight();
+        const ImVec2 dotCenter(ImGui::GetCursorScreenPos().x + dotRadius,
+                               ImGui::GetCursorScreenPos().y + lineHeight * 0.5f);
+        drawList->AddCircleFilled(dotCenter, dotRadius, ImGui::ColorConvertFloat4ToU32(authColor), 24);
+        ImGui::Dummy(ImVec2(dotRadius * 2.f, lineHeight));
+        ImGui::SameLine(0.f, 8.f);
+    }
+    ImGui::TextUnformatted(authText);
+
+    ImGui::SetCursorPosX(actionX);
+    ImGui::BeginDisabled(!g_sentCode);
+    if (ImGui::Button("Start again", ImVec2(actionButtonWidth, actionButtonHeight)))
+    {
+        g_sentCode = false;
+        g_codeBuf[0] = '\0';
+        std::strncpy(g_statusBuf, "Code flow restarted.", sizeof g_statusBuf - 1);
+    }
+    ImGui::EndDisabled();
 
     ImGui::SetCursorPosX(sidePadding);
     ImGui::PushStyleColor(ImGuiCol_Button, Palette().secondaryButton);
