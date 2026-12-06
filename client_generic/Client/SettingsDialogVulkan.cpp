@@ -259,6 +259,11 @@ static const char* GetClipboardText(void*)
 // Tab draw functions
 // ---------------------------------------------------------------------------
 
+// Extra dialog height: what the tab drawn this frame wants, and what the dialog was given
+// (last frame's want). See DrawSettingsDialog.
+static float g_tabWantsExtraHeight = 0.f;
+static float g_tabExtraHeight = 0.f;
+
 static void DrawAccountTab()
 {
     #include "SettingsDialogVulkan/SettingsDialogVulkan.TabAccount.inl"
@@ -291,10 +296,14 @@ static void DrawDisplayTab()
 
 static void DrawSettingsDialog(float viewportW, float viewportH)
 {
+    // Height the open tab asked for beyond the design's, as of the last frame: the Disk tab
+    // does when its red lines wrap and no longer fit.
+    const float extraHeight = g_tabExtraHeight;
+    g_tabWantsExtraHeight = 0.f;
     // The version line goes under the buttons, in its own row, as on Windows.
     const float versionLineHeight = kVersionLineHeight * g_uiScale;
     const float targetWidth  = S(595.f);
-    const float targetHeight = S(450.f) + versionLineHeight;
+    const float targetHeight = S(450.f) + versionLineHeight + extraHeight;
     const float windowWidth  = (viewportW > (targetWidth + S(64.f))) ? targetWidth : (viewportW - S(32.f));
     const float windowHeight = (viewportH > (targetHeight + S(64.f))) ? targetHeight : (viewportH - S(32.f));
     const ImVec2 windowSize((windowWidth < S(460.f)) ? S(460.f) : windowWidth,
@@ -377,6 +386,7 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
             drawTabItem("Display",  DrawDisplayTab);
             ImGui::EndTabBar();
         }
+        g_tabExtraHeight = g_tabWantsExtraHeight;
 
         ImGui::PopStyleVar(2);
         ImGui::PopStyleColor(5);
