@@ -561,28 +561,28 @@ room for new ones</string>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                     <subviews>
                                         <button toolTip="Check to use black bars to maintain 16x9 aspect ratio. Uncheck to stretch the image to fill the screen." translatesAutoresizingMaskIntoConstraints="NO" id="1191">
-                                            <rect key="frame" x="158" y="192" width="160" height="18"/>
+                                            <rect key="frame" x="158" y="220" width="160" height="18"/>
                                             <buttonCell key="cell" type="check" title="Preserve Aspect Ratio" bezelStyle="regularSquare" imagePosition="left" alignment="left" inset="2" id="1192">
                                                 <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                                 <font key="font" metaFont="system"/>
                                             </buttonCell>
                                         </button>
                                         <button toolTip="Check to rotate the dream 90 degrees on displays that are taller than they are wide (portrait orientation)." translatesAutoresizingMaskIntoConstraints="NO" id="Rp1-bt-n01">
-                                            <rect key="frame" x="158" y="166" width="200" height="18"/>
+                                            <rect key="frame" x="158" y="186" width="200" height="18"/>
                                             <buttonCell key="cell" type="check" title="Rotate On Portrait Displays" bezelStyle="regularSquare" imagePosition="left" alignment="left" inset="2" id="Rp2-cl-n02">
                                                 <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                                 <font key="font" metaFont="system"/>
                                             </buttonCell>
                                         </button>
                                         <button translatesAutoresizingMaskIntoConstraints="NO" id="Sy1-bt-n01">
-                                            <rect key="frame" x="158" y="140" width="120" height="18"/>
+                                            <rect key="frame" x="158" y="152" width="120" height="18"/>
                                             <buttonCell key="cell" type="check" title="Share video with" bezelStyle="regularSquare" imagePosition="left" alignment="left" inset="2" id="Sy2-cl-n02">
                                                 <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                                 <font key="font" metaFont="system"/>
                                             </buttonCell>
                                         </button>
                                         <button translatesAutoresizingMaskIntoConstraints="NO" id="Sy6-lk-n06">
-                                            <rect key="frame" x="280" y="140" width="48" height="18"/>
+                                            <rect key="frame" x="280" y="152" width="48" height="18"/>
                                             <buttonCell key="cell" type="square" title="Syphon" bezelStyle="shadowlessSquare" alignment="left" imageScaling="proportionallyDown" inset="2" id="Sy7-lc-n07">
                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                 <font key="font" metaFont="system"/>
@@ -592,10 +592,10 @@ room for new ones</string>
                                             </connections>
                                         </button>
                                         <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="adv-S1-sep">
-                                            <rect key="frame" x="60" y="121" width="429" height="5"/>
+                                            <rect key="frame" x="60" y="127" width="429" height="5"/>
                                         </box>
                                         <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Jd6-Ha-rjH">
-                                            <rect key="frame" x="111" y="262" width="207" height="16"/>
+                                            <rect key="frame" x="158" y="91" width="207" height="16"/>
                                             <buttonCell key="cell" type="check" title="Install and update screensaver" bezelStyle="regularSquare" imagePosition="left" state="on" inset="2" id="OFH-98-6Um">
                                                 <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                                 <font key="font" metaFont="system"/>
@@ -605,7 +605,7 @@ room for new ones</string>
                                             </connections>
                                         </button>
                                         <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Bnq-I4-c9S">
-                                            <rect key="frame" x="111" y="238" width="182" height="16"/>
+                                            <rect key="frame" x="158" y="59" width="182" height="16"/>
                                             <buttonCell key="cell" type="check" title="Keep screensaver enabled" bezelStyle="regularSquare" imagePosition="left" state="on" inset="2" id="Igz-lb-3fK">
                                                 <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                                 <font key="font" metaFont="system"/>
@@ -617,19 +617,19 @@ room for new ones</string>
                                     </subviews>
                                     <constraints>
                                         <constraint firstItem="1191" firstAttribute="leading" secondItem="324" secondAttribute="leading" constant="160" id="m1n-dn-ySm"/>
-                                        <constraint firstItem="Rp1-bt-n01" firstAttribute="top" secondItem="1191" secondAttribute="bottom" constant="8" id="Rp4-tp-n04"/>
+                                        <constraint firstItem="Rp1-bt-n01" firstAttribute="top" secondItem="1191" secondAttribute="bottom" constant="16" id="Rp4-tp-n04"/>
                                         <constraint firstItem="Rp1-bt-n01" firstAttribute="leading" secondItem="324" secondAttribute="leading" constant="160" id="Rp5-ld-n05"/>
-                                        <constraint firstItem="Sy1-bt-n01" firstAttribute="top" secondItem="Rp1-bt-n01" secondAttribute="bottom" constant="8" id="Sy4-tp-n04"/>
+                                        <constraint firstItem="Sy1-bt-n01" firstAttribute="top" secondItem="Rp1-bt-n01" secondAttribute="bottom" constant="16" id="Sy4-tp-n04"/>
                                         <constraint firstItem="Sy1-bt-n01" firstAttribute="leading" secondItem="324" secondAttribute="leading" constant="160" id="Sy5-ld-n05"/>
                                         <constraint firstItem="Sy6-lk-n06" firstAttribute="leading" secondItem="Sy1-bt-n01" secondAttribute="trailing" constant="2" id="Sy10-ld-n10"/>
                                         <constraint firstItem="Sy6-lk-n06" firstAttribute="firstBaseline" secondItem="Sy1-bt-n01" secondAttribute="firstBaseline" id="Sy11-bl-n11"/>
-                                        <constraint firstItem="1191" firstAttribute="top" secondItem="324" secondAttribute="top" constant="91" id="pGU-aw-jVg"/>
-                                        <constraint firstItem="adv-S1-sep" firstAttribute="top" secondItem="Sy1-bt-n01" secondAttribute="bottom" constant="16" id="adv-S1-c01"/>
+                                        <constraint firstItem="1191" firstAttribute="top" secondItem="324" secondAttribute="top" constant="60" id="pGU-aw-jVg"/>
+                                        <constraint firstItem="adv-S1-sep" firstAttribute="top" secondItem="Sy1-bt-n01" secondAttribute="bottom" constant="20" id="adv-S1-c01"/>
                                         <constraint firstItem="adv-S1-sep" firstAttribute="leading" secondItem="324" secondAttribute="leading" constant="60" id="adv-S1-c02"/>
                                         <constraint firstAttribute="trailing" secondItem="adv-S1-sep" secondAttribute="trailing" constant="60" id="adv-S1-c03"/>
-                                        <constraint firstItem="Jd6-Ha-rjH" firstAttribute="top" secondItem="adv-S1-sep" secondAttribute="bottom" constant="16" id="adv-S1-c04"/>
+                                        <constraint firstItem="Jd6-Ha-rjH" firstAttribute="top" secondItem="adv-S1-sep" secondAttribute="bottom" constant="20" id="adv-S1-c04"/>
                                         <constraint firstItem="Jd6-Ha-rjH" firstAttribute="leading" secondItem="324" secondAttribute="leading" constant="160" id="adv-S1-c05"/>
-                                        <constraint firstItem="Bnq-I4-c9S" firstAttribute="top" secondItem="Jd6-Ha-rjH" secondAttribute="bottom" constant="8" id="adv-S1-c06"/>
+                                        <constraint firstItem="Bnq-I4-c9S" firstAttribute="top" secondItem="Jd6-Ha-rjH" secondAttribute="bottom" constant="16" id="adv-S1-c06"/>
                                         <constraint firstItem="Bnq-I4-c9S" firstAttribute="leading" secondItem="324" secondAttribute="leading" constant="160" id="adv-S1-c07"/>
                                     </constraints>
                                 </view>
