@@ -1786,9 +1786,11 @@ void CDisplayVulkan::applyPreservedAspect()
         XSizeHints hints{};
         if (on)
         {
+            // Large terms: under XWayland, mutter divides each by the desktop
+            // scale and rounds, which turns 16/9 into 8/5 at 200%.
             hints.flags = PAspect;
-            hints.min_aspect.x = hints.max_aspect.x = static_cast<int>(num);
-            hints.min_aspect.y = hints.max_aspect.y = static_cast<int>(den);
+            hints.min_aspect.x = hints.max_aspect.x = static_cast<int>(num) * 3600;
+            hints.min_aspect.y = hints.max_aspect.y = static_cast<int>(den) * 3600;
         }
         XSetWMNormalHints(m_pDisplay, m_Window, &hints);
     }
