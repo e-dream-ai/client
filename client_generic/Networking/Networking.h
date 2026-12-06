@@ -200,6 +200,8 @@ class CManager : public Base::CSingleton<CManager>
     //	Session wide proxy settings & user/pass.
     void Proxy(const std::string& _url, const std::string& _userName,
                const std::string& _password);
+    //	The proxy url set with Proxy(), "" for none.
+    std::string ProxyUrl();
 
     //	Called by CCurlTransfer prior to each Perform() call to handle proxy &
     // authentication.

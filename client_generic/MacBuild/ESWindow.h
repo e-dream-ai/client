@@ -33,6 +33,10 @@
 
 - (BOOL)showPreferences:(id)sender;
 
+// Around the first-time setup sheet: nothing plays or downloads behind it.
+- (void)pauseForSetupSheet;
+- (void)resumeFromSetupSheet;
+
 - (void)didEndSheet:(NSWindow*)sheet
          returnCode:(NSModalResponse)returnCode
         contextInfo:(void*)contextInfo;

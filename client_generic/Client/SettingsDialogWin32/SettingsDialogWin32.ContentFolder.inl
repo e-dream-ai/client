@@ -31,12 +31,9 @@ static void QuitToRestart()
 static std::string EditableValues()
 {
     char numbers[96];
-    std::snprintf(numbers, sizeof numbers, "%.3f|%d%d%d%d|%d|%d|%d%d|%d", g_playerFps,
-                  g_preserveAR, g_rotatePortrait, g_spoutOutput, g_blackoutMonitors,
-                  g_unlimitedCache, g_cacheSizeGb, g_useProxy, g_debugLog,
-                  g_keepScreensaverEnabled);
-    return std::string(numbers) + "|" + g_contentDirBuf + "|" + g_proxyHostBuf + "|" +
-           g_proxyLoginBuf + "|" + g_proxyPasswordBuf + "|" + g_serverBuf;
+    std::snprintf(numbers, sizeof numbers, "%d%d%d|%d|%d|%d", g_preserveAR, g_rotatePortrait,
+                  g_spoutOutput, g_unlimitedCache, g_cacheSizeGb, g_keepScreensaverEnabled);
+    return std::string(numbers) + "|" + g_contentDirBuf;
 }
 
 static std::string g_savedValues;          // as loaded or saved: OK is on when they differ

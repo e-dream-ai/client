@@ -112,6 +112,24 @@ def moon_sheet():
     return doc(*cells, w=MOON_COLS * 100, h=rows * 100)
 
 
+def keys_arrows():
+    """Settings, Controls tab: what the four arrow keys do, laid out as the keys are.
+    A black disc like play-playlist.png, so it reads in light and dark windows."""
+    return doc('<circle cx="50" cy="50" r="50" fill="#000"/>',
+               glyph("FaThumbsUp", 37, 8, 26),
+               glyph("FaThumbsDown", 37, 66, 26),
+               glyph("FaStepBackward", 9, 39, 22),
+               glyph("FaStepForward", 69, 39, 22))
+
+
+def keys_speed():
+    """Settings, Controls tab: slower and faster, for the A and D keys. A black pill."""
+    return doc('<rect x="0" y="0" width="200" height="100" rx="50" fill="#000"/>',
+               glyph("LuTurtle", 30, 22, 56, stroke=5),
+               glyph("LuRabbit", 114, 22, 56, stroke=5),
+               w=200, h=100)
+
+
 # output name -> (svg, width, height at scale 1)
 def icons():
     big, animal, symbol = 135, 96, 65
@@ -136,6 +154,9 @@ def icons():
         "osd-buffering": (moon_sheet(), MOON_COLS * MOON_CELL,
                           math.ceil(MOON_FRAMES / MOON_COLS) * MOON_CELL),
         "osd-pill": (pill(), 16, 45),
+        # Not OSD: illustrations in the settings dialog, beside play-playlist.png.
+        "keys-arrows": (keys_arrows(), 240, 240),
+        "keys-speed": (keys_speed(), 400, 200),
     }
 
 

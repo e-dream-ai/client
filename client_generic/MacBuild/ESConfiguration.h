@@ -5,9 +5,6 @@
 {
     // IBOutlet NSMatrix* displayMode;
 
-    IBOutlet NSTextField* playerFPS;
-    IBOutlet NSButton* synchronizeVBL;
-    IBOutlet NSButton* blackoutMonitors;
     IBOutlet NSButton* preserveAR;
     IBOutlet NSButton* rotatePortrait;
     IBOutlet NSButton* syphonOutput;
@@ -28,12 +25,6 @@
     IBOutlet NSTextField* emailLabel;
     IBOutlet NSTextField* digitCodeLabel;
 
-    // needs cheking, this definitely changed in modern macOS
-    IBOutlet NSButton* useProxy;
-    IBOutlet NSTextField* proxyHost;
-    IBOutlet NSTextField* proxyLogin;
-    IBOutlet NSSecureTextField* proxyPassword;
-
     //IBOutlet NSMatrix* cacheType;
     //IBOutlet NSFormCell* cacheSize;
     
@@ -47,7 +38,6 @@
     IBOutlet NSTextField* diskErrorText;
     IBOutlet NSTextField* contentFolderErrorText;
     IBOutlet NSButton* useDefaultContentFolderButton;
-    IBOutlet NSButton* debugLog;
 
     IBOutlet NSTextField* membershipText;
 
@@ -60,13 +50,23 @@
     IBOutlet NSImageView* loginStatusImage;
 
 
-    IBOutlet NSTextField* serverLabel;
-    IBOutlet NSTextField* serverField;
 
     IBOutlet NSButton* okButton;
     IBOutlet NSButton* cancelButton;
 
     IBOutlet NSTabView* tabView;
+    // Account tab: "Sign In" above the box, shown only while signed out.
+    __weak IBOutlet NSTextField* signInHeading;
+    // Account tab: holds signInButton at the bottom right of the box. Weaker than the
+    // constraint that puts it on the Code row, until -updateAuthUI raises it for Sign out.
+    __weak IBOutlet NSLayoutConstraint* signOutAtBottom;
+    // Controls tab, left column: filled by -buildKeysHelp.
+    __weak IBOutlet NSView* controlsKeysView;
+    // Controls tab, right column: their words come from ControlsHelpText.h.
+    __weak IBOutlet NSTextField* controlsPlaylistText;
+    __weak IBOutlet NSButton* controlsPlaylistButton;
+    __weak IBOutlet NSTextField* controlsRemoteText;
+    __weak IBOutlet NSButton* controlsRemoteButton;
 
     
     __weak IBOutlet NSButton *installAndUpdateScreensaverButton;

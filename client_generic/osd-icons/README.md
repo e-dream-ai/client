@@ -31,6 +31,11 @@ rather than taken as-is from an icon set (see Sources); edit them directly.
   in peach, so it reads on dark and bright dreams alike. `CBufferingIndicator`
   in `OSD.hpp` hard-codes the frame count and grid; change both together.
 
+- `keys-arrows.png` and `keys-speed.png` are not OSD icons: they illustrate the
+  arrow keys and the A and D keys in the settings dialog's Controls tab (Mac), beside
+  `play-playlist.png`. Peach glyphs on a black disc or pill, so they read in light
+  and dark windows.
+
 Not generated (hand-made, unchanged): `osd-bg-700.png`, `osd-bg-sq.png` (the grey
 panels) and `osd-pill-u.png` (unlit speed dot).
 

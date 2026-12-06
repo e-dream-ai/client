@@ -11,7 +11,9 @@
 #include "storage.h"
 #include "ThemeLinux.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -21,6 +23,7 @@
 #include <imgui.h>
 
 #include "ImGuiKeyFeedLinux.h"
+#include "KeysHelpImGui.inl"
 
 typedef void (*ShowFirstTimeSetupCallback_t)();
 extern void ESSetShowFirstTimeSetupCallback(ShowFirstTimeSetupCallback_t);
@@ -41,6 +44,9 @@ constexpr const char* kUrlPlaylists     = "https://alpha.infinidream.ai/playlist
 // Header 128, then a body of ~294 on the sign-in steps (above the Skip row) and ~326 after.
 constexpr float kDesignWinW = 720.f;
 constexpr float kDesignWinH = 490.f;
+// The closing panel holds the settings' Controls content, taller than the other steps (as on
+// Windows and the Mac).
+constexpr float kClosingExtraH = 40.f;
 constexpr float kLogoDisplay = 96.f;
 constexpr float kLogoInset = 24.f; // from the top and left edges
 constexpr float kHeaderToBody = 8.f;
@@ -69,19 +75,17 @@ constexpr float kCodeErrorGap      = 10.f;  // field to the error
 constexpr float kCodeErrorH        = 34.f;  // kept for the error, shown or not
 constexpr float kCodeStartOverW    = 120.f;
 
-// The closing panel, as on Windows: "All set" with two tips side by side, then Dream on!.
+// The closing panel, as on Windows: the settings' Controls content (the keyboard help, the
+// playlist browser and the web remote), then Dream on!.
 constexpr float kThanksPanelW      = 667.f;
 constexpr float kThanksOuterPad    = 20.f;
 constexpr float kThanksColGap      = 20.f;
-constexpr float kThanksTitleTop    = 2.f;
-constexpr float kThanksTitleToGrid = 8.f;
-constexpr float kThanksTextToBtn   = 14.f;  // gap from the taller top-row copy to its button
 constexpr float kThanksCellPad     = 6.f;
 constexpr float kThanksImgTop      = 10.f;
 constexpr float kThanksImgTrail    = 6.f;
 constexpr float kThanksTextImgGap  = 12.f;
 constexpr float kThanksPlaylistImg = 52.f;
-constexpr float kThanksBtnBottom   = 14.f; // matches kThanksTextToBtn above the buttons
+constexpr float kThanksBtnBottom   = 14.f; // gap below the tips buttons, to the end of their part
 constexpr float kThanksDreamOnGap  = 24.f; // from the tips row to Dream on!
 constexpr float kThanksBottomPad   = 4.f;
 constexpr float kThanksOpenRemoteBtnW   = 186.f;
@@ -89,7 +93,7 @@ constexpr float kThanksOpenPlaylistBtnW = 224.f;
 constexpr float kThanksTipsBtnH    = 28.f;
 constexpr float kThanksDreamOnW    = 120.f;
 constexpr float kUiTextSize         = 20.f; // design-space baseline; always used as S(kUiTextSize)
-constexpr float kThanksCopyFontSize = kUiTextSize;
+constexpr float kThanksCopyFontSize = 17.f; // as on Windows: the keyboard help is a lot of text
 constexpr float kThanksBtnFontSize  = kUiTextSize;
 
 static constexpr ImVec4 kMacInputBorderFocus(0.f, 0.478f, 1.f, 1.f);
@@ -157,6 +161,27 @@ static void PopAccentButtonColors()
     ImGui::PopStyleColor(5);
 }
 
+/// The code step's prompt: names the address the code went to, on a line of its own, so a
+/// typo shows. An address wider than maxW (in the current font) ends in "...", to stay on one line.
+static std::string CodePromptText(const char* email, float maxW)
+{
+    std::string line(email);
+    if (line.empty())
+        return "Enter the 6-digit, one-time code we sent to your email";
+    if (ImGui::CalcTextSize(line.c_str()).x > maxW)
+    {
+        while (!line.empty() && ImGui::CalcTextSize((line + "...").c_str()).x > maxW)
+        {
+            // Drop one whole UTF-8 character: its continuation bytes, then its lead byte.
+            while (line.size() > 1 && (static_cast<unsigned char>(line.back()) & 0xC0) == 0x80)
+                line.pop_back();
+            line.pop_back();
+        }
+        line += "...";
+    }
+    return "Enter the 6-digit, one-time code we sent to\n" + line;
+}
+
 /// Return pressed for a panel's default button. Not while keyboard navigation has another
 /// control highlighted (Return activates that one), and not on key repeat.
 static bool DefaultButtonEnterPressed()
@@ -200,6 +225,29 @@ static int FilterDigitsOnly(ImGuiInputTextCallbackData* data)
         data->BufDirty  = true;
         return 0;
     }
+    return 0;
+}
+
+// The six-box code field (the code step): the hidden text field's cursor and selection, read
+// each frame so the boxes can show them, and the cursor position a click on a box asks for,
+// held while the button is down so a drag doesn't move it by the hidden text's own layout.
+static int g_otpCursor   = 0;
+static int g_otpSelStart = 0;
+static int g_otpSelEnd   = 0;
+static int g_otpClickPos = -1;
+
+static int OtpFieldCallback(ImGuiInputTextCallbackData* data)
+{
+    if (data->EventFlag != ImGuiInputTextFlags_CallbackAlways)
+        return FilterDigitsOnly(data);
+    if (g_otpClickPos >= 0)
+    {
+        const int pos = (std::min)(g_otpClickPos, data->BufTextLen);
+        data->CursorPos = data->SelectionStart = data->SelectionEnd = pos;
+    }
+    g_otpCursor   = data->CursorPos;
+    g_otpSelStart = (std::min)(data->SelectionStart, data->SelectionEnd);
+    g_otpSelEnd   = (std::max)(data->SelectionStart, data->SelectionEnd);
     return 0;
 }
 
@@ -456,7 +504,9 @@ static void PollWorkerResults()
         {
             const AuthDialogContent dlg = BuildValidateFailureDialog(g_validateResult);
             ShowAuthWarning(dlg);
-            g_codeBuf[0] = '\0';
+            // The digits stay, to be corrected or deleted, and the field takes the focus
+            // back (Return gave it up).
+            g_focusedStep = -1;
         }
     }
 }
@@ -491,7 +541,7 @@ static void DrawWizard()
     const ImVec2 dialogPadding = ImGui::GetStyle().WindowPadding;
 
     const ImVec2 panelSize((std::min)(S(kDesignWinW), display.x),
-                           (std::min)(S(kDesignWinH), display.y));
+                           (std::min)(S(kDesignWinH + (g_wizardStep >= 2 ? kClosingExtraH : 0.f)), display.y));
     float panelX = (display.x - panelSize.x) * 0.5f;
     float panelY = (display.y - panelSize.y) * 0.5f;
     panelX = (std::max)(0.f, panelX);
@@ -597,13 +647,15 @@ static void DrawWizard()
         const float sendBtnH    = S(36.f);
         ImVec2 sendBtnMin = ImGui::GetCursorScreenPos();
 
-        ImGui::PushStyleColor(ImGuiCol_Button,        kMacAccentBtn);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kMacAccentBtnHov);
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive,  kMacAccentBtnAct);
-        ImGui::PushStyleColor(ImGuiCol_Border,        kMacAccentBtnBorder);
-        ImGui::PushStyleColor(ImGuiCol_Text,          ImVec4(1.f, 1.f, 1.f, 1.f));
+        // Accent (default) button once the field holds a valid email, as on macOS; a plain,
+        // disabled one until then.
+        const bool canSend = busy || IsLikelyEmail(g_emailBuf);
+        if (canSend) PushAccentButtonColors();
+        else         ImGui::BeginDisabled();
         const bool clicked = ImGui::Button("##send_code_btn", ImVec2(S(kEmailSendBtnW), sendBtnH));
-        ImGui::PopStyleColor(5);
+        const ImU32 sendBtnTextCol = ImGui::GetColorU32(ImGuiCol_Text);
+        if (canSend) PopAccentButtonColors();
+        else         ImGui::EndDisabled();
 
         if (!busy && (clicked || emailEnter))
         {
@@ -645,9 +697,7 @@ static void DrawWizard()
             const ImVec2 ts = btnFnt->CalcTextSizeA(btnFntSz, FLT_MAX, 0.f, sendBtnText);
             const ImVec2 textPos(sendBtnMin.x + (S(kEmailSendBtnW) - ts.x) * 0.5f,
                                  sendBtnMin.y + (sendBtnH - ts.y) * 0.5f);
-            ImGui::GetWindowDrawList()->AddText(
-                btnFnt, btnFntSz, textPos,
-                ImGui::ColorConvertFloat4ToU32(ImVec4(1.f, 1.f, 1.f, 1.f)), sendBtnText);
+            ImGui::GetWindowDrawList()->AddText(btnFnt, btnFntSz, textPos, sendBtnTextCol, sendBtnText);
         }
 
         ImGui::SetCursorPos(ImVec2((S(kEmailStepPanelW) - S(kEmailCreateAccountW)) * 0.5f,
@@ -675,9 +725,7 @@ static void DrawWizard()
 
         ImGui::SetCursorPos(ImVec2(S(kEmailPromptL), S(kCodeInstrOffsetY)));
         if (g_fontTitle) ImGui::PushFont(g_fontTitle);
-        ImGui::PushTextWrapPos(S(kCodeStepPanelW) - S(kEmailPromptL));
-        ImGui::TextUnformatted("Check your email for a one-time code, and enter it below.");
-        ImGui::PopTextWrapPos();
+        ImGui::TextUnformatted(CodePromptText(g_emailBuf, S(kCodeStepPanelW) - 2.f * S(kEmailPromptL)).c_str());
         if (g_fontTitle) ImGui::PopFont();
         const float rowY = ImGui::GetCursorPosY() + S(kCodePromptToRow);
 
@@ -687,30 +735,107 @@ static void DrawWizard()
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(10.f), S(10.f)));
         if (g_fontOtp) ImGui::PushFont(g_fontOtp);
 
-        const float otpTextW  = ImGui::CalcTextSize("000000").x;
-        const float otpInputW = otpTextW + ImGui::GetStyle().FramePadding.x * 2.f;
+        // Six boxes, one per digit, as on macOS (CodeStepViewController's OTPCodeField) and
+        // Windows. An ordinary text field, drawn invisible, lies over them and takes the
+        // typing, pasting and focus; the boxes show its digits.
+        constexpr int kOtpDigits = 6;
+        const float otpBoxW   = ImGui::CalcTextSize("0").x + S(20.f);
+        const float otpBoxGap = S(8.f);
+        const float otpInputW = kOtpDigits * otpBoxW + (kOtpDigits - 1) * otpBoxGap;
         const float otpInputH = ImGui::GetFrameHeight();
         const float rowX = (S(kCodeStepPanelW) - (otpInputW + S(kCodeRowGap) + S(kCodeVerifyW))) * 0.5f;
         ImGui::SetCursorPos(ImVec2(rowX, rowY));
         ImGui::PushItemWidth(otpInputW);
         bool otpEnter = false;
         {
-            ImGui::PushStyleColor(ImGuiCol_Border,
-                                  g_otpFieldBorderActive ? kMacInputBorderFocus
-                                  : g_sheetIsDark          ? kMacInputBorderIdleDark
-                                                           : kMacInputBorderIdle);
+            const ImU32 boxFill = ImGui::GetColorU32(ImGuiCol_FrameBg);
+            const ImU32 boxBorderIdle =
+                ImGui::ColorConvertFloat4ToU32(g_sheetIsDark ? kMacInputBorderIdleDark : kMacInputBorderIdle);
+            const ImU32 boxBorderFocus = ImGui::ColorConvertFloat4ToU32(kMacInputBorderFocus);
+            const ImU32 digitCol = ImGui::GetColorU32(ImGuiCol_Text);
+            const ImU32 selectionFill = ImGui::ColorConvertFloat4ToU32(
+                ImVec4(kMacInputBorderFocus.x, kMacInputBorderFocus.y, kMacInputBorderFocus.z, 0.35f));
+            const int typed = static_cast<int>((std::min)(std::strlen(g_codeBuf), static_cast<size_t>(kOtpDigits)));
+            const float pitch = otpBoxW + otpBoxGap;
+
+            // A click on the boxes puts the cursor at the nearest boundary between digits: the
+            // left half of a box before its digit, the right half after it. Held while the
+            // button is down, so a drag doesn't move it by the hidden text's own layout.
+            const ImVec2 fieldMin = ImGui::GetCursorScreenPos();
+            const ImVec2 mouse = ImGui::GetIO().MousePos;
+            const bool overField = mouse.x >= fieldMin.x && mouse.x < fieldMin.x + otpInputW &&
+                                   mouse.y >= fieldMin.y && mouse.y < fieldMin.y + otpInputH;
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && overField && ImGui::IsWindowHovered())
+            {
+                const int pos = static_cast<int>(std::floor((mouse.x - fieldMin.x + otpBoxGap * 0.5f) / pitch + 0.5f));
+                g_otpClickPos = (std::max)(0, (std::min)(pos, typed));
+            }
+            else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+                g_otpClickPos = -1;
+
+            // The text field itself is invisible, including the outline keyboard focus draws.
+            const ImVec4 clear(0.f, 0.f, 0.f, 0.f);
+            for (ImGuiCol c : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_Border,
+                               ImGuiCol_Text, ImGuiCol_TextSelectedBg, ImGuiCol_InputTextCursor, ImGuiCol_NavCursor})
+                ImGui::PushStyleColor(c, clear);
             if (g_focusedStep != 1)
             {
                 ImGui::SetKeyboardFocusHere();
                 g_focusedStep = 1;
             }
-            otpEnter = ImGui::InputTextWithHint("##otp", "000000", g_codeBuf, sizeof g_codeBuf,
+            // CallbackAlways reads and sets the cursor (OtpFieldCallback).
+            otpEnter = ImGui::InputTextWithHint("##otp", "", g_codeBuf, sizeof g_codeBuf,
                                                 ImGuiInputTextFlags_CallbackCharFilter |
                                                     ImGuiInputTextFlags_CallbackEdit |
+                                                    ImGuiInputTextFlags_CallbackAlways |
                                                     ImGuiInputTextFlags_EnterReturnsTrue,
-                                                FilterDigitsOnly);
-            ImGui::PopStyleColor();
-            g_otpFieldBorderActive = ImGui::IsItemActive() || ImGui::IsItemFocused();
+                                                OtpFieldCallback);
+            ImGui::PopStyleColor(8);
+            g_otpFieldBorderActive = ImGui::IsItemActive();
+
+            // The boxes, showing the field's digits, cursor and selection. The box the cursor is
+            // in is outlined in the accent color: the box of the digit after the cursor, or the
+            // last box once all six are in.
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            // Again: typing in the field may have changed it.
+            const int shown = static_cast<int>((std::min)(std::strlen(g_codeBuf), static_cast<size_t>(kOtpDigits)));
+            const int cursor = g_otpFieldBorderActive ? (std::min)(g_otpCursor, shown) : shown;
+            const bool hasSelection = g_otpFieldBorderActive && g_otpSelEnd > g_otpSelStart;
+            const int cursorBox = (std::min)(cursor, kOtpDigits - 1);
+            const float rounding = S(6.f);
+            const float caretH = ImGui::GetFontSize();
+            const bool caretOn = g_otpFieldBorderActive && !hasSelection && std::fmod(ImGui::GetTime(), 1.0) < 0.5;
+            for (int i = 0; i < kOtpDigits; i++)
+            {
+                const ImVec2 boxMin(fieldMin.x + i * pitch, fieldMin.y);
+                const ImVec2 boxMax(boxMin.x + otpBoxW, boxMin.y + otpInputH);
+                const bool isCurrent = g_otpFieldBorderActive && !hasSelection && i == cursorBox;
+                const bool selected = hasSelection && i >= g_otpSelStart && i < g_otpSelEnd;
+                dl->AddRectFilled(boxMin, boxMax, selected ? selectionFill : boxFill, rounding);
+                dl->AddRect(boxMin, boxMax, isCurrent ? boxBorderFocus : boxBorderIdle, rounding, 0,
+                            isCurrent ? S(2.f) : S(1.f));
+
+                float digitLeft = boxMin.x + otpBoxW * 0.5f;
+                float digitRight = digitLeft;
+                if (i < shown)
+                {
+                    const char* digit = g_codeBuf + i;
+                    const ImVec2 ds = ImGui::CalcTextSize(digit, digit + 1);
+                    digitLeft = boxMin.x + (otpBoxW - ds.x) * 0.5f;
+                    digitRight = digitLeft + ds.x;
+                    dl->AddText(ImVec2(digitLeft, boxMin.y + (otpInputH - ds.y) * 0.5f), digitCol, digit, digit + 1);
+                }
+                if (caretOn && i == cursorBox)
+                {
+                    // Before the box's digit; in the middle of an empty box; after the last
+                    // digit once all six are in.
+                    const float cx = (cursor == kOtpDigits) ? digitRight + S(2.f)
+                                     : (i < shown)          ? digitLeft - S(2.f)
+                                                            : digitLeft;
+                    dl->AddLine(ImVec2(cx, boxMin.y + (otpInputH - caretH) * 0.5f),
+                                ImVec2(cx, boxMin.y + (otpInputH + caretH) * 0.5f), digitCol, S(1.5f));
+                }
+            }
         }
         if (g_fontOtp) ImGui::PopFont();
         ImGui::PopStyleVar();
@@ -770,7 +895,9 @@ static void DrawWizard()
 
         ImGui::EndChild(); // codeStep
     }
-    // ---- Step 2: Signed in: two tips side by side, and Dream on! ------------
+    // ---- Step 2: Signed in: the closing panel -------------------------------
+    // What the settings' Controls tab shows, as on Windows and the Mac: the keyboard help on
+    // the left, the playlist browser top right and the web remote below it; then Dream on!.
     else
     {
         g_emailFieldBorderActive = false;
@@ -782,122 +909,107 @@ static void DrawWizard()
 
         const float innerW = panelW - 2.f * S(kThanksOuterPad);
         const float colW   = (innerW - S(kThanksColGap)) * 0.5f;
-        const ImGuiWindowFlags cellFlags = ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
-                                           ImGuiWindowFlags_NoScrollWithMouse;
-
-        if (g_fontTitle) ImGui::PushFont(g_fontTitle);
-        const char* tipsTitle = "All set! Quick tips:";
-        const ImVec2 tipsTs   = ImGui::CalcTextSize(tipsTitle);
-        if (g_fontTitle) ImGui::PopFont();
-
-        // Size the row to its copy: both buttons sit a fixed gap below the taller cell,
-        // rather than pinned to the bottom of a fixed-height row (too much space above them).
-        static const char kTlCopy[] =
-            "Use the A and D keys to adjust the speed of playback. Press F1 to see more keyboard "
-            "controls. You can also interact with the remote control from a web browser:";
-        static const char kTrCopy[] =
-            "Change your dreams by selecting a playlist from the browser. Click the button on a "
-            "thumbnail to start that playlist.";
+        const float leftX  = S(kThanksOuterPad);
+        const float rightX = leftX + colW + S(kThanksColGap);
+        const float sectionGap = S(8.f); // between the right column's two parts and the line between them
+        const ImU32 sepU32 = ImGui::ColorConvertFloat4ToU32(ImGui::GetStyle().Colors[ImGuiCol_Border]);
+        const ImGuiWindowFlags panelFlags = ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
+                                            ImGuiWindowFlags_NoScrollWithMouse;
+        // DialogImage picks a mip no smaller than the size given in both directions, so pass
+        // each picture's shorter side.
+        const ImTextureID arrowsTex    = DialogImage("keys-arrows.png", S(84.f));
+        const ImTextureID speedTex     = DialogImage("keys-speed.png", S(48.f));
         const ImTextureID playlistIcon = DialogImage("play-playlist.png", S(kThanksPlaylistImg));
-        const float tlWrapW = colW - 2.f * S(kThanksCellPad);
-        const float trWrapW = playlistIcon != ImTextureID_Invalid
-                                  ? colW - S(kThanksCellPad) - S(kThanksTextImgGap) - S(kThanksPlaylistImg) - S(kThanksImgTrail)
-                                  : tlWrapW;
+        const bool showPlaylistImg = playlistIcon != ImTextureID_Invalid;
+
+        const char* const kPlaylistCopy = ControlsHelp::kPlaylistText;
+        const char* const kRemoteCopy = ControlsHelp::kRemoteText;
+        const float keysW = colW - 2.f * S(kThanksCellPad);
+        const float remoteWrapW = colW - 2.f * S(kThanksCellPad);
+        const float playlistWrapW = showPlaylistImg
+                                        ? colW - S(kThanksCellPad) - S(kThanksTextImgGap) - S(kThanksPlaylistImg) - S(kThanksImgTrail)
+                                        : remoteWrapW;
+
+        // Measure: each column is as tall as its content, and both as tall as the taller.
         if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
-        float topContentBottom = (std::max)(
-            S(kThanksCellPad) + ImGui::CalcTextSize(kTlCopy, nullptr, false, tlWrapW).y,
-            S(kThanksCellPad) + ImGui::CalcTextSize(kTrCopy, nullptr, false, trWrapW).y);
+        const float keysH = DrawKeysHelp(nullptr, ImVec2(0.f, 0.f), keysW, g_uiScale, arrowsTex, speedTex, false);
+        const float playlistTextH = ImGui::CalcTextSize(kPlaylistCopy, nullptr, false, playlistWrapW).y;
+        const float remoteTextH   = ImGui::CalcTextSize(kRemoteCopy, nullptr, false, remoteWrapW).y;
         if (g_fontThanksCopy) ImGui::PopFont();
-        if (playlistIcon != ImTextureID_Invalid)
-            topContentBottom = (std::max)(topContentBottom, S(kThanksImgTop) + S(kThanksPlaylistImg));
-        const float topBtnY = topContentBottom + S(kThanksTextToBtn);
-        const float rowTopH = topBtnY + S(kThanksTipsBtnH) + S(kThanksBtnBottom);
+        float playlistContentH = S(kThanksCellPad) + playlistTextH;
+        if (showPlaylistImg)
+            playlistContentH = (std::max)(playlistContentH, S(kThanksImgTop) + S(kThanksPlaylistImg));
+        const float textToButton = S(12.f);
+        const float playlistBtnY = playlistContentH + textToButton;
+        const float playlistH    = playlistBtnY + S(kThanksTipsBtnH) + S(kThanksBtnBottom);
+        const float remoteMinH   = S(kThanksCellPad) + remoteTextH + textToButton + S(kThanksTipsBtnH) +
+                                   S(kThanksBtnBottom);
+        const float columnH = (std::max)(2.f * S(kThanksCellPad) + keysH,
+                                         playlistH + 2.f * sectionGap + 1.f + remoteMinH);
 
-        // The top gap, the title and the gap under it are items, each followed by ItemSpacing.
-        const float panelH = S(kThanksTitleTop) + tipsTs.y + S(kThanksTitleToGrid) +
-                             3.f * ImGui::GetStyle().ItemSpacing.y + rowTopH + S(kThanksDreamOnGap) +
-                             S(kThanksTipsBtnH) + S(kThanksBottomPad);
-
+        const float panelH = columnH + S(kThanksDreamOnGap) + S(kThanksTipsBtnH) + S(kThanksBottomPad);
         const float topPad = (bodyAvail.y - panelH) * 0.5f;
         if (topPad > 0.f) ImGui::Dummy(ImVec2(0.f, topPad));
         if (centerPad > 0.f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + centerPad);
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
-        ImGui::BeginChild("tipsPanel", ImVec2(panelW, panelH), ImGuiChildFlags_None, cellFlags);
+        ImGui::BeginChild("tipsPanel", ImVec2(panelW, panelH), ImGuiChildFlags_None, panelFlags);
+        ImDrawList*  panelDl  = ImGui::GetWindowDrawList();
+        const ImVec2 panelPos = ImGui::GetWindowPos();
 
-        ImGui::Dummy(ImVec2(0.f, S(kThanksTitleTop)));
-        if (g_fontTitle) ImGui::PushFont(g_fontTitle);
-        {
-            const float tipX = (panelW - tipsTs.x) * 0.5f;
-            if (tipX > 0.f) ImGui::SetCursorPosX(tipX);
-            ImGui::TextUnformatted(tipsTitle);
-        }
-        if (g_fontTitle) ImGui::PopFont();
-        ImGui::Dummy(ImVec2(0.f, S(kThanksTitleToGrid)));
-
-        const float    yTop    = ImGui::GetCursorPosY();
-        ImDrawList*    panelDl = ImGui::GetWindowDrawList();
-        const ImU32    sepU32  = ImGui::ColorConvertFloat4ToU32(ImGui::GetStyle().Colors[ImGuiCol_Border]);
-
-        // Left cell
-        ImGui::SetCursorPos(ImVec2(S(kThanksOuterPad), yTop));
-        ImGui::BeginChild("tl", ImVec2(colW, rowTopH), ImGuiChildFlags_None, cellFlags);
-        {
-            if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
-            ImGui::SetCursorPos(ImVec2(S(kThanksCellPad), S(kThanksCellPad)));
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + tlWrapW);
-            ImGui::TextWrapped("%s", kTlCopy);
-            ImGui::PopTextWrapPos();
-            if (g_fontThanksCopy) ImGui::PopFont();
-
-            ImGui::SetCursorPos(ImVec2((colW - S(kThanksOpenRemoteBtnW)) * 0.5f, topBtnY));
+        // A button of the right column, centred in it at y.
+        const auto tipButton = [&](const char* label, float w, float y) {
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
             if (g_fontThanksBtn) ImGui::PushFont(g_fontThanksBtn);
-            const bool openRemote =
-                ImGui::Button("Open web remote", ImVec2(S(kThanksOpenRemoteBtnW), S(kThanksTipsBtnH)));
+            ImGui::SetCursorPos(ImVec2(rightX + (colW - S(w)) * 0.5f, y));
+            const bool clicked = ImGui::Button(label, ImVec2(S(w), S(kThanksTipsBtnH)));
             if (g_fontThanksBtn) ImGui::PopFont();
             ImGui::PopStyleVar();
-            if (openRemote) PlatformUtils::OpenURLExternally(kUrlWebRemote);
-        }
-        ImGui::EndChild();
-        const ImVec2 tlRectMin = ImGui::GetItemRectMin();
-        const ImVec2 tlRectMax = ImGui::GetItemRectMax();
+            return clicked;
+        };
 
-        // Right cell
-        ImGui::SetCursorPos(ImVec2(S(kThanksOuterPad) + colW + S(kThanksColGap), yTop));
-        ImGui::BeginChild("tr", ImVec2(colW, rowTopH), ImGuiChildFlags_None, cellFlags);
+        if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
+
+        // Left: the keyboard help.
+        DrawKeysHelp(panelDl, ImVec2(panelPos.x + leftX + S(kThanksCellPad), panelPos.y + S(kThanksCellPad)),
+                     keysW, g_uiScale, arrowsTex, speedTex);
+
+        // Right, top: the playlist browser, its picture beside the text.
+        ImGui::SetCursorPos(ImVec2(rightX + S(kThanksCellPad), S(kThanksCellPad)));
+        ImGui::PushTextWrapPos(rightX + S(kThanksCellPad) + playlistWrapW);
+        ImGui::TextWrapped("%s", kPlaylistCopy);
+        ImGui::PopTextWrapPos();
+        if (showPlaylistImg)
         {
-            if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
-            ImGui::SetCursorPos(ImVec2(S(kThanksCellPad), S(kThanksCellPad)));
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + trWrapW);
-            ImGui::TextWrapped("%s", kTrCopy);
-            ImGui::PopTextWrapPos();
-            if (g_fontThanksCopy) ImGui::PopFont();
-
-            if (playlistIcon != ImTextureID_Invalid)
-            {
-                ImGui::SetCursorPos(ImVec2(colW - S(kThanksImgTrail) - S(kThanksPlaylistImg), S(kThanksImgTop)));
-                ImGui::Image(playlistIcon, ImVec2(S(kThanksPlaylistImg), S(kThanksPlaylistImg)));
-            }
-
-            ImGui::SetCursorPos(ImVec2((colW - S(kThanksOpenPlaylistBtnW)) * 0.5f, topBtnY));
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
-            if (g_fontThanksBtn) ImGui::PushFont(g_fontThanksBtn);
-            const bool openPl =
-                ImGui::Button("Open playlist browser", ImVec2(S(kThanksOpenPlaylistBtnW), S(kThanksTipsBtnH)));
-            if (g_fontThanksBtn) ImGui::PopFont();
-            ImGui::PopStyleVar();
-            if (openPl) PlatformUtils::OpenURLExternally(kUrlPlaylists);
+            const ImVec2 imgMin(panelPos.x + rightX + colW - S(kThanksImgTrail) - S(kThanksPlaylistImg),
+                                panelPos.y + S(kThanksImgTop));
+            panelDl->AddImage(playlistIcon, imgMin,
+                              ImVec2(imgMin.x + S(kThanksPlaylistImg), imgMin.y + S(kThanksPlaylistImg)));
         }
-        ImGui::EndChild();
 
-        // Vertical separator between the cells
-        const float vSepX = tlRectMax.x + S(kThanksColGap) * 0.5f;
-        panelDl->AddRectFilled(ImVec2(vSepX, tlRectMin.y),
-                               ImVec2(vSepX + 1.f, tlRectMin.y + rowTopH), sepU32);
+        // Right, below a line: the web remote, its button at the bottom of the column.
+        const float lineY   = playlistH + sectionGap;
+        const float remoteY = lineY + 1.f + sectionGap;
+        ImGui::SetCursorPos(ImVec2(rightX + S(kThanksCellPad), remoteY + S(kThanksCellPad)));
+        ImGui::PushTextWrapPos(rightX + S(kThanksCellPad) + remoteWrapW);
+        ImGui::TextWrapped("%s", kRemoteCopy);
+        ImGui::PopTextWrapPos();
+
+        if (g_fontThanksCopy) ImGui::PopFont();
+
+        if (tipButton(ControlsHelp::kPlaylistButton, kThanksOpenPlaylistBtnW, playlistBtnY))
+            PlatformUtils::OpenURLExternally(kUrlPlaylists);
+        if (tipButton(ControlsHelp::kRemoteButton, kThanksOpenRemoteBtnW, columnH - S(kThanksBtnBottom) - S(kThanksTipsBtnH)))
+            PlatformUtils::OpenURLExternally(kUrlWebRemote);
+
+        // The lines: between the columns, and across the right one.
+        const float vSepX = panelPos.x + leftX + colW + S(kThanksColGap) * 0.5f;
+        panelDl->AddRectFilled(ImVec2(vSepX, panelPos.y), ImVec2(vSepX + 1.f, panelPos.y + columnH), sepU32);
+        panelDl->AddRectFilled(ImVec2(panelPos.x + rightX, panelPos.y + lineY),
+                               ImVec2(panelPos.x + rightX + colW, panelPos.y + lineY + 1.f), sepU32);
 
         // Dream on!: the default (accent) button; Return triggers it. Closes the wizard.
-        ImGui::SetCursorPos(ImVec2((panelW - S(kThanksDreamOnW)) * 0.5f, yTop + rowTopH + S(kThanksDreamOnGap)));
+        ImGui::SetCursorPos(ImVec2((panelW - S(kThanksDreamOnW)) * 0.5f, columnH + S(kThanksDreamOnGap)));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
         PushAccentButtonColors();
         if (g_fontThanksBtn) ImGui::PushFont(g_fontThanksBtn);
@@ -1004,7 +1116,7 @@ void FirstTimeSetupVulkan_DrawIfNeeded()
         // its contents spilling out, putting the skip footer over the email field.
         const ImVec2 display = ImGui::GetIO().DisplaySize;
         if (display.x > 0.f && display.y > 0.f)
-            g_uiScale = (std::min)(g_uiScale, (std::min)(display.x / kDesignWinW, display.y / kDesignWinH));
+            g_uiScale = (std::min)(g_uiScale, (std::min)(display.x / kDesignWinW, display.y / (kDesignWinH + kClosingExtraH)));
 
         // Load wizard fonts into the shared atlas on first show.
         // ImGui_ImplVulkan_NewFrame() handles re-uploading the atlas automatically.
@@ -1012,6 +1124,17 @@ void FirstTimeSetupVulkan_DrawIfNeeded()
 
         // Save current style and apply wizard sheet style.
         // (Restored in the same call via PushStyleVar/Color inside DrawWizard.)
+        // Start from ImGui's own sizes each time: ScaleAllSizes multiplies what is there, so
+        // without this the padding grew by the UI scale on every open, and the settings dialog's
+        // (padding, spacing) carried over into this one. Font sizing is kept.
+        {
+            ImGuiStyle& style = ImGui::GetStyle();
+            ImGuiStyle fresh;
+            fresh.FontSizeBase = style.FontSizeBase;
+            fresh.FontScaleMain = style.FontScaleMain;
+            fresh.FontScaleDpi = style.FontScaleDpi;
+            style = fresh;
+        }
         ApplySheetColors(ThemeLinux::IsDark());
         ApplySheetStyle();
         ImGui::GetStyle().ScaleAllSizes(g_uiScale);

@@ -27,6 +27,7 @@ REPO = os.path.dirname(CLIENT_GENERIC)
 SIO = os.path.join(CLIENT_GENERIC, "Networking", "sio")
 STUB = os.path.join(HERE, "stub")
 PORT = 8766
+PROXY_PORT = 8767
 SYSTEM = platform.system()
 
 
@@ -129,13 +130,13 @@ def server_python():
     sys.exit(f"mock server venv not found at {venv}; see tests/mock-server/README.md")
 
 
-def wait_for_port(server, timeout=10):
+def wait_for_port(server, timeout=10, port=PORT):
     deadline = time.time() + timeout
     while time.time() < deadline:
         if server.poll() is not None:
             return False
         try:
-            socket.create_connection(("127.0.0.1", PORT), timeout=0.5).close()
+            socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
             return True
         except OSError:
             time.sleep(0.1)
@@ -146,11 +147,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("iterations", nargs="?", type=int, default=200)
     parser.add_argument("--scenarios", nargs="+",
-                        default=os.environ.get("SCENARIOS", "close reconnect watchdog").split())
+                        default=os.environ.get("SCENARIOS", "close reconnect watchdog proxy").split())
     args = parser.parse_args()
 
     work = tempfile.mkdtemp(prefix="sio-teardown.")
     server = None
+    proxy = None
     try:
         make_certs(work)
         exe, env = build(work)
@@ -170,14 +172,34 @@ def main():
         env["SSL_CERT_FILE"] = os.path.join(work, "ca.pem")
         env["ASAN_OPTIONS"] = "halt_on_error=1:detect_leaks=0"
         for scenario in args.scenarios:
+            if scenario == "proxy":
+                # The `close` scenario again, through proxy.py (HTTP CONNECT), which
+                # records each tunnel it opens: every connection must be one of them.
+                count_file = os.path.join(work, "tunnels.txt")
+                proxy = subprocess.Popen(
+                    [server_python(), os.path.join(HERE, "proxy.py"), "--port", str(PROXY_PORT),
+                     "--count-file", count_file],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if not wait_for_port(proxy, port=PROXY_PORT):
+                    sys.exit("proxy.py did not start")
+                iterations = min(args.iterations, 50)
+                proxied = dict(env, SIO_PROXY=f"127.0.0.1:{PROXY_PORT}")
+                if subprocess.run([exe, str(PORT), "close", str(iterations)], env=proxied).returncode != 0:
+                    sys.exit("FAIL: proxy")
+                tunnels = len(open(count_file).readlines()) if os.path.exists(count_file) else 0
+                if tunnels < iterations:
+                    sys.exit(f"FAIL: proxy: {tunnels} tunnels for {iterations} connections")
+                print(f"PASS proxy: {tunnels} tunnels for {iterations} connections")
+                continue
             for flood in ([], ["flood"]):
                 cmd = [exe, str(PORT), scenario, str(args.iterations), *flood]
                 if subprocess.run(cmd, env=env).returncode != 0:
                     sys.exit(f"FAIL: {scenario} {' '.join(flood)}".rstrip())
     finally:
-        if server:
-            server.terminate()
-            server.wait()
+        for process in (proxy, server):
+            if process:
+                process.terminate()
+                process.wait()
         shutil.rmtree(work, ignore_errors=True)
 
 

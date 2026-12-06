@@ -17,6 +17,7 @@
 #include "ThemeLinux.h"
 #include "Log.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cmath>
@@ -128,7 +129,6 @@ char g_statusBuf[256]            = {};
 char g_errorPopupMessage[512]    = {};
 std::string g_versionText;
 
-double g_playerFps      = 23.0;
 bool   g_preserveAR     = false;
 bool   g_rotatePortrait = false;
 
@@ -136,12 +136,6 @@ char g_contentDirBuf[512] = {};
 bool g_unlimitedCache     = false;
 int  g_cacheSizeGb        = 10;
 
-bool g_useProxy              = false;
-char g_proxyHostBuf[512]     = {};
-char g_proxyLoginBuf[256]    = {};
-char g_proxyPasswordBuf[256] = {};
-bool g_debugLog              = false;
-char g_serverBuf[512]        = {};
 
 // ---------------------------------------------------------------------------
 // Font loading
@@ -265,14 +259,24 @@ static const char* GetClipboardText(void*)
 // Tab draw functions
 // ---------------------------------------------------------------------------
 
+// Extra dialog height: what the tab drawn this frame wants, and what the dialog was given
+// (last frame's want). See DrawSettingsDialog.
+static float g_tabWantsExtraHeight = 0.f;
+static float g_tabExtraHeight = 0.f;
+
 static void DrawAccountTab()
 {
     #include "SettingsDialogVulkan/SettingsDialogVulkan.TabAccount.inl"
 }
 
+#include "KeysHelpImGui.inl"
+
 static void DrawControlsTab()
 {
+    // This tab has the most text: it is set 15% smaller than the rest of the dialog.
+    ImGui::PushFont(nullptr, ImGui::GetFontSize() * 0.85f);
     #include "SettingsDialogVulkan/SettingsDialogVulkan.TabControls.inl"
+    ImGui::PopFont();
 }
 
 static void DrawDiskTab()
@@ -285,10 +289,6 @@ static void DrawDisplayTab()
     #include "SettingsDialogVulkan/SettingsDialogVulkan.TabDisplay.inl"
 }
 
-static void DrawAdvancedTab()
-{
-    #include "SettingsDialogVulkan/SettingsDialogVulkan.TabAdvanced.inl"
-}
 
 // ---------------------------------------------------------------------------
 // Dialog layout
@@ -296,10 +296,14 @@ static void DrawAdvancedTab()
 
 static void DrawSettingsDialog(float viewportW, float viewportH)
 {
+    // Height the open tab asked for beyond the design's, as of the last frame: the Disk tab
+    // does when its red lines wrap and no longer fit.
+    const float extraHeight = g_tabExtraHeight;
+    g_tabWantsExtraHeight = 0.f;
     // The version line goes under the buttons, in its own row, as on Windows.
     const float versionLineHeight = kVersionLineHeight * g_uiScale;
-    const float targetWidth  = S(541.f);
-    const float targetHeight = S(450.f) + versionLineHeight;
+    const float targetWidth  = S(595.f);
+    const float targetHeight = S(450.f) + versionLineHeight + extraHeight;
     const float windowWidth  = (viewportW > (targetWidth + S(64.f))) ? targetWidth : (viewportW - S(32.f));
     const float windowHeight = (viewportH > (targetHeight + S(64.f))) ? targetHeight : (viewportH - S(32.f));
     const ImVec2 windowSize((windowWidth < S(460.f)) ? S(460.f) : windowWidth,
@@ -335,7 +339,10 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
     {
         const float buttonRowHeight = S(44.f);
         const float footerHeight    = buttonRowHeight + versionLineHeight;
-        const float separatorReserve = ImGui::GetStyle().ItemSpacing.y + S(2.f);
+        // Between the content child and the footer: the child's item spacing, the 1 px
+        // separator, then its item spacing. Short of that, the footer clips the version
+        // line's descenders.
+        const float separatorReserve = 2.f * ImGui::GetStyle().ItemSpacing.y + 1.f;
         float contentHeight = ImGui::GetContentRegionAvail().y - footerHeight - separatorReserve;
         if (contentHeight < S(120.f)) contentHeight = S(120.f);
 
@@ -377,9 +384,9 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
             drawTabItem("Controls", DrawControlsTab);
             drawTabItem("Disk",     DrawDiskTab);
             drawTabItem("Display",  DrawDisplayTab);
-            drawTabItem("Advanced", DrawAdvancedTab);
             ImGui::EndTabBar();
         }
+        g_tabExtraHeight = g_tabWantsExtraHeight;
 
         ImGui::PopStyleVar(2);
         ImGui::PopStyleColor(5);
@@ -414,15 +421,15 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
             const float buttonGap     = S(8.f);
             const float cancelX       = closeX - buttonGap - closeButtonWidth;
 
-            // Cancel closes without saving; OK saves, on only when a setting changed (#603).
+            // Cancel closes without saving; OK saves, or just closes when nothing changed
+            // (#603).
             ImGui::SetCursorPos(ImVec2(cancelX, buttonY));
             if (ImGui::Button("Cancel", ImVec2(closeButtonWidth, closeButtonHeight)))
                 CloseDialog(false);
 
             // Once signed in, OK is the default button (blue, Return); while signed out,
             // Send Code / Validate on the Account tab hold that role.
-            const bool changed = SettingsChanged();
-            const bool closeIsDefault = EDreamClient::IsLoggedIn() && changed;
+            const bool closeIsDefault = EDreamClient::IsLoggedIn();
             if (closeIsDefault)
             {
                 ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.00f, 0.48f, 1.00f, 1.00f));
@@ -432,10 +439,13 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
                 if (g_boldUiFont) ImGui::PushFont(g_boldUiFont);
             }
             ImGui::SetCursorPos(ImVec2(closeX, buttonY));
-            ImGui::BeginDisabled(!changed);
             if (ImGui::Button("OK", ImVec2(closeButtonWidth, closeButtonHeight)))
-                OkPressed();
-            ImGui::EndDisabled();
+            {
+                if (SettingsChanged())
+                    OkPressed();
+                else
+                    CloseDialog(false);
+            }
             if (closeIsDefault)
             {
                 if (g_boldUiFont) ImGui::PopFont();
@@ -552,10 +562,10 @@ void SettingsDialogVulkan_DrawIfNeeded()
         g_showRequested.store(false, std::memory_order_release);
 
         g_uiScale = PlatformUtils_GetUIScale();
-        // Shrink to fit the 541x450 design, the version line and a margin in the window.
+        // Shrink to fit the 595x450 design, the version line and a margin in the window.
         const ImVec2 display = ImGui::GetIO().DisplaySize;
         if (display.x > 0.f && display.y > 0.f)
-            g_uiScale = (std::min)(g_uiScale, (std::min)(display.x / 605.f, display.y / (514.f + kVersionLineHeight)));
+            g_uiScale = (std::min)(g_uiScale, (std::min)(display.x / 659.f, display.y / (514.f + kVersionLineHeight)));
         LoadDialogFonts();
 
         // Re-apply io.FontDefault on every open: the wizard may have overwritten it
@@ -563,6 +573,17 @@ void SettingsDialogVulkan_DrawIfNeeded()
         if (g_regularUiFont)
             ImGui::GetIO().FontDefault = g_regularUiFont;
 
+        // Start from ImGui's own sizes each time: ScaleAllSizes multiplies what is there, so
+        // without this the padding grew by the UI scale on every open, and the wizard's style
+        // (padding, spacing) carried over into this one. Font sizing is kept.
+        {
+            ImGuiStyle& style = ImGui::GetStyle();
+            ImGuiStyle fresh;
+            fresh.FontSizeBase = style.FontSizeBase;
+            fresh.FontScaleMain = style.FontScaleMain;
+            fresh.FontScaleDpi = style.FontScaleDpi;
+            style = fresh;
+        }
         ImGui::GetStyle().ScaleAllSizes(g_uiScale);
         SetStyleColors(ThemeLinux::IsDark());
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;

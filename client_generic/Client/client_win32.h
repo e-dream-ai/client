@@ -269,6 +269,36 @@ class CElectricSheep_Win32 : public CElectricSheep
                 m_ScrMode == eFullScreenStandalone);
     }
 
+    // The proxy set in Windows' Internet settings (Settings > Network > Proxy, "Use a proxy
+    // server"), for https. A setup script (PAC) or automatic detection is not followed.
+    std::string SystemProxy() override
+    {
+        const char* key = "Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings";
+        DWORD enabled = 0, size = sizeof enabled;
+        if (RegGetValueA(HKEY_CURRENT_USER, key, "ProxyEnable", RRF_RT_REG_DWORD, nullptr, &enabled,
+                         &size) != ERROR_SUCCESS || !enabled)
+            return std::string();
+        char buf[1024] = {};
+        size = sizeof buf - 1;
+        if (RegGetValueA(HKEY_CURRENT_USER, key, "ProxyServer", RRF_RT_REG_SZ, nullptr, buf, &size) !=
+            ERROR_SUCCESS)
+            return std::string();
+        // Either "host:port" for everything, or "http=host:port;https=host:port;...".
+        const std::string all(buf);
+        if (all.find('=') == std::string::npos)
+            return all;
+        for (const char* scheme : {"https=", "http="})
+        {
+            const size_t at = all.find(scheme);
+            if (at != std::string::npos && (at == 0 || all[at - 1] == ';'))
+            {
+                const size_t from = at + std::strlen(scheme);
+                return all.substr(from, all.find(';', from) - from);
+            }
+        }
+        return std::string();
+    }
+
     //
     virtual bool Startup()
     {

@@ -11,6 +11,7 @@
                 <outlet property="errorLabel" destination="hKl-0z-byw" id="Hxq-Ah-U0j"/>
                 <outlet property="otpTextField" destination="pof-qv-aw5" id="hr8-7v-dzV"/>
                 <outlet property="progressIndicator" destination="wzT-r6-5sJ" id="wnZ-6a-T4T"/>
+                <outlet property="promptLabel" destination="kL5-M7-C34" id="pRm-9L-b3K"/>
                 <outlet property="verifyButton" destination="UhB-HB-Wc3" id="6mF-ts-JMf"/>
                 <outlet property="view" destination="Hz6-mo-xeY" id="0bl-1N-x8E"/>
             </connections>
@@ -21,17 +22,17 @@
             <rect key="frame" x="0.0" y="0.0" width="509" height="291"/>
             <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
             <subviews>
-                <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="pof-qv-aw5">
-                    <rect key="frame" x="40" y="131" width="158" height="48"/>
+                <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="pof-qv-aw5" customClass="OTPCodeField">
+                    <rect key="frame" x="40" y="133" width="222" height="44"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                    <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" borderStyle="bezel" alignment="center" placeholderString="000000" drawsBackground="YES" id="Ku9-ca-BLv">
-                        <font key="font" metaFont="system" size="36"/>
+                    <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" alignment="left" id="Ku9-ca-BLv" customClass="OTPCodeFieldCell">
+                        <font key="font" metaFont="system" size="26"/>
                         <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                         <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                     </textFieldCell>
                 </textField>
                 <button verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="UhB-HB-Wc3">
-                    <rect key="frame" x="222" y="135" width="110" height="40"/>
+                    <rect key="frame" x="278" y="135" width="110" height="40"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <buttonCell key="cell" type="push" title="Verify code" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="bjX-Iv-myf">
                         <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -56,9 +57,9 @@ DQ
                     </connections>
                 </button>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="kL5-M7-C34">
-                    <rect key="frame" x="38" y="209" width="312" height="52"/>
+                    <rect key="frame" x="38" y="209" width="433" height="52"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                    <textFieldCell key="cell" alignment="left" title="Check your email for a one-time code, and enter it below." id="v3j-Cs-Jh1">
+                    <textFieldCell key="cell" alignment="left" title="Enter the 6-digit, one-time code we sent to your email" id="v3j-Cs-Jh1">
                         <font key="font" textStyle="title1" name=".SFNS-Regular"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
                         <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
@@ -74,7 +75,7 @@ DQ
                     </textFieldCell>
                 </textField>
                 <progressIndicator fixedFrame="YES" maxValue="100" indeterminate="YES" style="spinning" translatesAutoresizingMaskIntoConstraints="NO" id="wzT-r6-5sJ">
-                    <rect key="frame" x="334" y="139" width="32" height="32"/>
+                    <rect key="frame" x="390" y="139" width="32" height="32"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                 </progressIndicator>
             </subviews>

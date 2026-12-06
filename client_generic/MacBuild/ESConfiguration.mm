@@ -21,6 +21,7 @@
 #include <memory>
 
 #include "MagicLinkAuthAlertsApple.inl"
+#include "KeysHelpApple.inl"
 
 namespace CFC = ContentFolderChange;
 
@@ -32,6 +33,10 @@ static CFC::Move g_contentMove;
 @interface ESConfiguration () <NSTextFieldDelegate>
 {
     id m_escapeMonitor;
+    // Just signed out, and nothing typed since: OK is the blue button, since a sign-out
+    // can't be cancelled. Typing an email hands Return back to Send code.
+    BOOL m_justSignedOut;
+    BOOL m_authBusy; // a sign-in or sign-out request is running off the main thread
     id m_textChangeObserver;
     NSArray* m_savedValues;  // the settings as loaded or saved: OK is on when they differ
     void (^m_cancelMove)(void);  // the Cancel button of a content folder move
@@ -46,6 +51,13 @@ static CFC::Move g_contentMove;
         return;
     if (m_checkingLogin || m_confirming)
         return;
+
+    // Nothing changed: OK just closes, as Cancel does.
+    if (m_savedValues && [[self editableValues] isEqualToArray:m_savedValues])
+    {
+        [NSApp endSheet:self.window returnCode:m_loginWasSuccessful];
+        return;
+    }
 
     // Ask before a lower storage limit deletes dreams, then before changing the content
     // folder (#603). Either can be cancelled, which leaves the settings open.
@@ -197,7 +209,7 @@ static NSString* StoredContentFolder()
 {
     field.stringValue = [NSString stringWithUTF8String:text.c_str()];
     field.hidden = text.empty();
-    // Room for two lines: anything longer ends in "…", and hovering shows all of it.
+    // Room for two or three lines: anything longer ends in "…", and hovering shows all of it.
     field.cell.truncatesLastVisibleLine = YES;
     field.toolTip = text.empty() ? nil : field.stringValue;
 }
@@ -451,12 +463,10 @@ static NSString* StoredContentFolder()
 - (NSArray*)editableValues
 {
     return @[
-        @(playerFPS.doubleValue), @(synchronizeVBL.state), @(preserveAR.state),
-        @(rotatePortrait.state), @(syphonOutput.state), @(blackoutMonitors.state),
-        @(useProxy.state), proxyHost.stringValue, proxyLogin.stringValue,
-        proxyPassword.stringValue, contentFldr.stringValue.stringByStandardizingPath,
-        @(cacheTypeMatrix.selectedCell.tag), @(cacheSizeField.intValue), @(debugLog.state),
-        serverField.stringValue, @(installAndUpdateScreensaverButton.state),
+        @(preserveAR.state), @(rotatePortrait.state), @(syphonOutput.state),
+        contentFldr.stringValue.stringByStandardizingPath,
+        @(cacheTypeMatrix.selectedCell.tag), @(cacheSizeField.intValue),
+        @(installAndUpdateScreensaverButton.state),
         @(keepScreensaverEnabledButton.state),
     ];
 }
@@ -469,7 +479,9 @@ static NSString* StoredContentFolder()
 
 - (void)updateOKButton
 {
-    okButton.enabled = m_savedValues && ![[self editableValues] isEqualToArray:m_savedValues];
+    // Always on, as on Windows and Linux: -ok: saves when something changed and
+    // otherwise just closes. Blue (Return) once signed in; see -updateAuthUI.
+    okButton.enabled = YES;
 
     // Use Default is off when the field already shows the default folder.
     NSString* defaultFolder = DefaultContentFolder();
@@ -524,8 +536,19 @@ static NSString* StoredContentFolder()
     [alert beginSheetModalForWindow:self.window completionHandler:nil];
 }
 
+// Controls tab, left column: what the arrow keys and the A and D keys do, the text flowing
+// around a picture for each, then where to find the other keys. A text view, because a label can't wrap around anything.
+- (void)buildKeysHelp
+{
+    KeysHelp_Build(controlsKeysView, [NSBundle bundleForClass:[self class]], 12);
+    ControlsHelp_SetTexts(controlsPlaylistText, controlsPlaylistButton, controlsRemoteText,
+                          controlsRemoteButton);
+}
+
 - (void)awakeFromNib // was - (NSWindow *)window
 {
+    [self buildKeysHelp];
+
     // Escape cancels, closing the window without saving (#850, #603).
     // The OK button's key equivalent is Return once signed in, and
     // cancelOperation: alone isn't enough: a focused text field's editor
@@ -569,6 +592,7 @@ static NSString* StoredContentFolder()
     // Filter the verification code field to digits-only, max 6 chars
     // (mirrors CodeStepViewController on first startup).
     digitCodeTextField.delegate = self;
+    emailTextField.delegate = self;
 
     // OK is on only when a setting differs from the saved one: watch the checkboxes
     // and typing in every field (the tab view keeps all tabs' views, so this finds them).
@@ -626,6 +650,11 @@ static NSString* StoredContentFolder()
 
 - (void)updateAuthUI:(NSString*)failMessage
 {
+    // Hidden, the heading still holds its place, so the box under it doesn't move.
+    signInHeading.hidden = EDreamClient::IsLoggedIn();
+    // Send code and Verify sit on the Code row; Sign out, with that row gone, at the bottom right.
+    signOutAtBottom.priority = EDreamClient::IsLoggedIn() ? 900 : 250;
+
     if (EDreamClient::IsLoggedIn())
     {
         loginStatusImage.image = self->greenImage;
@@ -674,7 +703,7 @@ static NSString* StoredContentFolder()
             //[signInButton.superview setNeedsLayout:true];
         } else {
             loginStatusImage.image = self->yellowImage;
-            loginTestStatusText.stringValue = @"Check your e-mail for confirmation code";
+            loginTestStatusText.stringValue = @"Check your email for a 6-digit, one-time code";
             m_loginWasSuccessful = NO;
             
             signInButton.title = @"Validate";
@@ -697,11 +726,16 @@ static NSString* StoredContentFolder()
         }
     }
 
-    // Return goes to the default (blue) button: OK once signed in, otherwise Send
-    // code / Validate. Escape cancels via the monitor in awakeFromNib.
-    BOOL signedIn = EDreamClient::IsLoggedIn();
-    okButton.keyEquivalent = signedIn ? @"\r" : @"";
-    signInButton.keyEquivalent = signedIn ? @"" : @"\r";
+    [self updateDefaultButton];
+}
+
+// Return goes to the default (blue) button: OK once signed in or just signed out,
+// otherwise Send code / Validate. Escape cancels via the monitor in awakeFromNib.
+- (void)updateDefaultButton
+{
+    BOOL okIsDefault = EDreamClient::IsLoggedIn() || m_justSignedOut;
+    okButton.keyEquivalent = okIsDefault ? @"\r" : @"";
+    signInButton.keyEquivalent = okIsDefault ? @"" : @"\r";
 }
 
 - (void)cancelOperation:(id)sender
@@ -777,12 +811,6 @@ static NSString* StoredContentFolder()
 
 - (void)loadSettings
 {
-    playerFPS.doubleValue =
-        ESScreensaver_GetDoubleSetting("settings.player.player_fps", 23.0);
-
-    synchronizeVBL.state =
-        ESScreensaver_GetBoolSetting("settings.player.vbl_sync", false);
-
     preserveAR.state =
         ESScreensaver_GetBoolSetting("settings.player.preserve_AR", false);
 
@@ -810,20 +838,6 @@ static NSString* StoredContentFolder()
     [syphonLink setHidden:YES];
 #endif
 
-    blackoutMonitors.state =
-        ESScreensaver_GetBoolSetting("settings.player.blackout_monitors", true);
-
-#ifdef SCREEN_SAVER
-    [blackoutMonitors setHidden:true];
-#endif
-
-    useProxy.state =
-        ESScreensaver_GetBoolSetting("settings.content.use_proxy", false);
-
-    proxyHost.stringValue =
-        (__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting(
-            "settings.content.proxy", "");
-
     m_origNickname =
         (__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting(
             "settings.generator.nickname", "");
@@ -831,14 +845,6 @@ static NSString* StoredContentFolder()
     emailTextField.stringValue = m_origNickname;
 
     digitCodeTextField.stringValue = @"";
-
-    proxyLogin.stringValue =
-        (__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting(
-            "settings.content.proxy_username", "");
-
-    proxyPassword.stringValue =
-        (__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting(
-            "settings.content.proxy_password", "");
 
     bool unlimited_cache =
         ESScreensaver_GetBoolSetting("settings.content.unlimited_cache", false);
@@ -860,17 +866,11 @@ static NSString* StoredContentFolder()
 
     cacheSizeField.intValue = cache_size;
 
-    debugLog.state = ESScreensaver_GetBoolSetting("settings.app.log", false);
-    serverField.stringValue = (__bridge_transfer NSString*)ESScreensaver_CopyGetStringSetting("settings.content.server", ServerConfig::DEFAULT_DREAM_SERVER);
 
     contentFldr.stringValue = StoredContentFolder().stringByAbbreviatingWithTildeInPath;
 
     version.stringValue = [NSString stringWithUTF8String:PlatformUtils::GetVersionLine().c_str()];
 
-#ifndef DEBUG
-    serverLabel.hidden = YES;
-    serverField.hidden = YES;
-#endif
 
     
     [self fixFlockSize];
@@ -887,18 +887,8 @@ static NSString* StoredContentFolder()
 
 - (void)saveSettings
 {
-    double player_fps = playerFPS.doubleValue;
-
-    if (player_fps < .1)
-        player_fps = 20.0;
-
-    ESScreensaver_SetDoubleSetting("settings.player.player_fps", player_fps);
-
     // Hardcode displaymode for now to Cubic as we have removed the setting
     ESScreensaver_SetIntSetting("settings.player.DisplayMode",2);
-
-    ESScreensaver_SetBoolSetting("settings.player.vbl_sync",
-                                 synchronizeVBL.state);
 
     ESScreensaver_SetBoolSetting("settings.player.preserve_AR",
                                  preserveAR.state);
@@ -908,14 +898,6 @@ static NSString* StoredContentFolder()
 
     ESScreensaver_SetBoolSetting("settings.player.syphon_output",
                                  syphonOutput.state);
-
-    ESScreensaver_SetBoolSetting("settings.player.blackout_monitors",
-                                 blackoutMonitors.state);
-
-    ESScreensaver_SetBoolSetting("settings.content.use_proxy", useProxy.state);
-
-    ESScreensaver_SetStringSetting("settings.content.proxy",
-                                   proxyHost.stringValue.UTF8String);
 
     // The default folder is saved as none chosen, so it keeps following the default.
     NSString* contentFolder = contentFldr.stringValue.stringByStandardizingPath;
@@ -927,12 +909,6 @@ static NSString* StoredContentFolder()
 
     ESScreensaver_SetStringSetting("settings.generator.nickname",
                                    emailTextField.stringValue.UTF8String);
-
-    ESScreensaver_SetStringSetting("settings.content.proxy_username",
-                                   proxyLogin.stringValue.UTF8String);
-
-    ESScreensaver_SetStringSetting("settings.content.proxy_password",
-                                   proxyPassword.stringValue.UTF8String);
 
     bool unlimited_cache = (cacheTypeMatrix.selectedCell.tag == 0);
 
@@ -959,9 +935,7 @@ static NSString* StoredContentFolder()
     }
     
     
-    ESScreensaver_SetBoolSetting("settings.app.log", debugLog.state);
 
-    ESScreensaver_SetStringSetting("settings.content.server", serverField.stringValue.UTF8String);
     
     ESScreensaver_SetBoolSetting("settings.app.auto_install_screensaver", installAndUpdateScreensaverButton.state);
     const bool keptScreensaverEnabled =
@@ -1066,18 +1040,45 @@ static NSString* StoredContentFolder()
 }
 
 // MARK: Validate login
+
+// Runs a sign-in or sign-out request off the main thread, then `done` back on it. On the
+// Mac the main thread is the render thread, and a network request there stops drawing
+// until it finishes (#913): Debug builds assert on it. The sign-in controls are off
+// meanwhile; `done` turns them back on through -updateAuthUI.
+- (void)runAuthRequest:(void (^)(void))request then:(void (^)(void))done
+{
+    m_authBusy = YES;
+    [signInButton setEnabled:NO];
+    [retryLoginButton setEnabled:NO];
+    [emailTextField setEnabled:NO];
+    [digitCodeTextField setEnabled:NO];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        request();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->m_authBusy = NO;
+            done();
+        });
+    });
+}
+
 - (IBAction)validateLogin:(id)__unused sender
 {
+    if (m_authBusy)
+        return;
+
     if (EDreamClient::IsLoggedIn())
     {
         // Store the current email before signing out
         m_previousLoginEmail = [emailTextField.stringValue copy];
-        
-        EDreamClient::SignOut();
 
-        m_sentCode = false;
-        digitCodeTextField.stringValue = @"";
-        [self updateAuthUI];
+        [self runAuthRequest:^{
+            EDreamClient::SignOut();
+        } then:^{
+            self->m_sentCode = false;
+            self->digitCodeTextField.stringValue = @"";
+            self->m_justSignedOut = !EDreamClient::IsLoggedIn();
+            [self updateAuthUI];
+        }];
     }
     else
     {
@@ -1097,50 +1098,54 @@ static NSString* StoredContentFolder()
             emailTextField.stringValue = trimmedEmail;
 
             // Ask for the code to be sent
-            auto result = EDreamClient::SendCode();
-
-            if (result.success) {
-                m_sentCode = true;
-                //loginTestStatusText.stringValue = @(result.message.c_str());
-                [self updateAuthUI];
-            } else {
-                m_sentCode = false;
-                loginStatusImage.image = redImage;
-                // Keep email field enabled and reset the UI state
-                [emailTextField setEnabled:YES];
-                [digitCodeTextField setEnabled:NO];
-                MagicLink_ShowSendFailureAlert(self.window, result);
-                [self updateAuthUI];
-            }
+            m_justSignedOut = NO;
+            auto result = std::make_shared<EDreamClient::SendCodeResult>();
+            [self runAuthRequest:^{
+                *result = EDreamClient::SendCode();
+            } then:^{
+                if (result->success) {
+                    self->m_sentCode = true;
+                    [self updateAuthUI];
+                } else {
+                    self->m_sentCode = false;
+                    self->loginStatusImage.image = self->redImage;
+                    MagicLink_ShowSendFailureAlert(self.window, *result);
+                    // Back to the email field, enabled, for another try.
+                    [self updateAuthUI];
+                }
+            }];
         } else {
             if (digitCodeTextField.stringValue.length != 6) {
                 return;
             }
 
             // Try validating code
-            EDreamClient::ValidateCodeResult validateResult =
-                EDreamClient::ValidateCodeDetailed(digitCodeTextField.stringValue.UTF8String);
-            if (validateResult.success) {
-                // Login successful
-                m_sentCode = false;
-                m_loginWasSuccessful = true;
-                
-                // Check if the email has changed from the previous login
-                if (m_previousLoginEmail && ![m_previousLoginEmail isEqualToString:emailTextField.stringValue]) {
+            const std::string code = digitCodeTextField.stringValue.UTF8String;
+            auto validateResult = std::make_shared<EDreamClient::ValidateCodeResult>();
+            [self runAuthRequest:^{
+                *validateResult = EDreamClient::ValidateCodeDetailed(code);
+            } then:^{
+                if (validateResult->success) {
+                    // Login successful
+                    self->m_sentCode = false;
+                    self->m_loginWasSuccessful = true;
 
-                    [self showRestartMessageAndRelaunch];
+                    // Check if the email has changed from the previous login
+                    if (self->m_previousLoginEmail &&
+                        ![self->m_previousLoginEmail isEqualToString:self->emailTextField.stringValue]) {
+                        [self showRestartMessageAndRelaunch];
+                    }
+
+                    EDreamClient::DidSignIn(); // Let client know we signed in
+
+                    [self updateAuthUI];
+                } else {
+                    // Code validation failed
+                    self->m_loginWasSuccessful = false;
+                    MagicLink_ShowValidateFailureAlert(self.window, *validateResult);
+                    [self updateAuthUI];
                 }
-                
-                
-                EDreamClient::DidSignIn(); // Let client know we signed in
-                
-                [self updateAuthUI];
-            } else {
-                // Code validation failed
-                m_loginWasSuccessful = false;
-                MagicLink_ShowValidateFailureAlert(self.window, validateResult);
-                [self updateAuthUI];
-            }
+            }];
         }
     }
 }
@@ -1178,6 +1183,13 @@ static NSString* StoredContentFolder()
 
 - (void)controlTextDidChange:(NSNotification *)notification
 {
+    if (notification.object == emailTextField) {
+        if (m_justSignedOut) {
+            m_justSignedOut = NO;
+            [self updateDefaultButton];
+        }
+        return;
+    }
     if (notification.object != digitCodeTextField) {
         return;
     }

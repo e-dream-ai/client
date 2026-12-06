@@ -847,18 +847,18 @@ class CElectricSheep
         m_PerceptualFPS = g_Player().GetPerceptualFPS();
     }
     
+    // The system's proxy for our server, as CURLOPT_PROXY takes it, or "" for none. There is
+    // no proxy setting of our own (#974). Linux has no one system setting: libcurl follows
+    // the http_proxy / https_proxy variables by itself, so this stays empty there.
+    virtual std::string SystemProxy() { return std::string(); }
+
     void SetupProxy()
     {
-        if (g_Settings()->Get("settings.content.use_proxy", false))
+        const std::string proxy = SystemProxy();
+        if (!proxy.empty())
         {
-            g_Log->Info("Using proxy server...");
-            g_NetworkManager->Proxy(
-                g_Settings()->Get("settings.content.proxy",
-                                  std::string("")),
-                g_Settings()->Get("settings.content.proxy_username",
-                                  std::string("")),
-                g_Settings()->Get("settings.content.proxy_password",
-                                  std::string("")));
+            g_Log->Info("Using the system proxy %s", proxy.c_str());
+            g_NetworkManager->Proxy(proxy, "", "");
         }
     }
 
