@@ -1461,9 +1461,11 @@ void CPlayer::LogHeartbeat()
 }
 
 bool CPlayer::RenderFrame(DisplayOutput::spCRenderer renderer) {
-#if !defined(MAC) && !defined(WIN32)
     // A clip gets the display's size when it's created; keep the playing ones up
     // to date so the Preserve Aspect Ratio bars follow a window resize (#973).
+    // The bars are FrameDisplay's on Linux only: on macOS the view is itself the
+    // 16:9 box, and on Windows the renderer's viewport is. There this keeps
+    // FrameDisplay from adding bars of its own for a size the display no longer has.
     if (const auto display = renderer ? renderer->Display() : nullptr)
     {
         if (m_currentClip)
@@ -1471,7 +1473,6 @@ bool CPlayer::RenderFrame(DisplayOutput::spCRenderer renderer) {
         if (m_nextClip)
             m_nextClip->SetDisplaySize(display->Width(), display->Height());
     }
-#endif
     if (m_isTransitioning && m_currentClip && m_nextClip) {
         double transitionProgress = (m_TimelineTime - m_transitionStartTime) / m_transitionDuration;
         float currentAlpha = 1.0f - static_cast<float>(transitionProgress);
