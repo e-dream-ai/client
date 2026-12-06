@@ -1344,7 +1344,11 @@ void CRendererVulkan::recreateSwapchain()
     uint32_t w = m_spDisplay->Width();
     uint32_t h = m_spDisplay->Height();
 
-    g_Log->Info("CRendererVulkan: recreating swapchain (%ux%u)", w, h);
+    // Dragging a window edge recreates it at every size on the way: log the
+    // first, and BeginFrame logs where it ended up.
+    if (m_resizeBurst++ == 0)
+        g_Log->Info("CRendererVulkan: recreating swapchain (%ux%u)", w, h);
+    m_lastRecreate = std::chrono::steady_clock::now();
     if (!createSwapchain(m_surface, w, h)) {
         // Surface not ready (e.g. window minimized, zero-size extent from driver).
         // Mark swapExtent as empty so BeginFrame retries next frame.
@@ -1387,6 +1391,15 @@ bool CRendererVulkan::BeginFrame()
     {
         recreateSwapchain();
         return false;
+    }
+
+    if (m_resizeBurst > 0 &&
+        std::chrono::steady_clock::now() - m_lastRecreate > std::chrono::seconds(1))
+    {
+        if (m_resizeBurst > 1)
+            g_Log->Info("CRendererVulkan: swapchain recreated %u times, now %ux%u",
+                        m_resizeBurst, m_swapExtent.width, m_swapExtent.height);
+        m_resizeBurst = 0;
     }
 
     // Wait for previous frame in this slot

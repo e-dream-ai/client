@@ -3,6 +3,7 @@
 #include "DisplayVulkan.h"
 #include "PlatformUtils_Internal.h"
 #include "Log.h"
+#include "Settings.h"
 #include "FirstTimeSetupVulkan.h"
 #include "SettingsDialogVulkan.h"
 
@@ -61,6 +62,20 @@ void keysymToUtf8(KeySym ks, char (&out)[8])
     if (cp >= 0x80)    out[n++] = static_cast<char>(0x80 | (cp & 0x3f));
     out[n] = '\0';
 #endif
+}
+
+// The shape Preserve Aspect Ratio holds a w x h window to (#973): 16:9, or 9:16
+// when the window is portrait and Rotate On Portrait Displays turns the video.
+// False when the option is off.
+bool preservedAspect(uint32_t w, uint32_t h, uint32_t& num, uint32_t& den)
+{
+    if (!g_Settings() || !g_Settings()->Get("settings.player.preserve_AR", false))
+        return false;
+    const bool portrait =
+        h > w && g_Settings()->Get("settings.player.rotate_portrait", false);
+    num = portrait ? 9 : 16;
+    den = portrait ? 16 : 9;
+    return true;
 }
 
 // Xft.dpi from the X resource database (0 if unset). Desktops set it to their
@@ -133,16 +148,26 @@ void CDisplayVulkan::onLibdecorConfigure(struct libdecor_frame* frame,
     int width = static_cast<int>(self->m_logicalWidth);
     int height = static_cast<int>(self->m_logicalHeight);
 
-    libdecor_configuration_get_content_size(configuration, frame, &width, &height);
+    const bool proposed =
+        libdecor_configuration_get_content_size(configuration, frame, &width, &height);
     if (width <= 0) width = static_cast<int>(self->m_logicalWidth);
     if (height <= 0) height = static_cast<int>(self->m_logicalHeight);
 
-    self->setWaylandLogicalSize(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
-
     enum libdecor_window_state windowState = LIBDECOR_WINDOW_STATE_NONE;
     if (libdecor_configuration_get_window_state(configuration, &windowState))
+    {
         self->m_bFullScreen =
             (windowState & LIBDECOR_WINDOW_STATE_FULLSCREEN) != 0;
+        self->m_bFloating =
+            (windowState & (LIBDECOR_WINDOW_STATE_FULLSCREEN | LIBDECOR_WINDOW_STATE_MAXIMIZED |
+                            LIBDECOR_WINDOW_STATE_TILED_LEFT | LIBDECOR_WINDOW_STATE_TILED_RIGHT |
+                            LIBDECOR_WINDOW_STATE_TILED_TOP | LIBDECOR_WINDOW_STATE_TILED_BOTTOM)) == 0;
+    }
+
+    if (proposed && self->m_bFloating)
+        self->snapToPreservedAspect(width, height);
+
+    self->setWaylandLogicalSize(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
 
     libdecor_state* state = libdecor_state_new(width, height);
     libdecor_frame_commit(frame, state, configuration);
@@ -477,18 +502,21 @@ void CDisplayVulkan::onXdgToplevelConfigure(void* data, xdg_toplevel*,
 {
     auto* self = static_cast<CDisplayVulkan*>(data);
 
-    // Check whether the compositor considers us fullscreen right now
+    // Check whether the compositor considers us fullscreen right now, and whether
+    // it, not us, picks the size (fullscreen, maximized or tiled).
     bool compositorFullscreen = false;
+    bool floating = true;
     {
         const uint32_t* end = static_cast<uint32_t*>(
             static_cast<void*>(static_cast<char*>(states->data) + states->size));
         for (uint32_t* s = static_cast<uint32_t*>(states->data); s < end; ++s)
         {
             if (*s == XDG_TOPLEVEL_STATE_FULLSCREEN)
-            {
                 compositorFullscreen = true;
-                break;
-            }
+            if (*s == XDG_TOPLEVEL_STATE_FULLSCREEN || *s == XDG_TOPLEVEL_STATE_MAXIMIZED ||
+                *s == XDG_TOPLEVEL_STATE_TILED_LEFT || *s == XDG_TOPLEVEL_STATE_TILED_RIGHT ||
+                *s == XDG_TOPLEVEL_STATE_TILED_TOP || *s == XDG_TOPLEVEL_STATE_TILED_BOTTOM)
+                floating = false;
         }
     }
 
@@ -499,9 +527,43 @@ void CDisplayVulkan::onXdgToplevelConfigure(void* data, xdg_toplevel*,
     if (compositorFullscreen && !self->m_bFullScreen)
         return;
 
+    self->m_bFloating = floating;
+
     // width/height == 0 means "compositor defers to us — keep requested size"
     if (width > 0 && height > 0)
+    {
+        if (floating)
+            self->snapToPreservedAspect(width, height);
         self->setWaylandLogicalSize(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+    }
+}
+
+// Preserve Aspect Ratio (#973): turns the size the compositor proposes for a
+// floating window into the nearest one of the preserved shape. On Wayland the
+// client has the last word on its size, and isn't told which edge is dragged. A
+// drag's proposals are the size at its start plus the pointer's travel, so the
+// dimension that differs from the previous proposal is the one being dragged,
+// and the other follows it. A corner drag goes by width, as on macOS.
+void CDisplayVulkan::snapToPreservedAspect(int& width, int& height)
+{
+    if (width != m_proposedWidth)
+        m_bAspectByHeight = false;
+    else if (height != m_proposedHeight)
+        m_bAspectByHeight = true;
+    m_proposedWidth  = width;
+    m_proposedHeight = height;
+
+    // Our own size back again (a focus change, say): nothing to snap.
+    if (width == static_cast<int>(m_logicalWidth) && height == static_cast<int>(m_logicalHeight))
+        return;
+
+    uint32_t num = 0, den = 0;
+    if (!preservedAspect(static_cast<uint32_t>(width), static_cast<uint32_t>(height), num, den))
+        return;
+    if (m_bAspectByHeight)
+        width = std::max(1, static_cast<int>(std::lround(height * double(num) / den)));
+    else
+        height = std::max(1, static_cast<int>(std::lround(width * double(den) / num)));
 }
 
 // Records the logical (unscaled) window size and sets the buffer size, in
@@ -1690,6 +1752,79 @@ void CDisplayVulkan::Update()
 {
     PlatformUtils_DrainMainThreadQueue();
     checkEvents();
+    applyPreservedAspect();
+}
+
+// Preserve Aspect Ratio (#973), once per frame: when the option or the shape it
+// asks for changes (at startup, in Settings, or when the window turns portrait),
+// tells the X11 window manager, which then holds the shape while an edge is
+// dragged, and fits a floating window to the shape, keeping its width. Wayland
+// drags are handled in snapToPreservedAspect.
+void CDisplayVulkan::applyPreservedAspect()
+{
+    if (m_bScreensaver)
+        return;
+
+    uint32_t curW = m_Width, curH = m_Height;
+#ifdef HAVE_WAYLAND
+    if (m_bWayland)
+    {
+        curW = m_logicalWidth;
+        curH = m_logicalHeight;
+    }
+#endif
+    uint32_t num = 0, den = 0;
+    const bool on = preservedAspect(curW, curH, num, den);
+    const uint32_t mode = on ? num : 0;
+    if (mode == m_aspectMode)
+        return;
+    m_aspectMode = mode;
+
+    if (!m_bWayland && m_pDisplay && m_Window)
+    {
+        // The WM ignores the hint while the window is fullscreen or maximized.
+        XSizeHints hints{};
+        if (on)
+        {
+            hints.flags = PAspect;
+            hints.min_aspect.x = hints.max_aspect.x = static_cast<int>(num);
+            hints.min_aspect.y = hints.max_aspect.y = static_cast<int>(den);
+        }
+        XSetWMNormalHints(m_pDisplay, m_Window, &hints);
+    }
+
+    if (!on || m_bFullScreen || !m_bFloating || curW == 0)
+        return;
+    const uint32_t newH =
+        std::max<uint32_t>(1, static_cast<uint32_t>(std::lround(curW * double(den) / num)));
+    if (newH == curH)
+        return;
+    g_Log->Info("CDisplayVulkan: Preserve Aspect Ratio: window %ux%u -> %ux%u",
+                curW, curH, curW, newH);
+
+#ifdef HAVE_WAYLAND
+    if (m_bWayland)
+    {
+        setWaylandLogicalSize(curW, newH);
+#ifdef HAVE_LIBDECOR
+        if (m_bUsingLibdecor && m_pLibdecorFrame)
+        {
+            libdecor_state* state =
+                libdecor_state_new(static_cast<int>(curW), static_cast<int>(newH));
+            libdecor_frame_commit(m_pLibdecorFrame, state, nullptr);
+            libdecor_state_free(state);
+        }
+#endif
+        wl_surface_commit(m_pWlSurface);
+        wl_display_flush(m_pWlDisplay);
+        return;
+    }
+#endif
+    if (m_pDisplay && m_Window)
+    {
+        XResizeWindow(m_pDisplay, m_Window, curW, newH);
+        XFlush(m_pDisplay);
+    }
 }
 
 void CDisplayVulkan::checkEvents()
