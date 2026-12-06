@@ -255,6 +255,56 @@ Arrow keys navigate between dreams. `F1`–`F4` toggle HUD overlays (help,
 server stats, render stats, display stats). `F` toggles fullscreen and `Esc`
 leaves it (`Esc` never quits). Close the window or press `Ctrl-Q` to quit.
 
+### The three window paths to test
+
+The app creates its window in one of three ways, each with its own resize,
+fullscreen and input code in `DisplayOutput/Vulkan/DisplayVulkan.cpp`. A change
+to windowing (sizing, fullscreen, decorations, scaling, pointer or keyboard)
+needs a hand test on each. The log's `CDisplayVulkan: ... initialized` line
+says which one ran.
+
+| Path | Used on | Log line |
+| --- | --- | --- |
+| Wayland with libdecor | GNOME: the compositor draws no title bars, so the app draws its own with libdecor | `Wayland initialized via libdecor` |
+| Wayland, plain xdg-toplevel | KDE, Sway and other compositors that draw the title bar themselves (they offer `zxdg_decoration_manager_v1`) | `Wayland initialized` |
+| X11 | X11 sessions, and XWayland | `X11 initialized` |
+
+**Wayland with libdecor.** On an Ubuntu (GNOME) Wayland session, just run it:
+
+```bash
+./infinidream
+```
+
+**X11.** The app uses Wayland only when `WAYLAND_DISPLAY` is set, so unset it
+and the window goes through XWayland:
+
+```bash
+env -u WAYLAND_DISPLAY ./infinidream
+```
+
+This runs the app's X11 code with GNOME's mutter as the window manager. Other
+window managers (KDE's, Xfce's, i3) need a real X11 session.
+
+**KDE (plain xdg-toplevel).** Either of these; neither has been tried yet, so
+correct them here when you do.
+
+- KDE's compositor in a window inside the GNOME session, with no logout:
+
+  ```bash
+  sudo apt install kwin-wayland
+  dbus-run-session kwin_wayland --width 1920 --height 1200 --exit-with-session ./infinidream
+  ```
+
+  If the app's window stays black there, suspect Vulkan in the nested
+  compositor before the app, and use a full session.
+
+- A full KDE session: `sudo apt install kde-plasma-desktop`, keeping `gdm3` if
+  asked for a display manager. Log out, pick "Plasma (Wayland)" from the gear
+  menu on the login screen, and pick "Ubuntu" there to come back.
+
+Sway takes the same path as KDE: `sudo apt install sway`, run `sway` from a
+terminal (it opens as a window), and start the app inside it.
+
 ### Hardware video decoding
 
 Video is decoded with Vulkan Video on the rendering GPU when the driver
