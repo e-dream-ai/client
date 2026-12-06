@@ -10,6 +10,10 @@
             <connections>
                 <outlet property="view" destination="Hz6-mo-xeY" id="0bl-1N-x8E"/>
                 <outlet property="keysView" destination="tip-L1-key" id="tip-L1-out"/>
+                <outlet property="playlistText" destination="tip-R1-txt" id="tip-R1-o1"/>
+                <outlet property="playlistButton" destination="tip-R1-btn" id="tip-R1-o2"/>
+                <outlet property="remoteText" destination="tip-R2-txt" id="tip-R2-o1"/>
+                <outlet property="remoteButton" destination="tip-R2-btn" id="tip-R2-o2"/>
             </connections>
         </customObject>
         <customObject id="-1" userLabel="First Responder" customClass="FirstResponder"/>
@@ -29,7 +33,7 @@
                     <subviews>
                         <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" preferredMaxLayoutWidth="262" id="tip-R1-txt">
                             <rect key="frame" x="6" y="46" width="240" height="48"/>
-                            <textFieldCell key="cell" alignment="justified" title="Change your dreams by selecting a playlist from the browser. Click the button on a thumbnail to start that playlist." id="tip-R1-txt-c">
+                            <textFieldCell key="cell" alignment="justified" title="" id="tip-R1-txt-c">
                                 <font key="font" metaFont="system" size="12"/>
                                 <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
                                 <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
@@ -45,7 +49,7 @@
                         </imageView>
                         <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="tip-R1-btn">
                             <rect key="frame" x="60" y="4" width="182" height="42"/>
-                            <buttonCell key="cell" type="push" title="Open playlist browser" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="tip-R1-btn-c">
+                            <buttonCell key="cell" type="push" title="" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="tip-R1-btn-c">
                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                 <font key="font" metaFont="system" size="12"/>
                             </buttonCell>
@@ -78,7 +82,7 @@
                     <subviews>
                         <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" preferredMaxLayoutWidth="309" id="tip-R2-txt">
                             <rect key="frame" x="6" y="46" width="240" height="48"/>
-                            <textFieldCell key="cell" alignment="justified" title="You can also use the remote control on your phone or in a web browser. It&apos;s good for controlling the screensaver:" id="tip-R2-txt-c">
+                            <textFieldCell key="cell" alignment="justified" title="" id="tip-R2-txt-c">
                                 <font key="font" metaFont="system" size="12"/>
                                 <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
                                 <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
@@ -86,7 +90,7 @@
                         </textField>
                         <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="tip-R2-btn">
                             <rect key="frame" x="60" y="4" width="182" height="42"/>
-                            <buttonCell key="cell" type="push" title="Open web remote" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="tip-R2-btn-c">
+                            <buttonCell key="cell" type="push" title="" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="tip-R2-btn-c">
                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                 <font key="font" metaFont="system" size="12"/>
                             </buttonCell>

@@ -6,6 +6,8 @@
 
 #import <AppKit/AppKit.h>
 
+#include "../Client/ControlsHelpText.h"
+
 namespace {
 
 // Fills `host` (empty, and already at its final size) with the help. The pictures come
@@ -17,13 +19,9 @@ static void KeysHelp_Build(NSView* host, NSBundle* bundle, CGFloat fontSize)
 
     static const CGFloat kInset = 8, kGap = 8;
     static const NSSize kArrowsSize = {84, 84}, kSpeedSize = {96, 48};
-    NSString* heading = @"Keyboard commands:";
-    NSString* arrows = @"Use the left and right arrow keys to navigate the playlist.";
-    NSString* likes = @"Use the up arrow key to like a dream, and the down arrow key to dislike "
-                      @"and delete a dream, and never see it again.";
-    NSString* learns = @"Infinidream learns from you and from everyone to generate better dreams.";
-    NSString* speed = @"Use the A and D keys to adjust the speed of playback.";
-    NSString* more = @"Press F1 to see more keyboard controls.";
+    NSMutableArray<NSString*>* paragraphs = [NSMutableArray array];
+    for (const char* paragraph : ControlsHelp::kKeysParagraphs)
+        [paragraphs addObject:@(paragraph)];
 
     // Placed so its first line and left edge match the label in the right column.
     // The column is not flipped: y is the gap under the text, and the height sets the top.
@@ -45,8 +43,7 @@ static void KeysHelp_Build(NSView* host, NSBundle* bundle, CGFloat fontSize)
     style.paragraphSpacing = 10;
     [text.textStorage setAttributedString:
         [[NSAttributedString alloc]
-            initWithString:[@[ heading, arrows, likes, learns, speed, more ]
-                               componentsJoinedByString:@"\n"]
+            initWithString:[paragraphs componentsJoinedByString:@"\n"]
                 attributes:@{
                     NSFontAttributeName : [NSFont systemFontOfSize:fontSize],
                     NSForegroundColorAttributeName : NSColor.labelColor,
@@ -94,6 +91,17 @@ static void KeysHelp_Build(NSView* host, NSBundle* bundle, CGFloat fontSize)
     [text addSubview:picture(@"keys-arrows", arrowsRect)];
     [text addSubview:picture(@"keys-speed", speedRect)];
     [host addSubview:text];
+}
+
+// The right column's words: the playlist browser above, the web remote below. The nibs
+// leave these labels and buttons empty.
+static void ControlsHelp_SetTexts(NSTextField* playlistText, NSButton* playlistButton,
+                                  NSTextField* remoteText, NSButton* remoteButton)
+{
+    playlistText.stringValue = @(ControlsHelp::kPlaylistText);
+    playlistButton.title = @(ControlsHelp::kPlaylistButton);
+    remoteText.stringValue = @(ControlsHelp::kRemoteText);
+    remoteButton.title = @(ControlsHelp::kRemoteButton);
 }
 
 } // namespace

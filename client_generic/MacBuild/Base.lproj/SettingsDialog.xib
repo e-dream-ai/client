@@ -27,6 +27,10 @@
                 <outlet property="loginStatusImage" destination="1119" id="1121"/>
                 <outlet property="loginTestStatusText" destination="1099" id="1108"/>
                 <outlet property="controlsKeysView" destination="re5-b6-cNB" id="ctl-L4-out"/>
+                <outlet property="controlsPlaylistText" destination="m8k-Cs-EPI" id="ctl-O1-plt"/>
+                <outlet property="controlsPlaylistButton" destination="0s8-hg-JWV" id="ctl-O1-plb"/>
+                <outlet property="controlsRemoteText" destination="ctl-R2-txt" id="ctl-O1-rmt"/>
+                <outlet property="controlsRemoteButton" destination="IUi-mF-ebX" id="ctl-O1-rmb"/>
                 <outlet property="okButton" destination="331" id="Qns-8w-LN7"/>
                 <outlet property="signInHeading" destination="box-T1-sgn" id="box-T1-sg3"/>
                 <outlet property="signOutAtBottom" destination="acc-B2-c03" id="acc-B2-out"/>
@@ -282,14 +286,14 @@ DQ
                                                     <rect key="frame" x="6" y="56" width="218" height="51"/>
                                                     <textFieldCell key="cell" alignment="justified" id="ctl-R2-cel">
                                                         <font key="font" metaFont="system" size="12"/>
-                                                        <string key="title">You can also use the remote control on your phone or in a web browser. It's good for controlling the screensaver:</string>
+                                                        <string key="title"></string>
                                                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
                                                         <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                     </textFieldCell>
                                                 </textField>
                                                 <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="IUi-mF-ebX">
                                                     <rect key="frame" x="24" y="4" width="182" height="42"/>
-                                                    <buttonCell key="cell" type="push" title="Open web remote" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="iFh-vJ-fSa">
+                                                    <buttonCell key="cell" type="push" title="" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="iFh-vJ-fSa">
                                                         <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                         <font key="font" metaFont="system" size="12"/>
                                                     </buttonCell>
@@ -315,7 +319,7 @@ DQ
                                             <subviews>
                                                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="m8k-Cs-EPI">
                                                     <rect key="frame" x="6" y="48" width="171" height="134"/>
-                                                    <textFieldCell key="cell" alignment="justified" title="Change your dreams by selecting a playlist from the browser. Click the button on a thumbnail to start that playlist." id="btD-Zc-pd6">
+                                                    <textFieldCell key="cell" alignment="justified" title="" id="btD-Zc-pd6">
                                                         <font key="font" metaFont="system" size="12"/>
                                                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
                                                         <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
@@ -331,7 +335,7 @@ DQ
                                                 </imageView>
                                                 <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="0s8-hg-JWV">
                                                     <rect key="frame" x="24" y="4" width="182" height="42"/>
-                                                    <buttonCell key="cell" type="push" title="Open playlist browser" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="csA-tt-BPJ">
+                                                    <buttonCell key="cell" type="push" title="" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="csA-tt-BPJ">
                                                         <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                         <font key="font" metaFont="system" size="12"/>
                                                     </buttonCell>

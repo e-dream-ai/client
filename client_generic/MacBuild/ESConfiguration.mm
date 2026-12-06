@@ -543,6 +543,8 @@ static NSString* StoredContentFolder()
 - (void)buildKeysHelp
 {
     KeysHelp_Build(controlsKeysView, [NSBundle bundleForClass:[self class]], 12);
+    ControlsHelp_SetTexts(controlsPlaylistText, controlsPlaylistButton, controlsRemoteText,
+                          controlsRemoteButton);
 }
 
 - (void)awakeFromNib // was - (NSWindow *)window

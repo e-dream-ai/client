@@ -74,6 +74,11 @@
     __weak IBOutlet NSLayoutConstraint* signOutAtBottom;
     // Controls tab, left column: filled by -buildKeysHelp.
     __weak IBOutlet NSView* controlsKeysView;
+    // Controls tab, right column: their words come from ControlsHelpText.h.
+    __weak IBOutlet NSTextField* controlsPlaylistText;
+    __weak IBOutlet NSButton* controlsPlaylistButton;
+    __weak IBOutlet NSTextField* controlsRemoteText;
+    __weak IBOutlet NSButton* controlsRemoteButton;
 
     
     __weak IBOutlet NSButton *installAndUpdateScreensaverButton;

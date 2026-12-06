@@ -60,23 +60,20 @@ const auto drawPanel = [&](const char* id, float y, float h, const char* text, I
 };
 
 // Right column, top: the playlist browser, as tall as its text and button need.
-const char* playlistText =
-    "Change your dreams by selecting a playlist from the browser. Click the button on a "
-    "thumbnail to start that playlist.";
+const char* playlistText = ControlsHelp::kPlaylistText;
 const ImTextureID playlistIcon = DialogImage("play-playlist.png", S(44.f));
 const float playlistWrapW = panelWidth - 2.f * panelInnerPadding - (playlistIcon != ImTextureID_Invalid ? S(41.f) + S(8.f) : 0.f);
 const float playlistTextH = ImGui::CalcTextSize(playlistText, nullptr, false, playlistWrapW).y;
 const float playlistH = panelInnerPadding + playlistTextH + ImGui::GetStyle().ItemSpacing.y + buttonHeight +
                         buttonBottomMargin;
 drawPanel("controls_playlist_panel", rowStartY, playlistH, playlistText, playlistIcon,
-          "Open playlist browser", kUrlPlaylists);
+          ControlsHelp::kPlaylistButton, kUrlPlaylists);
 
 // Right column, bottom: the web remote, filling the rest of the column.
 const float rightLineY = rowStartY + playlistH + panelGap;
 drawPanel("controls_remote_panel", rightLineY + 1.f + panelGap, columnBottomY - (rightLineY + 1.f + panelGap),
-          "You can also use the remote control on your phone or in a web browser. It's good for "
-          "controlling the screensaver:",
-          ImTextureID_Invalid, "Open web remote", kUrlWebRemote);
+          ControlsHelp::kRemoteText,
+          ImTextureID_Invalid, ControlsHelp::kRemoteButton, kUrlWebRemote);
 
 // The dividers: vertical between the columns, horizontal across the right column.
 {

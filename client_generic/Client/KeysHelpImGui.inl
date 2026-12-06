@@ -7,6 +7,8 @@
 // FirstTimeSetupVulkan.cpp), each with its own textures (Runtime/keys-arrows.png and
 // keys-speed.png).
 
+#include "ControlsHelpText.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -19,15 +21,6 @@ static float DrawKeysHelp(ImDrawList* dl, ImVec2 origin, float width, float scal
     struct Box
     {
         float x0, y0, x1, y1;
-    };
-    static const char* const kParagraphs[] = {
-        "Keyboard commands:",
-        "Use the left and right arrow keys to navigate the playlist.",
-        "Use the up arrow key to like a dream, and the down arrow key to dislike and delete a "
-        "dream, and never see it again.",
-        "Infinidream learns from you and from everyone to generate better dreams.",
-        "Use the A and D keys to adjust the speed of playback.",
-        "Press F1 to see more keyboard controls.",
     };
     const float pictureGap = 8.f * scale;
     const float paragraphSpacing = 8.f * scale;
@@ -44,7 +37,7 @@ static float DrawKeysHelp(ImDrawList* dl, ImVec2 origin, float width, float scal
     // Lays the paragraphs out, drawing them when `draw`; returns where the text ends.
     const auto flow = [&](bool withSpeed, bool draw) {
         float y = 0.f;
-        for (const char* paragraph : kParagraphs)
+        for (const char* paragraph : ControlsHelp::kKeysParagraphs)
         {
             const char* p = paragraph;
             while (*p)

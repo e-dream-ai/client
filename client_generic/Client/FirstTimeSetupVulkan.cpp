@@ -922,12 +922,8 @@ static void DrawWizard()
         const ImTextureID playlistIcon = DialogImage("play-playlist.png", S(kThanksPlaylistImg));
         const bool showPlaylistImg = playlistIcon != ImTextureID_Invalid;
 
-        static const char kPlaylistCopy[] =
-            "Change your dreams by selecting a playlist from the browser. Click the button on a "
-            "thumbnail to start that playlist.";
-        static const char kRemoteCopy[] =
-            "You can also use the remote control on your phone or in a web browser. It's good for "
-            "controlling the screensaver:";
+        const char* const kPlaylistCopy = ControlsHelp::kPlaylistText;
+        const char* const kRemoteCopy = ControlsHelp::kRemoteText;
         const float keysW = colW - 2.f * S(kThanksCellPad);
         const float remoteWrapW = colW - 2.f * S(kThanksCellPad);
         const float playlistWrapW = showPlaylistImg
@@ -1001,9 +997,9 @@ static void DrawWizard()
 
         if (g_fontThanksCopy) ImGui::PopFont();
 
-        if (tipButton("Open playlist browser", kThanksOpenPlaylistBtnW, playlistBtnY))
+        if (tipButton(ControlsHelp::kPlaylistButton, kThanksOpenPlaylistBtnW, playlistBtnY))
             PlatformUtils::OpenURLExternally(kUrlPlaylists);
-        if (tipButton("Open web remote", kThanksOpenRemoteBtnW, columnH - S(kThanksBtnBottom) - S(kThanksTipsBtnH)))
+        if (tipButton(ControlsHelp::kRemoteButton, kThanksOpenRemoteBtnW, columnH - S(kThanksBtnBottom) - S(kThanksTipsBtnH)))
             PlatformUtils::OpenURLExternally(kUrlWebRemote);
 
         // The lines: between the columns, and across the right one.
