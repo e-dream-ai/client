@@ -59,13 +59,16 @@ const auto drawPanel = [&](const char* id, float y, float h, const char* text, I
     ImGui::EndChild();
 };
 
-// Right column, top: the playlist browser, as tall as its text and button need.
+// Right column, top: the playlist browser. The two panels split the column in equal halves,
+// unless the playlist text and button need more than half.
 const char* playlistText = ControlsHelp::kPlaylistText;
 const ImTextureID playlistIcon = DialogImage("play-playlist.png", S(44.f));
 const float playlistWrapW = panelWidth - 2.f * panelInnerPadding - (playlistIcon != ImTextureID_Invalid ? S(41.f) + S(8.f) : 0.f);
 const float playlistTextH = ImGui::CalcTextSize(playlistText, nullptr, false, playlistWrapW).y;
-const float playlistH = panelInnerPadding + playlistTextH + ImGui::GetStyle().ItemSpacing.y + buttonHeight +
-                        buttonBottomMargin;
+const float playlistNeededH = panelInnerPadding + playlistTextH + ImGui::GetStyle().ItemSpacing.y + buttonHeight +
+                              buttonBottomMargin;
+const float halfH = (columnBottomY - rowStartY - 2.f * panelGap - 1.f) * 0.5f;
+const float playlistH = (std::max)(halfH, playlistNeededH);
 drawPanel("controls_playlist_panel", rowStartY, playlistH, playlistText, playlistIcon,
           ControlsHelp::kPlaylistButton, kUrlPlaylists);
 
