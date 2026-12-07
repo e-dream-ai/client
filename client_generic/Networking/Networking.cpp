@@ -1,3 +1,4 @@
+#include <atomic>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -14,6 +15,53 @@
 
 namespace Network
 {
+
+static std::atomic<bool> s_PlainHttpAllowed{false};
+
+void AllowPlainHttp(bool _allow) { s_PlainHttpAllowed.store(_allow); }
+bool PlainHttpAllowed() { return s_PlainHttpAllowed.load(); }
+
+bool IsWebUrl(std::string_view _url)
+{
+    constexpr std::string_view kHttps = "https://";
+    constexpr std::string_view kHttp = "http://";
+    if (_url.size() > kHttps.size() && _url.substr(0, kHttps.size()) == kHttps)
+        return true;
+    return PlainHttpAllowed() && _url.size() > kHttp.size() &&
+           _url.substr(0, kHttp.size()) == kHttp;
+}
+
+// Limits a handle, and the redirects it follows, to https (and http where that's allowed).
+// libcurl otherwise takes every protocol it was built with: file, ftp, smb and more on
+// Windows and with a system libcurl (#1008).
+static CURLcode RestrictToWebProtocols(CURL* _pCurl)
+{
+    const bool http = PlainHttpAllowed();
+    CURLcode code = CURLE_UNKNOWN_OPTION;
+#if LIBCURL_VERSION_NUM >= 0x075500
+    const char* names = http ? "http,https" : "https";
+    code = curl_easy_setopt(_pCurl, CURLOPT_PROTOCOLS_STR, names);
+    if (code == CURLE_OK)
+        code = curl_easy_setopt(_pCurl, CURLOPT_REDIR_PROTOCOLS_STR, names);
+#endif
+    if (code != CURLE_UNKNOWN_OPTION)
+        return code;
+    // A libcurl older than 7.85 at run time (the Mac links the system's): the options it
+    // has, which newer headers mark as deprecated.
+    const long bits = CURLPROTO_HTTPS | (http ? CURLPROTO_HTTP : 0);
+#ifdef CURL_IGNORE_DEPRECATION
+    CURL_IGNORE_DEPRECATION(
+        code = curl_easy_setopt(_pCurl, CURLOPT_PROTOCOLS, bits);
+        if (code == CURLE_OK)
+            code = curl_easy_setopt(_pCurl, CURLOPT_REDIR_PROTOCOLS, bits);
+    )
+#else
+    code = curl_easy_setopt(_pCurl, CURLOPT_PROTOCOLS, bits);
+    if (code == CURLE_OK)
+        code = curl_easy_setopt(_pCurl, CURLOPT_REDIR_PROTOCOLS, bits);
+#endif
+    return code;
+}
 
 /*
         CCurlTransfer().
@@ -484,7 +532,9 @@ CURLcode CManager::Prepare(CURL* _pCurl)
 
     std::scoped_lock locker(m_Lock);
 
-    CURLcode code = CURLE_OK;
+    CURLcode code = RestrictToWebProtocols(_pCurl);
+    if (code != CURLE_OK)
+        return code;
 
 #ifdef _WIN32
     // Schannel hard-fails the TLS handshake when certificate revocation

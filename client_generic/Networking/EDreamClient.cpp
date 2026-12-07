@@ -2394,7 +2394,19 @@ std::string EDreamClient::GetDreamDownloadLink(const std::string& uuid) {
         boost::property_tree::read_json(is, pt);
 
         if (pt.get<bool>("success", false))
-            return pt.get<std::string>("data.url", "");
+        {
+            // The link goes to curl and names what the decoder opens, so it must be a web
+            // link and nothing else: not a file name, a network share or another protocol
+            // (#1008). Its text isn't logged: a real link is signed.
+            std::string url = pt.get<std::string>("data.url", "");
+            if (!url.empty() && !Network::IsWebUrl(url))
+            {
+                g_Log->Warning("Not using the link for dream %s: it isn't an https link (%zu bytes)",
+                               uuid.c_str(), url.size());
+                return "";
+            }
+            return url;
+        }
         g_Log->Error("JSON response indicates failure");
     } catch (const boost::property_tree::json_parser_error& e) {
         g_Log->Error("Failed to parse JSON response: %s", e.what());
