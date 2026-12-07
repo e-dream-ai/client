@@ -196,29 +196,7 @@ On first run the client signs in with a code emailed to you: the first-run
 wizard asks for your email and the code, or a console prompt does when no GUI
 wizard is available. This stores a sealed session in
 `~/.config/infinidream/settings.json`, so later launches sign in automatically.
-
-An API key still works as a fallback (for headless use), but it skips the
-sealed-session refresh paths:
-
-**Option 1 — environment variable (one-off or scripted):**
-```bash
-export INFINIDREAM_API_KEY=<your-key>
-./build/infinidream
-```
-The key is persisted to `~/.config/infinidream/settings.json` on first run,
-so subsequent launches work without the variable.
-
-**Option 2 — settings file (persistent):**
-Add the key directly to `~/.config/infinidream/settings.json`:
-```json
-{
-  "settings": {
-    "content": {
-      "api_key": "<your-key>"
-    }
-  }
-}
-```
+Signing in with an API key isn't supported.
 
 ### Running against a test server
 
@@ -235,7 +213,8 @@ To use a server without TLS, give the scheme explicitly in that folder's `settin
 ```
 A bare host always means `https`/`wss`, and so does `http://` when `INFINIDREAM_DATA_DIR`
 isn't set. Over `http` the client logs a warning, ignores any stored login and sends only
-`INFINIDREAM_API_KEY`, so set that variable; an `api_key` in `settings.json` isn't used.
+`INFINIDREAM_API_KEY`, so set that variable. This is for the mock server only: the real
+backend doesn't accept the key the way the client sends it.
 
 The log gets a `Heartbeat` line from the render thread every 60 seconds; set
 `INFINIDREAM_HEARTBEAT_SECONDS=1` to get one per second (see Timing diagnostics above
