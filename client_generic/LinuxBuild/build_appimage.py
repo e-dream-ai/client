@@ -352,6 +352,10 @@ def build_openssl(zig_cc: Path, zig_cxx: Path) -> None:
         "shared",
         "no-zlib",
         "no-tests",
+        # Never read openssl.cnf by itself (#1007): --openssldir above is a folder of the
+        # build checkout, a path on the user's machine that nothing protects, and a
+        # configuration file can name a library to load. The client uses no such file.
+        "no-autoload-config",
         f"CC={zig_cc}",
         f"CXX={zig_cxx}",
     ], cwd=OPENSSL_SRC_DIR)
