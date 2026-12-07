@@ -3,9 +3,9 @@
 infinidream Release Script
 
 Generates appcast.xml, fetches release notes from GitHub, adds them to appcast.xml,
-and publishes to the landing-page repository. Production releases also update the
-Homebrew cask in e-dream-ai/homebrew-tap and open a winget-pkgs PR for the
-Windows installer.
+and publishes to the landing-page repository. Production releases also set
+APP_VERSION in the frontend, mark the GitHub release Latest, update the Homebrew
+cask in e-dream-ai/homebrew-tap and open a winget-pkgs PR for the Windows installer.
 
 Usage:
     ./release.py -v 0.14.0           # Publish to alpha/appcast.xml
@@ -491,14 +491,19 @@ def update_winget(version: str) -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description='Generate and publish appcast.xml with release notes to landing-page repo',
+        description='Promote a release: publish appcast.xml with release notes to the\n'
+                    'landing-page repo, set APP_VERSION in the frontend, mark the GitHub\n'
+                    'release Latest, update the Homebrew cask in e-dream-ai/homebrew-tap,\n'
+                    'and open a winget-pkgs PR for the Windows installer.\n'
+                    'With -s, only stage/appcast.xml is published.',
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 
     parser.add_argument('-v', '--version', type=str, required=True,
                         help='Version string (e.g., 0.14.0)')
     parser.add_argument('-s', '--stage', action='store_true',
-                        help='Publish to stage/appcast.xml (default: alpha/appcast.xml)')
+                        help='Stage: publish only stage/appcast.xml (default: alpha/appcast.xml, '
+                             'frontend version, Latest, Homebrew and winget)')
     parser.add_argument('-n', '--dry-run', action='store_true',
                         help='Show what would be published without actually doing it')
 
