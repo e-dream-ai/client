@@ -426,18 +426,27 @@ def github_upload(asset: Path, tag: str) -> None:
         capture_output=True,
         text=True,
     )
-    if view.returncode == 0:
-        info = json.loads(view.stdout)
-        final = not info["isPrerelease"] and not info["isDraft"]
-        if final and any(a["name"] == asset.name for a in info["assets"]):
-            print_red(
-                f"Release {tag} is final and already has {asset.name}; refusing to replace it, "
-                "since winget and users have its sha256. Ship a new version instead."
-            )
-            sys.exit(1)
+    # If the release can't be read (not signed in, a rate limit, no network), stop: going on
+    # could replace a final exe. A release that doesn't exist stops here too; the Mac build
+    # makes it first (README "to prerelease").
+    if view.returncode != 0:
+        print_red(
+            f"Couldn't read release {tag}, so can't tell whether it is final; not uploading.\n"
+            f"{view.stderr.strip()}"
+        )
+        sys.exit(1)
+    info = json.loads(view.stdout)
+    final = not info["isPrerelease"] and not info["isDraft"]
+    if final and any(a["name"] == asset.name for a in info["assets"]):
+        print_red(
+            f"Release {tag} is final and already has {asset.name}; refusing to replace it, "
+            "since winget and users have its sha256. Ship a new version instead."
+        )
+        sys.exit(1)
     print_blue(f"Uploading {asset.name} to GitHub release {tag}")
+    # Only a prerelease's or a draft's exe may be replaced.
     run_command(
-        [gh, "release", "upload", tag, str(asset), "--clobber"],
+        [gh, "release", "upload", tag, str(asset)] + ([] if final else ["--clobber"]),
     )
     print_green("Upload finished.")
 
