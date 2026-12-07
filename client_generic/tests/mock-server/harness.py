@@ -300,7 +300,9 @@ class Run:
     def __init__(self, work, app, media_dir, server_args=(), screenshots=True,
                  max_gap=MAX_HEARTBEAT_GAP, max_stuck=MAX_STUCK_SECONDS, content_settings=None,
                  player_settings=None, seed_content=None, shared_dir=None, data_dir=None,
-                 session=None):
+                 session=None, client_args=()):
+        # Extra command-line arguments for the client, such as /s (Windows screensaver mode).
+        self.client_args = tuple(client_args)
         # Signs in with this session instead of the API key, for a server run with
         # --sessions (#901).
         self.session = session
@@ -462,7 +464,7 @@ class Run:
             before_client()
         self.started_at = time.time()
         with open(self.client_output, "w") as output:
-            command = [str(self.app), *(["--fullscreen"] if FULLSCREEN else [])]
+            command = [str(self.app), *(["--fullscreen"] if FULLSCREEN else []), *self.client_args]
             self.client = subprocess.Popen(command, env=env, stdout=output,
                                            stderr=subprocess.STDOUT)
         if self.screenshots and screens.can_capture():

@@ -2602,6 +2602,14 @@ class CElectricSheep
                 EDreamClient::SendStateUpdate();
                 return true;
             case CLIENT_COMMAND_WEBPAGE:
+                // Never from the screensaver, which may be all that stands in front of a
+                // locked session: the V key, or the remote control's "web", would start a
+                // browser there (security review C1, N12).
+                if (ClientMode() == "screensaver")
+                {
+                    g_Log->Warning("Not opening the dream's web page: running as the screensaver");
+                    return true;
+                }
                 if (data && !data->dreamData.frontendUrl.empty())
                 {
                     const std::string& url = data->dreamData.frontendUrl;

@@ -147,6 +147,12 @@ Windows (see "On Windows").
 - `format_string_test.py` serves the dream records as text that isn't JSON and is full of `%s`
   and `%n` (`--malformed`), and checks the client logs it as it came and doesn't crash: it used
   to pass such a reply to the logger as the printf format (security review, N3). A few seconds.
+- `saver_keys_test.py` (Windows only) starts the client as Windows starts a screensaver (`/s`)
+  and checks that it opens no web page (security review C1): the V key and the remote `web`
+  command are refused, and so is Ctrl+R, which opened the
+  remote-control page. A Right arrow must still skip to the next dream. One fresh client per
+  case, fullscreen on every monitor; hands off the keyboard and mouse, which close a
+  screensaver. About a minute.
 - `run_all.py` runs every test above in turn and prints a summary (see "Running the tests").
 - `fixtures.py` makes and checks fixture sets (see "Videos").
 - `screens.py` takes about one screenshot of the client's window a second, to catch a black

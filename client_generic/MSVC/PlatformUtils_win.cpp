@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <wininet.h>
 #include <shellapi.h>
+#include "ClientIdentity.h"
 #include "Log.h"
 
 #include <openssl/md5.h>
@@ -343,6 +344,14 @@ void PlatformUtils::OpenURLExternally(std::string_view _url)
     // only web links get through (#959). The copy is because a string_view needn't end in a
     // NUL.
     const std::string url(_url);
+    // Never as the screensaver (or its preview), which may be all that stands in front of
+    // a locked session: someone at the keyboard must not be able to start a browser there.
+    // Ctrl+R and Ctrl+B come here straight from the window procedure (security review C1).
+    if (ClientIdentity::Mode() == "screensaver")
+    {
+        g_Log->Warning("Not opening %s: running as the screensaver", url.c_str());
+        return;
+    }
     if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0)
     {
         g_Log->Error("Not opening %s: not a web link", url.c_str());
