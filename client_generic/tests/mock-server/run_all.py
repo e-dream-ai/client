@@ -42,6 +42,7 @@ TESTS = [
     ("uncached_playlist", []),  # serves alpha-v1 by default
     ("resume_past_end", []),
     ("bad_setting", []),
+    ("corrupt_settings", []),
     ("zero_quota", []),
     # Mac only: the other platforms keep each user's data in their own folder already.
     ("data_root", [], ("darwin",)),

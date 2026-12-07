@@ -113,6 +113,11 @@ Windows (see "On Windows").
   `as_uint64()` throws on, and as 120.0 as a control. One fresh client per case; each must play,
   quit cleanly and leave an integer behind (#666). The first two crash the client until #666's
   JSONStorage fix lands, and make macOS show a crash dialog (see below).
+- `corrupt_settings_test.py` starts a client on a `settings.json` cut off in the middle, with a
+  marker where the login is, and checks the marker isn't logged, the broken file is kept as
+  `settings.json.corrupt`, and a valid `settings.json` replaces it (code review X8). It runs
+  without the mock server, with https sent to a proxy that isn't there, since a client
+  without settings would ask the real server. A few seconds.
 - `zero_quota_test.py` serves with `--quota 0`, so nothing is downloaded in the background, and
   starts a client set to resume its first dream at its last frame. It checks the streamed dream
   is cached and played again when it ends, without busy-looping (#666, #725). A few seconds.
