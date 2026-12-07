@@ -2580,8 +2580,8 @@ class CElectricSheep
                     BeginAwaitingContent();
                 }
                 g_Player().SkipForward(-10);
-                return true;
                 EDreamClient::SendStateUpdate();
+                return true;
             case CLIENT_COMMAND_PAUSE:
                 g_Log->Info("Pause command");
                 {
