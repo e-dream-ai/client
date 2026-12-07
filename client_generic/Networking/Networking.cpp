@@ -425,6 +425,14 @@ bool CCurlTransfer::Perform(const std::string& _url)
         }
     }
 
+    // A transfer that died after the status line (a stall timeout, a reset, a body shorter
+    // than its Content-Length) still has its 200, but the body is cut short: not a success.
+    if (m_CurlCode != CURLE_OK)
+    {
+        Status("Failed");
+        return false;
+    }
+
     double speedUp = 0;
     double speedDown = 0;
     if (!Verify(curl_easy_getinfo(m_pCurl, CURLINFO_SPEED_UPLOAD, &speedDown)))
