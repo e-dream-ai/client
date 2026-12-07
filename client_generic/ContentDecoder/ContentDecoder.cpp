@@ -1619,8 +1619,22 @@ void CContentDecoder::ReadFramesThread()
                             d3dCtx->Flush();
                             d3dCtx->End(syncQuery.Get());
                             BOOL done = FALSE;
-                            while (d3dCtx->GetData(syncQuery.Get(), &done, sizeof(done), 0) != S_OK || !done)
+                            // Not forever: a removed device answers with an error for good,
+                            // and this thread holds the frame queue and the context (W28).
+                            const auto giveUp = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+                            while (true)
+                            {
+                                const HRESULT hr = d3dCtx->GetData(syncQuery.Get(), &done, sizeof(done), 0);
+                                if (hr == S_OK && done)
+                                    break;
+                                if (FAILED(hr) || std::chrono::steady_clock::now() >= giveUp)
+                                {
+                                    g_Log->Warning("Decoder: stopped waiting for the GPU before a seek (0x%08lX)",
+                                                   static_cast<unsigned long>(hr));
+                                    break;
+                                }
                                 std::this_thread::sleep_for(std::chrono::microseconds(100));
+                            }
                         }
                         else
                         {
