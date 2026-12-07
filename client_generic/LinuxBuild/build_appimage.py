@@ -202,6 +202,10 @@ OPENSSL_URL      = (f"https://github.com/openssl/openssl/releases/download/"
 OPENSSL_SRC_DIR  = DEPS_SRC / f"openssl-{OPENSSL_VERSION}"
 OPENSSL_INSTALL  = SCRIPT_DIR / "openssl-minimal"
 
+# Bump when OpenSSL Configure options change — forces a clean rebuild. Without it a
+# machine that has built OpenSSL before keeps packaging the old library (#1007).
+OPENSSL_CONFIG_TAG = "no-autoload-config"
+
 # The distro libcurl drags in LDAP, RTMP, SSH, SASL, PSL and GnuTLS, all of
 # which need the build host's (newer) glibc (#807). We only need HTTP(S).
 CURL_VERSION     = "8.23.0"
@@ -321,14 +325,14 @@ def build_openssl(zig_cc: Path, zig_cxx: Path) -> None:
     """
     marker           = OPENSSL_INSTALL / "lib" / "pkgconfig" / "openssl.pc"
     toolchain_marker = OPENSSL_INSTALL / ".toolchain-target"
-    expected_tag     = f"{GLIBC_TARGET}-{OPENSSL_VERSION}"
+    expected_tag     = f"{GLIBC_TARGET}-{OPENSSL_VERSION}-{OPENSSL_CONFIG_TAG}"
 
     if cache_valid(marker, toolchain_marker, expected_tag):
-        log(f"OpenSSL {OPENSSL_VERSION} already built for {GLIBC_TARGET}, skipping.")
+        log(f"OpenSSL {OPENSSL_VERSION} already built for {expected_tag}, skipping.")
         return
 
     if OPENSSL_INSTALL.exists():
-        log("OpenSSL cache stale (target or version changed) — rebuilding ...")
+        log("OpenSSL cache stale (target, version or options changed) — rebuilding ...")
         shutil.rmtree(OPENSSL_INSTALL)
 
     log(f"Building OpenSSL {OPENSSL_VERSION} from source ...")
