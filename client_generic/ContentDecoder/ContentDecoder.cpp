@@ -1077,6 +1077,14 @@ CVideoFrame* CContentDecoder::ReadOneFrame()
                 packet = av_packet_alloc();
                 filteredPacket = av_packet_alloc();
             }
+            else if (packet->stream_index != ovi->m_VideoStreamID)
+            {
+                // Another stream's packet (audio, say). Checked here, before the bit
+                // stream filter, which takes the packet and blanks its stream_index.
+                av_packet_free(&packet);
+                av_packet_free(&filteredPacket);
+                continue;
+            }
         }
         else
         {
@@ -1127,14 +1135,6 @@ CVideoFrame* CContentDecoder::ReadOneFrame()
             {
                 Base::CStepTimer timer("decoder avcodec_send_packet", kSlowDecodeStepMs);
                 ret = avcodec_send_packet(pVideoCodecContext, packetToSend);
-            }
-            
-            if (packet && packet->stream_index != ovi->m_VideoStreamID)
-            {
-                g_Log->Error("FFmpeg Mismatching stream ID");
-                av_packet_free(&packet);
-                av_packet_free(&filteredPacket);
-                continue;
             }
             
             if (ret < 0)
