@@ -1585,44 +1585,6 @@ class CElectricSheep
                 const bool creditsVisible = IsHudVisible("dreamcredits");
                 const bool needsTimecodeUpdate = dreamStatsVisible || creditsVisible;
 
-                std::string batteryStatus = "Unknown";
-
-                switch (GetACLineStatus())
-                {
-                case 1:
-                {
-                    batteryStatus = "Power adapter";
-                    /*m_PlayerFps = m_OriginalFps;
-                    m_CurrentFps = m_PlayerFps;
-                    g_Player().Framerate( m_CurrentFps );*/
-                    break;
-                }
-                case 0:
-                {
-                    batteryStatus = "Battery";
-                    /*m_PlayerFps = m_OriginalFps/2; // half speed on battery
-                    power m_CurrentFps = m_PlayerFps; g_Player().Framerate(
-                    m_CurrentFps );*/
-                    //blockRendering = true;
-                    break;
-                }
-                case 255:
-                {
-                    batteryStatus = "Unknown1";
-                    break;
-                }
-                default:
-                {
-                    batteryStatus = "Unknown2";
-                    break;
-                }
-                }
-
-/*                if (blockRendering)
-                    ContentDownloader::Shepherd::SetRenderingAllowed(false);
-                else
-                    ContentDownloader::Shepherd::SetRenderingAllowed(true);
-*/
 
                 //	Update some stats.
                 spStats =
@@ -2757,7 +2719,6 @@ class CElectricSheep
 
     std::string GetVersion() { return PlatformUtils::GetAppVersion(); }
 
-    virtual int GetACLineStatus() { return -1; }
 
 };
 

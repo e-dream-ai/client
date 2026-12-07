@@ -919,18 +919,6 @@ class CElectricSheep_Win32 : public CElectricSheep
 
     virtual std::string GetVersion() { return CLIENT_VERSION; }
 
-    virtual int GetACLineStatus()
-    {
-        SYSTEM_POWER_STATUS systemPowerStatus = {0};
-        if (GetSystemPowerStatus(&systemPowerStatus) != 0)
-        {
-            if ((systemPowerStatus.BatteryFlag && 128 != 0) ||
-                (systemPowerStatus.BatteryFlag && 255 != 0))
-                return -1; // no battery
-            return systemPowerStatus.ACLineStatus;
-        }
-        return -1;
-    }
 };
 
 #endif // CLIENT_H_INCLUDED
