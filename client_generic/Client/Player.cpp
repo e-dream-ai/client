@@ -2857,6 +2857,16 @@ CPlayer::GetCurrentPlayingClipMetadata() const
         return nullptr;
     return &m_currentClip->GetClipMetadata();
 }
+std::optional<CPlayer::PlayingDream> CPlayer::CopyCurrentPlayingDream() const
+{
+    reader_lock l(m_UpdateMutex);
+    // During transition, use next clip metadata (the new dream)
+    const auto& clip = (m_isTransitioning && m_nextClip) ? m_nextClip : m_currentClip;
+    if (!clip)
+        return std::nullopt;
+    const Cache::Dream& dream = clip->GetClipMetadata().dreamData;
+    return PlayingDream{dream.uuid, dream.getFps()};
+}
 std::optional<ContentDecoder::sFrameMetadata> CPlayer::CopyCurrentFrameMetadata() const
 {
     reader_lock l(m_UpdateMutex);

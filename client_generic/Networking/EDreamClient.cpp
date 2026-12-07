@@ -220,8 +220,9 @@ void EDreamClient::SendPing()
     g_Log->Info("WebSocket emit: event='ping'");
 
     // Get current player state
-    const ContentDecoder::sClipMetadata* clipMetadata = g_Player().GetCurrentPlayingClipMetadata();
-    // A copy: the main thread rewrites the clip's frame metadata while this runs.
+    // Copies: the main thread destroys the clip, and rewrites its frame metadata, while
+    // this runs.
+    const std::optional<CPlayer::PlayingDream> playingDream = g_Player().CopyCurrentPlayingDream();
     const std::optional<ContentDecoder::sFrameMetadata> frameMetadata =
         g_Player().CopyCurrentFrameMetadata();
 
@@ -232,8 +233,8 @@ void EDreamClient::SendPing()
 
     // Add current dream UUID if available
     std::string dreamUUID = "none";
-    if (clipMetadata && !clipMetadata->dreamData.uuid.empty()) {
-        dreamUUID = clipMetadata->dreamData.uuid;
+    if (playingDream && !playingDream->uuid.empty()) {
+        dreamUUID = playingDream->uuid;
         ms->insert("dream_uuid", dreamUUID);
     }
 
@@ -246,8 +247,8 @@ void EDreamClient::SendPing()
     // Add current timecode using the same calculation as the HUD display
     // This ensures timecode in state_sync matches what's shown on screen
     double timecode = 0.0;
-    if (frameMetadata && clipMetadata) {
-        double baseFps = clipMetadata->dreamData.getFps();
+    if (frameMetadata && playingDream) {
+        double baseFps = playingDream->fps;
         auto [currentTime, totalTime] = CElectricSheep::CalculateTimecode(&*frameMetadata, baseFps);
         timecode = currentTime;
     }
