@@ -7,6 +7,7 @@
 
 #include "ServerConfig.h"
 #include "Log.h"
+#include "Networking.h"
 #include "PlatformUtils.h"
 #include "Settings.h" // Include for g_Settings()
 
@@ -36,6 +37,7 @@ ServerConfigManager::ServerConfigManager() {
         host = server.substr(kHttps.size());
     }
 
+    Network::AllowPlainHttp(m_isPlaintext);
     m_dreamServer = (m_isPlaintext ? "http://" : "https://") + host;
     m_websocketServer = (m_isPlaintext ? "ws://" : "wss://") + host;
     initializeEndpoints();

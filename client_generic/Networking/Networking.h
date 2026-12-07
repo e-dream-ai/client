@@ -2,6 +2,7 @@
 #define _NETWORKING_H_
 
 #include <map>
+#include <string_view>
 #include <vector>
 
 #ifdef WIN32
@@ -25,6 +26,15 @@
 
 namespace Network
 {
+
+// Links from the server (a dream's video, a redirect) are only ever followed over https
+// (#1008). Plain http counts too on an isolated test run against a local mock server:
+// ServerConfig turns that on when it accepts an http:// server.
+void AllowPlainHttp(bool _allow);
+bool PlainHttpAllowed();
+// Whether a link the server sent is a web link we may fetch: https://, or http:// where
+// that's allowed. Anything else (a file name, a UNC path, file:, ftp:, smb:) is refused.
+bool IsWebUrl(std::string_view _url);
 
 /*
         CCurlTransfer.
@@ -203,8 +213,8 @@ class CManager : public Base::CSingleton<CManager>
     //	The proxy url set with Proxy(), "" for none.
     std::string ProxyUrl();
 
-    //	Called by CCurlTransfer prior to each Perform() call to handle proxy &
-    // authentication.
+    //	Called for every curl handle before it is used: the protocols it may speak
+    // (#1008), the proxy and its authentication.
     CURLcode Prepare(CURL* _pCurl);
 
     //	Used by the transfers to update progress.

@@ -214,6 +214,13 @@ bool ProgressiveHttpStream::Start(const std::string& url,
 
     if (url.empty() || cachePath.empty())
         return false;
+    // Checked where the link arrives too; here it is about to be fetched (#1008).
+    if (!IsWebUrl(url))
+    {
+        g_Log->Error("ProgressiveHttpStream: not fetching a link that isn't https (%zu bytes)",
+                     url.size());
+        return false;
+    }
 
     FILE* file = fopen(cachePath.c_str(), "wb+");
     if (!file)

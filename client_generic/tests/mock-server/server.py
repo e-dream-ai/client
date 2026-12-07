@@ -24,6 +24,10 @@ Each held request is logged as "stall" when it arrives and "stall_end" when it i
 --hostile-dream-uuid TEXT adds a dream whose uuid is TEXT, first in every playlist, with a
 record copied from a real dream: for an id that is a path, such as ../../x.
 
+--hostile-link UUID=TEXT answers the download-link request for dream UUID with TEXT in place
+of its media URL: a file name, a file: URL, or any link the client must not follow. Each is
+logged as "hostile_link".
+
 --malformed PATH answers every API request for PATH with text that isn't JSON and is full of
 printf directives (MALFORMED_BODY), as a broken or hostile server might. Each is logged as
 "malformed".
@@ -238,7 +242,8 @@ def ok(data):
 class MockServer:
     def __init__(self, media_dir, dreams, event_log, port, media_rate=0, default_playlist=PLAYLIST_UUID,
                  transition_time=2, quota=QUOTA_BYTES, stalls=None, unknown_playlist=False,
-                 sessions=False, refresh_delay=0.0, malformed=()):
+                 sessions=False, refresh_delay=0.0, malformed=(), hostile_links=None):
+        self.hostile_links = dict(hostile_links or {})  # Dream uuid -> what to send as its link.
         self.malformed = set(malformed)  # API paths answered with MALFORMED_BODY.
         # Session name -> whether it has ended, and whether it has been refreshed (once only).
         self.sessions = {FIRST_SESSION: {"ended": False, "refreshed": False}} if sessions else None
@@ -395,6 +400,10 @@ class MockServer:
         return ok({"dreams": [self.dreams[u] for u in uuids if u in self.dreams]})
 
     async def dream_url(self, request):
+        hostile = self.hostile_links.get(request.match_info["uuid"])
+        if hostile is not None:
+            self.log("hostile_link", uuid=request.match_info["uuid"], url=hostile)
+            return ok({"url": hostile})
         return ok({"url": f"http://127.0.0.1:{self.port}/media/{request.match_info['uuid']}"})
 
     async def media(self, request):
@@ -585,6 +594,8 @@ def main():
                         "before answering (0: until POST /control/release); repeatable")
     parser.add_argument("--hostile-dream-uuid", default="", metavar="TEXT",
                         help="add a dream with this text as its uuid, first in every playlist")
+    parser.add_argument("--hostile-link", action="append", default=[], metavar="UUID=TEXT",
+                        help="send TEXT as dream UUID's download link; repeatable")
     parser.add_argument("--malformed", action="append", default=[], metavar="PATH",
                         help="answer API requests for PATH with text that isn't JSON and is "
                         "full of printf directives; repeatable")
@@ -616,7 +627,8 @@ def main():
         server = MockServer(args.media_dir, dreams, event_log, args.port, args.media_rate,
                             args.default_playlist or args.playlist or PLAYLIST_UUID,
                             args.transition_time, args.quota, stalls, args.unknown_playlist,
-                            args.sessions, args.refresh_delay, args.malformed)
+                            args.sessions, args.refresh_delay, args.malformed,
+                            dict(link.split("=", 1) for link in args.hostile_link))
         web.run_app(server.app(), host="127.0.0.1", port=args.port, print=None)
 
 

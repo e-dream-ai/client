@@ -52,6 +52,7 @@ TESTS = [
     ("web_url", []),
     ("uuid_path", []),
     ("format_string", []),
+    ("media_link", []),
     # Windows only: it starts the client as Windows starts a screensaver, and presses keys.
     ("saver_keys", [], ("win32",)),
 ]

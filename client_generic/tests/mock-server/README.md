@@ -144,6 +144,11 @@ Windows (see "On Windows").
 - `uuid_path_test.py` serves a dream whose uuid is a path (`--hostile-dream-uuid ../../../x`)
   and checks the client skips it, names no file after it, and plays the others: the uuid names
   the dream's record and video files (security review, N4). A few seconds.
+- `media_link_test.py` has the server send, as one dream's download link, a local file's
+  path and then a `file:` URL to it (`--hostile-link UUID=TEXT`), the file being a copy of
+  that dream's video. It checks the client refuses the link, never ends up with that video
+  in its cache, and plays the other dreams (#1008): a link was used whatever it was, by
+  libcurl with every protocol it has and by the decoder as a file name. Half a minute.
 - `format_string_test.py` serves the dream records as text that isn't JSON and is full of `%s`
   and `%n` (`--malformed`), and checks the client logs it as it came and doesn't crash: it used
   to pass such a reply to the logger as the printf format (security review, N3). A few seconds.

@@ -1465,6 +1465,10 @@ void CContentDecoder::OpenAndReadFramesThread()
         if (m_CurrentVideoInfo->m_Path.empty() && m_Metadata.resolvePath)
         {
             m_CurrentVideoInfo->m_Path = m_Metadata.resolvePath();
+            // What the server sent is only ever streamed. A link that isn't a URL would be
+            // opened below as a local file, which a server must never get to name (#1008).
+            if (!m_CurrentVideoInfo->m_Path.empty() && !IsURL(m_CurrentVideoInfo->m_Path))
+                m_CurrentVideoInfo->m_Path.clear();
             if (m_CurrentVideoInfo->m_Path.empty())
             {
                 m_OpenFailed.store(true);
