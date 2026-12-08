@@ -1236,8 +1236,10 @@ bool CPlayer::Update(uint32_t displayUnit)
                     if (m_currentClip && m_currentClip->HasFinished()) {
                         g_Log->Info("PND : Launching on finished current");
                         PlayNextDream();
-                        // We need to update the clip here since we switched it!
-                        m_currentClip->Update(m_TimelineTime, freezePlayback);
+                        // We need to update the clip here since we switched it! There is
+                        // none if the playlist changed under the transition.
+                        if (m_currentClip)
+                            m_currentClip->Update(m_TimelineTime, freezePlayback);
                     }
                 } else if (m_nextDreamDecision->transition == PlaylistManager::TransitionType::StandardCrossfade) {
                     //
