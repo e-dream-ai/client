@@ -206,6 +206,12 @@ class CElectricSheep
     bool m_ServerWasDown = false;     // True if server has been down since startup (for green recovery)
     bool m_ServerFirstConnected = false;     // True after first successful websocket connection
     bool m_ServerInitialIndicatorShown = false;  // True after showing initial connection failure indicator
+    // A drop shows Net or Server only once it has lasted this long, so a quick bounce, such
+    // as a server deploy, shows nothing (#1050).
+    static constexpr double kNetIndicatorDelay = 10.0;
+    static constexpr double kServerIndicatorDelay = 60.0;
+    double m_NetDownSince = 0.0;      // When the network went down (0 = up, or not timing)
+    double m_ServerDownSince = 0.0;   // When the websocket dropped after a connection (0 = up)
     bool m_PrevSignedOut = false;                // Previous IsSignedOut(), for the Sign in timer and the Server grace period
     double m_SignInIndicatorEndTime = 0.0;       // When to hide the Sign in indicator (0 = hidden)
 
@@ -1813,26 +1819,44 @@ class CElectricSheep
                     !m_ServerFirstConnected && !wsConnected && internetConnected &&
                     (m_Timer.Time() < m_ServerIndicatorGraceEndTime);
 
-                // Handle Net transitions
+                // Handle Net transitions. A drop shows red only once it has lasted
+                // kNetIndicatorDelay, then for 30 s; green on recovery only if red showed (#1050).
+                const double nowIndicators = m_Timer.Time();
                 if (netWentDown) {
-                    m_NetworkWasDown = true;
-                    ShowNetworkIndicator(30.0, false);
+                    m_NetDownSince = nowIndicators;
                 } else if (netWentUp) {
+                    if (m_NetDownSince > 0.0)
+                        g_Log->Info("Network back after %.1f s%s", nowIndicators - m_NetDownSince,
+                                    m_NetworkWasDown ? "" : ": too short for the Network indicator");
+                    m_NetDownSince = 0.0;
                     if (m_NetworkWasDown) {
                         ShowNetworkIndicator(5.0, true);  // Green recovery
                         m_NetworkWasDown = false;
                     }
+                } else if (m_NetDownSince > 0.0 && !m_NetworkWasDown &&
+                           nowIndicators - m_NetDownSince >= kNetIndicatorDelay) {
+                    g_Log->Info("Network indicator shown: the network has been down for %.0f s",
+                                nowIndicators - m_NetDownSince);
+                    m_NetworkWasDown = true;
+                    ShowNetworkIndicator(30.0, false);
                 }
                 
-                // Handle Server transitions
+                // Handle Server transitions, the same way with kServerIndicatorDelay.
                 if (signedOut) {
                     // Signing out closes the websocket: not a server problem.
                     HideServerIndicator();
                     m_ServerWasDown = false;
+                    m_ServerDownSince = 0.0;
                 } else if (serverWentDown) {
-                    m_ServerWasDown = true;
-                    ShowServerIndicator(30.0);
+                    // Before the first connection, the grace period below covers it.
+                    if (m_ServerFirstConnected)
+                        m_ServerDownSince = nowIndicators;
                 } else if (serverWentUp) {
+                    if (m_ServerDownSince > 0.0)
+                        g_Log->Info("Server connection back after %.1f s%s",
+                                    nowIndicators - m_ServerDownSince,
+                                    m_ServerWasDown ? "" : ": too short for the Server indicator");
+                    m_ServerDownSince = 0.0;
                     // Only show green recovery if this is NOT the first connection
                     if (m_ServerFirstConnected && m_ServerWasDown) {
                         ShowServerIndicator(5.0);  // Brief show on recovery
@@ -1842,6 +1866,12 @@ class CElectricSheep
                     }
                     m_ServerWasDown = false;
                     m_ServerFirstConnected = true;  // Mark that we've connected at least once
+                } else if (m_ServerDownSince > 0.0 && !m_ServerWasDown &&
+                           nowIndicators - m_ServerDownSince >= kServerIndicatorDelay) {
+                    g_Log->Info("Server indicator shown: the server connection has been down for %.0f s",
+                                nowIndicators - m_ServerDownSince);
+                    m_ServerWasDown = true;
+                    ShowServerIndicator(30.0);
                 } else if (!m_ServerFirstConnected && !wsConnected && !m_ServerInitialIndicatorShown &&
                            !inInitialConnectWindow) {
                     // No connection by the end of the grace period - show indicator once
@@ -1914,10 +1944,10 @@ class CElectricSheep
                 
                 // Calculate dynamic spacing based on which indicators will be shown AFTER each one
                 // Order (left to right): Disk -> Busy -> Net -> Server -> Update
-                // Each indicator width (including dot and space): Disk=12, Already open=26, Net=10, Server=17, Sign in=16, Update=16
+                // Each indicator width (including dot and space): Disk=12, Already open=26, Network=19, Server=17, Sign in=16, Update=16
                 const int WIDTH_DISK = 12;     // "● Disk"
                 const int WIDTH_BUSY = 26;    // "● Already open"
-                const int WIDTH_NET = 10;     // "● Net"
+                const int WIDTH_NET = 19;     // "● Network" (18.4 spaces in Lato)
                 const int WIDTH_SERVER = signInLabel ? 16 : 17;  // "● Sign in" or "● Server"
                 const int WIDTH_UPDATE = 16;  // "● Update"
                 const int GAP = 2;           // gap between indicators
@@ -1974,7 +2004,7 @@ class CElectricSheep
                                 (internetConnected ? Base::Math::CVector4(0, 1, 0, 1) : Base::Math::CVector4(1, 0, 0, 1));
                             
                             ((Hud::CStringStat*)spNetIndicator->Get("net-indicator-net"))
-                                ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Net" +
+                                ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Network" +
                                     std::string(spacesForNetIndicator, ' '));
                             spNetIndicator->SetColor("net-indicator-net", netColor);
                         }
@@ -2057,7 +2087,7 @@ class CElectricSheep
                     // Net and Server indicators - only show in credits overlay when there's a problem (red)
                     if (showNet) {
                         ((Hud::CStringStat*)spStats->Get("credits-net"))
-                            ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Net" +
+                            ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Network" +
                                     std::string(spacesForNetIndicator, ' '));
                         spStats->SetColor("credits-net", Base::Math::CVector4(1, 0, 0, 1));  // Red
                     } else {

@@ -390,6 +390,11 @@ class Run:
         """Limits all media downloads together to this many bytes a second; 0 removes the limit."""
         self._control(f"/control/media-rate?bytes_per_second={int(bytes_per_second)}")
 
+    def drop_sockets(self, seconds):
+        """Has the server close the client's socket and refuse it for seconds, as a server
+        that restarts. Returns how many sockets it closed."""
+        return self._control(f"/control/drop-sockets?seconds={seconds}")["sockets"]
+
     def control(self, action):
         """POSTs /control/<action>, such as expire-sessions (see server.py)."""
         self._control(f"/control/{action}")

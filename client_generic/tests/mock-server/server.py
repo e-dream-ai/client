@@ -16,6 +16,8 @@ server over HTTP:
 - POST /control/release answers every API request held by --stall now, and stops holding more.
 - POST /control/stall?path=PATH&seconds=N holds requests for PATH from now on, as --stall does,
   in place of any earlier stall.
+- POST /control/drop-sockets?seconds=N closes the client's socket and refuses socket
+  connections (503) for N seconds, as a server that restarts.
 
 --stall PATH=SECONDS holds every API request for PATH (or whose path starts with PATH, if it
 ends in *) for SECONDS before answering it (0: until /control/release), like a server or link that has stopped responding.
@@ -267,6 +269,7 @@ class MockServer:
         self.event_log = event_log
         self.port = port
         self.sockets = set()
+        self.refuse_sockets_until = 0.0  # Socket connections are refused until then (/control/drop-sockets).
         self.media_rate = media_rate  # Bytes a second across all downloads; 0 means no limit.
         self.next_send = 0.0
 
@@ -479,6 +482,9 @@ class MockServer:
 
     async def socket_io(self, request):
         """Engine.IO v4 over WebSocket, with just the packets the client uses."""
+        if time.time() < self.refuse_sockets_until:
+            self.log("ws_refused")
+            return web.Response(status=503, text="down")
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         self.log("ws_open", query=request.query_string,
@@ -534,6 +540,16 @@ class MockServer:
         self.log("control_emit", frame=frame, sockets=len(self.sockets))
         return web.json_response({"sockets": len(self.sockets)})
 
+    async def control_drop_sockets(self, request):
+        """Closes every socket and refuses new ones for ?seconds=, as a server restarting."""
+        seconds = float(request.query["seconds"])
+        self.refuse_sockets_until = time.time() + seconds
+        dropped = len(self.sockets)
+        for ws in list(self.sockets):
+            await ws.close()
+        self.log("drop_sockets", seconds=seconds, sockets=dropped)
+        return web.json_response({"sockets": dropped})
+
     async def control_media_rate(self, request):
         self.media_rate = int(request.query["bytes_per_second"])
         self.next_send = 0.0
@@ -564,6 +580,7 @@ class MockServer:
             web.post("/control/send/{event}", self.control_send),
             web.post("/control/emit", self.control_emit),
             web.post("/control/media-rate", self.control_media_rate),
+            web.post("/control/drop-sockets", self.control_drop_sockets),
             web.post("/control/release", self.control_release),
             web.post("/control/stall", self.control_stall),
             web.post("/api/v2/auth/refresh", self.refresh),

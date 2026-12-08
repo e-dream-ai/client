@@ -171,6 +171,11 @@ Windows (see "On Windows").
 - `format_string_test.py` serves the dream records as text that isn't JSON and is full of `%s`
   and `%n` (`--malformed`), and checks the client logs it as it came and doesn't crash: it used
   to pass such a reply to the logger as the printf format (security review, N3). A few seconds.
+- `server_bounce_test.py` has the server drop the client's socket and refuse it
+  (`/control/drop-sockets?seconds=N`), for 15 s and then for 80 s. It checks that the short drop
+  shows no Server indicator, and the long one shows it once it has lasted 60 s, then the green
+  "back" (#1050): a harmless bounce, such as a server deploy, used to flash it red. It reads the
+  client's log lines for this. About three and a half minutes.
 - `saver_keys_test.py` (Windows only) starts the client as Windows starts a screensaver (`/s`)
   and checks that it opens no web page (security review C1): the V key and the remote `web`
   command are refused, and so is Ctrl+R, which opened the
