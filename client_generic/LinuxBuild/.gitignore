@@ -3,6 +3,7 @@ build-stage/
 build-asan/
 build-tsan/
 build-appimage/
+build-appimage-stage/
 build-glibc-check/
 a.out
 AppDir/

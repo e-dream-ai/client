@@ -45,6 +45,7 @@ Shared setup (all platforms): clone with submodules (`git submodule update --ini
 open client_generic/MacBuild/infinidream.xcodeproj   # Open in Xcode
 cd client_generic/MacBuild && ./build.py               # Full Debug build, archived and exported
 cd client_generic/MacBuild && ./build.py -r -n         # Release build with notarization
+cd client_generic/MacBuild && ./build.py --saver       # Build just the screensaver and install it
 cd client_generic/MacBuild && ./release.py -v X.Y.Z    # Publish release (appcast)
 ```
 
@@ -58,10 +59,13 @@ open "$(xcodebuild -project infinidream.xcodeproj -scheme "infinidream App Prod"
   -configuration Debug -showBuildSettings | awk '$1=="BUILT_PRODUCTS_DIR"{print $3}')/infinidream.app"
 ```
 
-This builds incrementally into Xcode's DerivedData (shared with Xcode's own Run), with the
-screensaver inside and ad-hoc signing: about 10 s after a one-file change. `build.py` deletes
-`build/` and compiles everything twice (screensaver, then the archive), so it takes minutes:
-use it for release, stage or notarized builds. Quit a running copy before replacing the one
+This builds incrementally into Xcode's DerivedData (shared with Xcode's own Run), with
+ad-hoc signing: about 10 s after a one-file change. The screensaver inside the app is the copy
+in `Resources/` from the last `build.py`, not rebuilt; to try a screensaver change, run
+`./build.py --saver`, which builds only the screensaver and installs it. `build.py` compiles
+everything twice (screensaver, then the archive), so it's slower: use it for release, stage
+or notarized builds. It keeps the compiled code in `build/DerivedData` between runs and removes
+only the outputs; `--clean`, and every `-g` release, start from nothing. Quit a running copy before replacing the one
 it was opened from: moving the content folder restarts the app from its own bundle.
 
 **Windows** (MSVC + vcpkg + NSIS). Set `VCPKG_ROOT` to the `vcpkg/` checkout:
@@ -97,7 +101,7 @@ cmake -B build-stage -DCMAKE_BUILD_TYPE=Release -DINFINIDREAM_STAGE=ON
 cmake --build build-stage -j$(nproc)
 ```
 
-`build_appimage.py` packages a release AppImage (static OpenSSL/FFmpeg/Boost, glibc shim); it writes `infinidream-<version>-<arch>.AppImage` (`--stage`: `infinidream-<version>-stage-<arch>.AppImage`); `-v X.Y.Z` sets the version (default: latest git tag) and `-g` uploads to GitHub release `X.Y.Z`.
+`build_appimage.py` packages a release AppImage (static OpenSSL/FFmpeg/Boost, glibc shim); it writes `infinidream-<version>-<arch>.AppImage` (`--stage`: `infinidream-<version>-stage-<arch>.AppImage`); `-v X.Y.Z` sets the version (default: latest git tag) and `-g` uploads to GitHub release `X.Y.Z`. It compiles incrementally in `build-appimage/` (stage: `build-appimage-stage/`); `--clean`, and every `-g`, start from scratch.
 
 ## Key Patterns
 
