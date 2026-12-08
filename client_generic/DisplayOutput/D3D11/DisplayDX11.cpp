@@ -1,4 +1,5 @@
 #include "DisplayDX11.h"
+#include "ClientIdentity.h"
 #include "Log.h"
 #include "PlatformUtils.h"
 #include "Player.h"
@@ -842,9 +843,13 @@ LRESULT CALLBACK CDisplayDX11::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARA
     }
 
     case WM_SETCURSOR:
-        // In fullscreen screensaver mode, the OS may repeatedly reset the cursor
-        // to the class cursor (IDC_ARROW). Keep it hidden deterministically.
-        if (self && self->m_bFullScreen && !self->m_bEmbeddedSaverPreview)
+        // As the screensaver, the OS may repeatedly reset the cursor to the class cursor
+        // (IDC_ARROW). Keep it hidden deterministically: a mouse move ends the saver anyway.
+        // The app in fullscreen keeps the arrow, so the mouse can be found and moved to
+        // another screen; the idle timer in client.h hides it after 5 s without a move,
+        // through ShowCursor, and shows it again on the next move.
+        if (self && self->m_bFullScreen && !self->m_bEmbeddedSaverPreview &&
+            ClientIdentity::Mode() == "screensaver")
         {
             SetCursor(nullptr);
             return TRUE;
@@ -1760,7 +1765,12 @@ HWND CDisplayDX11::Initialize(uint32_t width, uint32_t height, bool fullscreen) 
     g_Log->Info("Swap chain created at %ux%u (client area)", m_Width, m_Height);
 
     ShowWindow(m_WindowHandle, SW_SHOW);
-    ShowCursor(!fullscreen);
+    // Hidden at once only as the screensaver. The app in fullscreen leaves it to the idle
+    // timer in client.h, which hides it after 5 s without a move.
+    if (!fullscreen)
+        ShowCursor(TRUE);
+    else if (ClientIdentity::Mode() == "screensaver")
+        ShowCursor(FALSE);
 
 #ifdef WIN32
     // Showing the window can still change its size (e.g. a DPI or shell adjustment) without
@@ -2195,7 +2205,8 @@ bool CDisplayDX11::SetFullscreen(const bool fullscreen)
                          mi.rcMonitor.bottom - mi.rcMonitor.top,
                          SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
         }
-        ShowCursor(FALSE);
+        if (ClientIdentity::Mode() == "screensaver")  // see the ShowCursor at creation
+            ShowCursor(FALSE);
         m_bFullScreen = true;
         ReclaimForegroundFocus(m_WindowHandle);
         return true;

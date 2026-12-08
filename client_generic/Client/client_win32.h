@@ -650,6 +650,7 @@ class CElectricSheep_Win32 : public CElectricSheep
                 if (spDisplay->IsFullscreen())
                 {
                     SetIsFullScreen(true);
+                    RestartCursorIdleTimer();
                     m_ScrMode = eFullScreenStandalone;
                     g_Log->Info("Started fullscreen (--fullscreen)");
                 }
@@ -696,7 +697,7 @@ class CElectricSheep_Win32 : public CElectricSheep
                 return false;
             }
 
-            bool wasFullscreen = spDisplay->IsFullscreen(); spDisplay->ToggleFullscreen(); if (spDisplay->IsFullscreen() == wasFullscreen)
+            bool wasFullscreen = spDisplay->IsFullscreen(); spDisplay->ToggleFullscreen(); RestartCursorIdleTimer(); if (spDisplay->IsFullscreen() == wasFullscreen)
             {
                 g_Log->Warning("Fullscreen toggle failed");
                 return false;
@@ -841,6 +842,18 @@ class CElectricSheep_Win32 : public CElectricSheep
         // Borderless fullscreen saver may not receive WM_MOUSEMOVE; poll cursor.
         if (m_ScrMode == eSaver && PollSaverMouseDismiss())
             return false;
+
+        // The app's window may not get WM_MOUSEMOVE either (none at all, windowed or
+        // fullscreen, on a two-screen laptop), and the idle cursor timer needs every move:
+        // without them it hid the cursor 5 s after going fullscreen and never showed it again.
+        // NotifyMouseMoved ignores a position that hasn't changed.
+        if (m_ScrMode != eSaver && m_ScrMode != ePreview)
+        {
+            POINT cursor{};
+            if (GetCursorPos(&cursor))
+                PlatformUtils::NotifyMouseMoved(static_cast<int>(cursor.x),
+                                                static_cast<int>(cursor.y));
+        }
 
         //	Handle events.
         DisplayOutput::spCEvent spEvent;
