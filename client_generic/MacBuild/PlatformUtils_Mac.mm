@@ -126,25 +126,46 @@ std::string PlatformUtils::GetWorkingDir() {
     return std::string([resourcePath UTF8String]);
 }
 
+// [NSCursor hide] hides the cursor on every screen, but the app only hears the mouse move
+// over its own windows: hidden while the pointer was on another screen, nothing showed it
+// again. So it hides only while the pointer is over one of the app's windows (the next move
+// over them tries again), and hide and unhide stay balanced, as NSCursor requires.
+// Main thread only.
 void PlatformUtils::SetCursorHidden(bool _hidden)
 {
+    static bool s_hidden = false;
+    if (_hidden == s_hidden)
+        return;
     if (_hidden)
     {
+        const NSInteger windowNumber =
+            [NSWindow windowNumberAtPoint:[NSEvent mouseLocation] belowWindowWithWindowNumber:0];
+        if (![NSApp windowWithWindowNumber:windowNumber])
+            return;
         [NSCursor hide];
     }
     else
     {
         [NSCursor unhide];
     }
+    s_hidden = _hidden;
 }
 
 void PlatformUtils::SetOnMouseMovedCallback(
     std::function<void(int, int)> _callback)
 {
+    // One monitor at a time. Startup() sets the callback on every engine restart (the
+    // settings sheet, sign-in), and each call used to add a monitor that was never removed,
+    // each keeping its own CDelayedDispatch (code review M11).
+    static id s_mouseMovedMonitor = nil;
+    if (s_mouseMovedMonitor)
+    {
+        [NSEvent removeMonitor:s_mouseMovedMonitor];
+        s_mouseMovedMonitor = nil;
+    }
     if (_callback)
     {
-        // Set up mouse moved event listener using Objective-C
-        [NSEvent
+        s_mouseMovedMonitor = [NSEvent
             addLocalMonitorForEventsMatchingMask:NSEventMaskMouseMoved
                                          handler:^(NSEvent* event) {
                                              NSPoint mouseLocation =
