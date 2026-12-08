@@ -608,9 +608,25 @@ bool CRendererMetal::GetYUVMetalTextures(spCTextureFlatMetal _texture,
                                          CVMetalTextureRef* _outYTexture,
                                          CVMetalTextureRef* _outUVTexture)
 {
+    // Both results are checked: the refs were used, and released a frame later, whether or
+    // not they had been made (code review M4).
+    *_outYTexture = nullptr;
+    *_outUVTexture = nullptr;
     CVPixelBufferRef pixelBuffer = _texture->GetPixelBuffer();
-    CreateMetalTextureFromDecoderFrame(pixelBuffer, _outYTexture, 0);
-    CreateMetalTextureFromDecoderFrame(pixelBuffer, _outUVTexture, 1);
+    if (!pixelBuffer)
+        return false;
+    if (!CreateMetalTextureFromDecoderFrame(pixelBuffer, _outYTexture, 0))
+    {
+        *_outYTexture = nullptr;
+        return false;
+    }
+    if (!CreateMetalTextureFromDecoderFrame(pixelBuffer, _outUVTexture, 1))
+    {
+        CVBufferRelease(*_outYTexture);
+        *_outYTexture = nullptr;
+        *_outUVTexture = nullptr;
+        return false;
+    }
     return true;
 }
 
