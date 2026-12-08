@@ -1,7 +1,13 @@
 """Watches the client's window by taking screenshots, to see what actually reached the screen.
 
 At about one screenshot a second this catches a black or frozen picture. It can't see
-individual dropped frames. Mac only for now, and needs Screen Recording permission.
+individual dropped frames.
+
+On the Mac it captures the window with screencapture, which needs Screen Recording
+permission. On Linux the client takes them itself: with INFINIDREAM_TEST_SCREENSHOT_DIR set,
+it writes the frame it presents there about once a second, as <unix time>.ppm, since GNOME on
+Wayland lets no other program capture a window. That's what the client drew, before the
+compositor. Not on Windows yet.
 """
 import subprocess
 import sys
@@ -61,6 +67,8 @@ def longest_frozen_run(samples):
 
 
 def can_capture():
+    if sys.platform.startswith("linux"):
+        return True
     if sys.platform != "darwin":
         return False
     import Quartz
@@ -104,11 +112,44 @@ class ScreenWatcher:
     def stop(self):
         self._stop.set()
         self._thread.join()
+        if sys.platform.startswith("linux"):
+            self._collect()
 
     def between(self, start, end):
         return [s for s in self.samples if start <= s.t <= end]
 
+    def client_env(self):
+        """Variables the client needs for screenshots: on Linux, where to write them."""
+        return {"INFINIDREAM_TEST_SCREENSHOT_DIR": str(self.folder)} \
+            if sys.platform.startswith("linux") else {}
+
+    def _sample(self, now, path):
+        """Records a screenshot, and keeps a 480-pixel JPEG of it in place of the full size."""
+        with Image.open(path) as image:
+            gray = image.convert("L")
+            brightness = ImageStat.Stat(gray).mean[0]
+            thumbnail = gray.resize(THUMBNAIL_SIZE)
+            preview = image.convert("RGB")
+            preview.thumbnail((480, 480))
+            preview.save(self.folder / f"{now:.3f}.jpg", quality=70)
+        self.samples.append(Sample(now, brightness, thumbnail))
+
+    def _collect(self):
+        """Linux: takes in the frames the client has written since the last look."""
+        found = False
+        for path in sorted(self.folder.glob("*.ppm")):
+            try:
+                self._sample(float(path.stem), path)
+                found = True
+            except (OSError, ValueError):
+                pass
+            finally:
+                path.unlink(missing_ok=True)
+        return found
+
     def _capture(self):
+        if sys.platform.startswith("linux"):
+            return self._collect()
         window = find_window(self.pid)
         if window is None:
             return False
@@ -118,15 +159,7 @@ class ScreenWatcher:
                                 capture_output=True)
         if result.returncode != 0 or not path.exists():
             return False
-        with Image.open(path) as image:
-            gray = image.convert("L")
-            brightness = ImageStat.Stat(gray).mean[0]
-            thumbnail = gray.resize(THUMBNAIL_SIZE)
-            # Keep a small copy to look at later, in place of the full-size screenshot.
-            preview = image.convert("RGB")
-            preview.thumbnail((480, 480))
-            preview.save(path, quality=70)
-        self.samples.append(Sample(now, brightness, thumbnail))
+        self._sample(now, path)
         return True
 
     def _run(self):

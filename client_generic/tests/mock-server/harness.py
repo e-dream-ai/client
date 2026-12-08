@@ -462,13 +462,19 @@ class Run:
                     env[variable] = env.get(variable, "") + f":suppressions='{path}'"
         if before_client:
             before_client()
+        watcher = None
+        if self.screenshots and screens.can_capture():
+            watcher = screens.ScreenWatcher(None, self.work / "screens")
+            watcher.folder.mkdir(parents=True, exist_ok=True)
+            env.update(watcher.client_env())
         self.started_at = time.time()
         with open(self.client_output, "w") as output:
             command = [str(self.app), *(["--fullscreen"] if FULLSCREEN else []), *self.client_args]
             self.client = subprocess.Popen(command, env=env, stdout=output,
                                            stderr=subprocess.STDOUT)
-        if self.screenshots and screens.can_capture():
-            self.watcher = screens.ScreenWatcher(self.client.pid, self.work / "screens")
+        if watcher:
+            watcher.pid = self.client.pid
+            self.watcher = watcher
             self.watcher.start()
         self.watchdog = Watchdog(self, self.max_gap, self.max_stuck)
         self.watchdog.start()

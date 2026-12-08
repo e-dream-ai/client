@@ -180,7 +180,9 @@ Windows (see "On Windows").
 - `run_all.py` runs every test above in turn and prints a summary (see "Running the tests").
 - `fixtures.py` makes and checks fixture sets (see "Videos").
 - `screens.py` takes about one screenshot of the client's window a second, to catch a black
-  or frozen picture. It can't see individual dropped frames.
+  or frozen picture. It can't see individual dropped frames. On the Mac it captures the
+  window; on Linux the client saves the frame it presents (`INFINIDREAM_TEST_SCREENSHOT_DIR`),
+  since GNOME on Wayland lets no other program capture a window. Not on Windows yet.
 
 ## Running the tests
 
@@ -208,8 +210,9 @@ fullscreen instead of in a window, `--no-keep-awake` to let the screen sleep (se
 `--keep` to keep the run folder (logs, server events, crash reports, stack samples) even when
 everything passes; it's always kept when a check fails.
 
-The screen checks need Screen Recording permission for your terminal (System Settings >
-Privacy & Security); without it they're skipped, and the test says so.
+On the Mac the screen checks need Screen Recording permission for your terminal (System
+Settings > Privacy & Security); without it they're skipped, and the test says so. On Linux
+they need nothing: the client writes the screenshots itself.
 
 The client opens a window, and the screen has to stay unlocked, because a locked screen
 stops the render loop. Each test keeps the screen saver, lock and sleep away until it exits,
@@ -284,7 +287,8 @@ desktop session (not over ssh). A killed test's volumes are removed by the next 
 A hang saves every thread's stack with `gdb` (install it): in a test run the client lets the
 harness's own children attach, which Ubuntu's `ptrace_scope=1` would otherwise refuse. The
 screen-lock check asks GNOME (`org.gnome.ScreenSaver`), or the session's `LockedHint`. Crash
-reports and screenshots are Mac only; a crash shows as the client killed by a signal.
+reports are Mac only; a crash shows as the client killed by a signal. Screenshots are what the
+client presented, so they show the client's own drawing, not anything the compositor adds.
 A `.tmp` can be left after a clean quit here too (#800), and the harness only notes it, as on
 Windows. On Linux it has been seen with a streamed download that had finished well before the
 quit, mostly in `bad_setting_test.py`.
