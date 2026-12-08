@@ -667,7 +667,10 @@ def build_infinidream(shim_obj: Path, stage: bool, version: Optional[str]) -> No
         "-DBoost_USE_STATIC_LIBS=ON",
         f"-DCMAKE_EXE_LINKER_FLAGS={linker_flags}",
         f"-DINFINIDREAM_STAGE={'ON' if stage else 'OFF'}",
-    ] + ([f"-DAPP_VERSION={version}"] if version else []), env={"PKG_CONFIG_PATH": pkg_config_path, **os.environ})
+        # CMake keeps a cache variable between runs, so a kept build tree must be told to
+        # forget a version given last time.
+    ] + ([f"-DAPP_VERSION={version}"] if version else ["-UAPP_VERSION"]),
+        env={"PKG_CONFIG_PATH": pkg_config_path, **os.environ})
 
     log(f"Compiling ({nproc} jobs) ...")
     run(["cmake", "--build", str(BUILD_DIR), f"-j{nproc}"])
@@ -874,7 +877,7 @@ def github_upload(asset: Path, tag: str) -> None:
 # Main
 # ---------------------------------------------------------------------------
 def main() -> None:
-    global OUTPUT_APPIMAGE
+    global OUTPUT_APPIMAGE, BUILD_DIR
     parser = argparse.ArgumentParser(description="Build the infinidream Linux AppImage.")
     parser.add_argument("--stage", action="store_true",
                         help="build against api-stage.infinidream.ai")
@@ -884,6 +887,10 @@ def main() -> None:
     parser.add_argument("-g", "--github-release", action="store_true",
                         help="upload the AppImage to the GitHub release whose tag matches "
                              "--version (created by Mac build.py -g)")
+    parser.add_argument("--clean", action="store_true",
+                        help="delete the CMake build tree and compile the client from scratch "
+                             "(implied by -g). Otherwise it's kept, so builds are incremental; "
+                             "the AppDir is always rebuilt.")
     args = parser.parse_args()
 
     if args.github_release and not args.version:
@@ -901,10 +908,17 @@ def main() -> None:
     stage_suffix = "-stage" if args.stage else ""
     OUTPUT_APPIMAGE = SCRIPT_DIR / f"infinidream-{version or '0.0.0'}{stage_suffix}-{ARCH}.AppImage"
 
-    # Clean AppDir and cmake build tree unconditionally at startup
+    # Stage has its own CMake tree, so switching between prod and stage doesn't recompile
+    # everything each time.
+    if args.stage:
+        BUILD_DIR = SCRIPT_DIR / "build-appimage-stage"
+    # The AppDir is always rebuilt, so nothing from an older build is packaged. The CMake
+    # tree is kept, so the client compiles incrementally, unless --clean or -g: a GitHub
+    # release always starts from nothing, so it's built only from its tag.
     if APPDIR.exists():
         shutil.rmtree(APPDIR)
-    if BUILD_DIR.exists():
+    if (args.clean or args.github_release) and BUILD_DIR.exists():
+        log(f"Removing {BUILD_DIR} for a clean build ...")
         shutil.rmtree(BUILD_DIR)
 
     TOOLS_DIR.mkdir(parents=True, exist_ok=True)

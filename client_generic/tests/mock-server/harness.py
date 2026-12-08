@@ -1,7 +1,7 @@
 """Shared parts of the mock server tests (client#733): launching the client against the mock
 server, driving it over the socket, and the checks every test makes, including crash and
-hang detection. Runs on Mac, Windows and Linux. Crash reports and screenshots are Mac only;
-stack samples and the screen-lock check are Mac and Linux.
+hang detection. Runs on Mac, Windows and Linux. Crash reports are Mac only; screenshots are
+on all three; stack samples and the screen-lock check are Mac and Linux.
 """
 import atexit
 import hashlib
@@ -298,6 +298,7 @@ class Watchdog(threading.Thread):
 
 class Run:
     def __init__(self, work, app, media_dir, server_args=(), screenshots=True,
+                 window_screenshots=False,
                  max_gap=MAX_HEARTBEAT_GAP, max_stuck=MAX_STUCK_SECONDS, content_settings=None,
                  player_settings=None, seed_content=None, shared_dir=None, data_dir=None,
                  session=None, client_args=()):
@@ -326,10 +327,16 @@ class Run:
         self.server = None
         self.client = None
         self.watcher = None
+        self.window_watcher = None
         self.watchdog = None
         self.marks = {}
         self.server_args = server_args
+        # screenshots: the frames the client presents, in work/screens. window_screenshots:
+        # on the Mac, also the window as screencapture sees it, in work/window-screens, which
+        # includes the text overlays and what actually reached the screen, but needs Screen
+        # Recording permission and stalls the render loop.
         self.screenshots = screenshots
+        self.window_screenshots = window_screenshots
         self.sanitizer = sanitizer_of(app)
         slowdown = SLOWDOWN[self.sanitizer]
         self.max_gap, self.max_stuck = max_gap * slowdown, max_stuck * slowdown
@@ -390,6 +397,11 @@ class Run:
         """Limits all media downloads together to this many bytes a second; 0 removes the limit."""
         self._control(f"/control/media-rate?bytes_per_second={int(bytes_per_second)}")
 
+    def drop_sockets(self, seconds):
+        """Has the server close the client's socket and refuse it for seconds, as a server
+        that restarts. Returns how many sockets it closed."""
+        return self._control(f"/control/drop-sockets?seconds={seconds}")["sockets"]
+
     def control(self, action):
         """POSTs /control/<action>, such as expire-sessions (see server.py)."""
         self._control(f"/control/{action}")
@@ -448,6 +460,10 @@ class Run:
                "INFINIDREAM_API_KEY": API_KEY, "INFINIDREAM_HEARTBEAT_SECONDS": "1",
                **SANITIZER_OPTIONS.get(self.sanitizer, {})}
         env.pop("INFINIDREAM_TEST_SESSION", None)
+        if sys.platform == "darwin":
+            # Metal API validation, as Xcode's Run turns on: a misused Metal call stops the
+            # client with a "failed assertion" message, which fails the test as a crash.
+            env["MTL_DEBUG_LAYER"] = "1"
         if self.session:
             env["INFINIDREAM_TEST_SESSION"] = self.session
         if self.shared_dir:
@@ -462,14 +478,24 @@ class Run:
                     env[variable] = env.get(variable, "") + f":suppressions='{path}'"
         if before_client:
             before_client()
+        watcher = None
+        if self.screenshots and screens.can_capture():
+            watcher = screens.ScreenWatcher(None, self.work / "screens")
+            watcher.folder.mkdir(parents=True, exist_ok=True)
+            env.update(watcher.client_env())
         self.started_at = time.time()
         with open(self.client_output, "w") as output:
             command = [str(self.app), *(["--fullscreen"] if FULLSCREEN else []), *self.client_args]
             self.client = subprocess.Popen(command, env=env, stdout=output,
                                            stderr=subprocess.STDOUT)
-        if self.screenshots and screens.can_capture():
-            self.watcher = screens.ScreenWatcher(self.client.pid, self.work / "screens")
+        if watcher:
+            watcher.pid = self.client.pid
+            self.watcher = watcher
             self.watcher.start()
+        if self.window_screenshots and screens.can_capture(window=True):
+            self.window_watcher = screens.ScreenWatcher(self.client.pid,
+                                                        self.work / "window-screens", window=True)
+            self.window_watcher.start()
         self.watchdog = Watchdog(self, self.max_gap, self.max_stuck)
         self.watchdog.start()
 
@@ -532,6 +558,8 @@ class Run:
             self.watchdog.stop()
         if self.watcher:
             self.watcher.stop()
+        if self.window_watcher:
+            self.window_watcher.stop()
         if self.client:
             if not self.alive():
                 self.died_during_run = self.client.returncode
@@ -570,6 +598,7 @@ class Run:
 # The fixture set a test serves when given neither --set nor --media-dir: a fixed set of videos,
 # so a run doesn't change when the alpha client's cache does. A test can choose its own with
 # parser.set_defaults(set=...).
+MAX_PINGS_PER_SECOND = 10  # verify_server's limit (#1047)
 DEFAULT_SET = "local-v1"
 
 
@@ -746,7 +775,7 @@ def collect_crash_reports(run, wait=10):
 
 # The client's own signal handler. When a crash goes through it, the frames just below it are
 # where the fault really happened; what's above is the handler's exit() going wrong (#769).
-SIGNAL_HANDLER_FRAMES = ("signnal_handler", "_sigtramp")
+SIGNAL_HANDLER_FRAMES = ("signal_handler", "_sigtramp")
 NOISE_IMAGES = ("libsystem_", "libc++abi", "libobjc")
 
 
@@ -848,6 +877,16 @@ def verify_process(run):
             print("\n".join(reports[0].splitlines()[:40]), flush=True)
 
 
+def peak_per_second(times):
+    """The most of these sorted times within any one second."""
+    peak, start = 0, 0
+    for end, t in enumerate(times):
+        while t - times[start] >= 1.0:
+            start += 1
+        peak = max(peak, end - start + 1)
+    return peak
+
+
 def verify_server(run, before, require_download=True, require_media=True):
     """What the server saw, credentials, downloads and real installs. require_media=False is
     for a run in which the client is given no dreams, so asks for no video at all."""
@@ -891,6 +930,12 @@ def verify_server(run, before, require_download=True, require_media=True):
     unexpected = [e for e in http if e["status"] >= 400
                   and not (e["status"] == 401 and e["path"] in refused)]
     check("Server returned no errors", not unexpected, json.dumps(unexpected[:3]) if unexpected else "")
+    # A client that pinged on every frame took the real server down (#1047). A few at once
+    # are fine (connecting flushes the ones queued before it).
+    pings = sorted(e["t"] for e in run.events("ws_recv") if e["data"].startswith('42/remote-control,["ping"'))
+    peak = peak_per_second(pings)
+    check(f"Client never pinged more than {MAX_PINGS_PER_SECOND} times in a second",
+          peak <= MAX_PINGS_PER_SECOND, f"peak {peak}, {len(pings)} pings in all")
     unhandled = run.events("unhandled")
     check("Client asked for nothing the server lacks", not unhandled,
           ", ".join(sorted({e["path"] for e in unhandled})))

@@ -27,6 +27,13 @@ Cases:
                        the playlist used to be parsed, and its metadata fetched, on the render
                        thread, which on the Mac is the main thread, so the app froze and macOS
                        killed it (#913).
+  preload-at-sign-in   A client that started offline (the server's sign-in answered 503) and
+                       plays its cache signs in while it is preloading the next dream. The
+                       playlist set up on sign-in dropped the preload but left it marked in
+                       progress, so the dream froze on its last frame for good while the
+                       player paused and unpaused every frame, pinging the server each time:
+                       ~240 pings a second, which took the real server down (#1047). Playback
+                       must move on, with no more than a few pings a second.
   previous-empty-playlist
                        play_playlist to a playlist whose dreams the server has no records for,
                        so the client's playlist is empty, then previous. Must not crash:
@@ -298,16 +305,18 @@ def previous_empty_playlist(run):
     send_previous_and_watch(run, "on an empty playlist")
 
 
-def warm_cache(root, app, media_dir, dreams):
-    """Runs a client until it has cached a dream and quits it, and returns its content folder,
-    for a case that needs a client launched with dreams already on disk."""
+def warm_cache(root, app, media_dir, dreams, cache_all=False):
+    """Runs a client until it has cached a dream (cache_all: every dream) and quits it, and
+    returns its content folder, for a case that needs a client launched with dreams already on
+    disk."""
     run = h.Run(root, app, media_dir, screenshots=False, server_args=("--dreams", str(dreams)))
     mp4 = run.data / "content" / "mp4"
+    want = dreams if cache_all else 1
     try:
         run.start()
         run.wait_until_ready()
-        h.wait_for("a dream to be cached",
-                   lambda: run.require_alive() or any(mp4.glob("*.mp4")), 120)
+        h.wait_for(f"{want} dream(s) to be cached",
+                   lambda: run.require_alive() or len(list(mp4.glob("*.mp4"))) >= want, 180)
     finally:
         run.stop()
     if not run.quit_cleanly or not (run.data / "content" / "diskcached.json").exists():
@@ -331,6 +340,65 @@ def previous_at_launch(run):
         run.wait_until_playing()
 
 
+PING = '42/remote-control,["ping"'
+MAX_PINGS_PER_SECOND = 5
+SIGN_IN_PRELOAD_WAIT = 15  # the client gives up on a held refresh after 20 s without a byte
+MOVE_ON_AFTER_SIGN_IN = 60
+
+
+def max_pings_per_second(run, since):
+    times = sorted(e["t"] for e in run.events("ws_recv") if e["t"] >= since and e["data"].startswith(PING))
+    return h.peak_per_second(times)
+
+
+def preload_at_sign_in(run):
+    """The server answered the launch refresh 503, so the client started offline on its cache
+    and will retry in 60 s. Holds that retry until the client starts preloading the next
+    dream, then lets it through, so the sign-in sets up the playlist mid-preload."""
+    h.wait_for("the launch refresh to fail", lambda: run.require_alive() or run.events("refresh_unavailable"), 60)
+    run.stall("/api/v2/auth/refresh")
+    run.wait_until_playing()
+    held = wait_for_event(run, "stall", "/api/v2/auth/refresh", 120)
+    offset = len(run.log_text())
+    print("Server is holding the sign-in retry; waiting for a preload", flush=True)
+    try:
+        h.wait_for("a preload of the next dream", lambda: run.require_alive() or
+                   "Preloading initiated for" in run.log_text()[offset:], SIGN_IN_PRELOAD_WAIT)
+    except h.Failed as failure:
+        run.release()
+        raise h.Failed(f"Setup: no preload began while the retry was held ({failure})")
+    run.release()
+    h.wait_for("the signed-in playlist to be set up", lambda: run.require_alive() or
+               "Initializing online playlist on the player thread" in run.log_text()[offset:], 30)
+    log = run.log_text()[offset:]
+    before_init = log[:log.index("Initializing online playlist on the player thread")]
+    since_preload = before_init[before_init.rindex("Preloading initiated for"):]
+    h.check("Setup: the signed-in playlist was set up mid-preload",
+            "transition complete" not in since_preload)
+    signed_in = time.time()
+    resumed = h.wait_for("a heartbeat after signing in",
+                         lambda: run.require_alive() or latest_current(run, signed_in), 10)
+
+    def moved_on():
+        run.require_alive()
+        current = latest_current(run, signed_in)
+        return current and current != resumed
+    try:
+        h.wait_for("playback to move on from the resumed dream", moved_on, MOVE_ON_AFTER_SIGN_IN)
+        h.check("Playback moved on after signing in mid-preload", True)
+    except h.Failed as failure:
+        h.check("Playback moved on after signing in mid-preload", False,
+                f"still on {resumed}: {failure}")
+    peak = max_pings_per_second(run, held["t"])
+    h.check(f"No more than {MAX_PINGS_PER_SECOND} pings in any second", peak <= MAX_PINGS_PER_SECOND,
+            f"peak {peak} a second")
+
+
+def latest_current(run, since):
+    beats = [b for b in run.heartbeats() if b["time"] > since and b.get("current", "-") != "-"]
+    return beats[-1]["current"] if beats else None
+
+
 # name: (dreams served, scenario, extra server options, settings for a fresh client)
 CASES = {
     "seek-past-end": (3, lambda run: seek(run, -50), ()),
@@ -343,6 +411,11 @@ CASES = {
     # playlist's metadata must be fetched.
     "launch-metadata-stall": (3, launch_metadata_stall,
                               ("--stall", "/api/v1/client/dream=0"), "resume"),
+    # Fast playback (dreams of ~15 s) and long fades, so a preload starts while the sign-in
+    # retry is held.
+    "preload-at-sign-in": (3, preload_at_sign_in,
+                           ("--sessions", "--refresh-unavailable", "1", "--transition-time", "6"),
+                           "warm-cache-offline"),
     "previous-empty-playlist": (3, previous_empty_playlist, ("--unknown-playlist",)),
     "previous-at-launch": (3, previous_at_launch, ("--stall", "/api/v1/client/hello=0"),
                            "warm-cache"),
@@ -379,20 +452,26 @@ def main():
             print(f"SKIP  {name}: needs exactly {dreams} dreams, so it can't run with --playlist",
                   flush=True)
             continue
-        content_settings = seed = None
-        if settings == ["warm-cache"]:
+        content_settings = seed = session = None
+        player_settings = {}
+        if settings and settings[0].startswith("warm-cache"):
             try:
-                seed = warm_cache(root / f"{name}-warm-up", args.app, args.media_dir, dreams)
+                seed = warm_cache(root / f"{name}-warm-up", args.app, args.media_dir, dreams,
+                                  cache_all=settings == ["warm-cache-offline"])
             except h.Failed as failure:
                 h.check(f"{name} warm-up", False, str(failure))
                 continue
-        if settings == ["resume"]:
+        if settings in (["resume"], ["warm-cache-offline"]):
             first = h.first_dream(args.media_dir, h.load_dreams(args.media_dir, dreams, 900))
             content_settings = h.resume_settings(first["uuid"], 0)
+        if settings == ["warm-cache-offline"]:
+            session = server.FIRST_SESSION
+            player_settings = {"perceptual_fps": 60}
         # A stuck frame is what seek-past-end looks for, so give the hang check room.
         run = h.Run(root / name, args.app, args.media_dir, screenshots=False,
                     max_stuck=MOVE_ON_TIMEOUT + 10, server_args=("--dreams", str(dreams), *server_args),
-                    content_settings=content_settings, seed_content=seed)
+                    content_settings=content_settings, seed_content=seed, session=session,
+                    player_settings=player_settings)
         try:
             run.start()
             body(run)
