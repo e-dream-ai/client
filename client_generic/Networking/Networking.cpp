@@ -510,6 +510,9 @@ CManager::CManager() : m_Aborted(false) {}
 bool CManager::Startup()
 {
     curl_global_init(CURL_GLOBAL_DEFAULT);
+    // Which libcurl this runs with, and the headers it was built with. On the Mac the library
+    // is the system's, so it depends on the user's macOS version (#1010).
+    g_Log->Info("libcurl %s (built with %s)", curl_version(), LIBCURL_VERSION);
 
     m_ProxyUrl = "";
     m_ProxyUserPass = "";
