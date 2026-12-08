@@ -319,6 +319,9 @@ Every test ends with these checks:
   folder and summarized. On master the client catches SIGSEGV and calls `exit(0)` (#769), so
   a report often shows a second crash during that exit; the summary then also shows the
   original fault, the frames just below the client's signal handler.
+- **No Metal misuse** (Mac). The harness turns on Metal API validation (`MTL_DEBUG_LAYER=1`),
+  as Xcode's Run does, so a misused Metal call stops the client with a `failed assertion`
+  message in `client-output.log` and a crash report. Release builds run without it.
 - **No crash hidden by that handler:** `RECEIVED SIGSEGV` in the log fails the run even when
   no report was written.
 - **No network request on the render thread.** The client logs `Network request on the render
