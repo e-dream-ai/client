@@ -107,14 +107,26 @@ def frames_advance(run, seconds):
     return frame() != before and frame()[1] is not None
 
 
-def red_lower_right(path):
-    """True if the lower-right quarter of a screenshot has red text in it."""
+RED_PIXELS = 30  # the indicator gives about 75; the moon screen alone, none
+
+
+def red_pixels(path):
+    """How many red pixels the bottom-right corner of a screenshot has, where the indicator
+    is drawn."""
     from PIL import Image
     image = Image.open(path).convert("RGB")
     width, height = image.size
-    corner = image.crop((width // 2, height // 2, width, height))
-    # Clearly red rather than an exact colour: the thumbnails are small JPEGs.
-    return sum(1 for r, g, b in corner.getdata() if r > 150 and r > g + 80 and r > b + 80) >= 10
+    corner = image.crop((width * 3 // 4, height * 4 // 5, width, height))
+    # Red by hue, not brightness: the screenshots are kept as 480-pixel JPEGs of the whole
+    # window, so the label's strokes are a pixel wide and blended into the black, about
+    # (120, 50, 60). Only its dot is bright red, which made a "bright red" test count about
+    # 10 pixels and fail or pass by chance.
+    return sum(1 for r, g, b in corner.getdata() if r >= 80 and r >= 1.6 * g and r >= 1.4 * b)
+
+
+def red_lower_right(path):
+    """True if the bottom-right corner of a screenshot has the red indicator in it."""
+    return red_pixels(path) >= RED_PIXELS
 
 
 def check_json_files(name, data):

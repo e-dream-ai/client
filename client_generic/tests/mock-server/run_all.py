@@ -46,6 +46,8 @@ TESTS = [
     ("zero_quota", []),
     # Mac only: the other platforms keep each user's data in their own folder already.
     ("data_root", [], ("darwin",)),
+    # Mac only: the fullscreen power assertions are made by the Mac window.
+    ("power_assertion", [], ("darwin",)),
     ("disk_full", []),
     ("content_folder", []),
     ("auth", []),

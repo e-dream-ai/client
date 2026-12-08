@@ -570,6 +570,7 @@ class Run:
 # The fixture set a test serves when given neither --set nor --media-dir: a fixed set of videos,
 # so a run doesn't change when the alpha client's cache does. A test can choose its own with
 # parser.set_defaults(set=...).
+MAX_PINGS_PER_SECOND = 10  # verify_server's limit (#1047)
 DEFAULT_SET = "local-v1"
 
 
@@ -848,6 +849,16 @@ def verify_process(run):
             print("\n".join(reports[0].splitlines()[:40]), flush=True)
 
 
+def peak_per_second(times):
+    """The most of these sorted times within any one second."""
+    peak, start = 0, 0
+    for end, t in enumerate(times):
+        while t - times[start] >= 1.0:
+            start += 1
+        peak = max(peak, end - start + 1)
+    return peak
+
+
 def verify_server(run, before, require_download=True, require_media=True):
     """What the server saw, credentials, downloads and real installs. require_media=False is
     for a run in which the client is given no dreams, so asks for no video at all."""
@@ -891,6 +902,12 @@ def verify_server(run, before, require_download=True, require_media=True):
     unexpected = [e for e in http if e["status"] >= 400
                   and not (e["status"] == 401 and e["path"] in refused)]
     check("Server returned no errors", not unexpected, json.dumps(unexpected[:3]) if unexpected else "")
+    # A client that pinged on every frame took the real server down (#1047). A few at once
+    # are fine (connecting flushes the ones queued before it).
+    pings = sorted(e["t"] for e in run.events("ws_recv") if e["data"].startswith('42/remote-control,["ping"'))
+    peak = peak_per_second(pings)
+    check(f"Client never pinged more than {MAX_PINGS_PER_SECOND} times in a second",
+          peak <= MAX_PINGS_PER_SECOND, f"peak {peak}, {len(pings)} pings in all")
     unhandled = run.events("unhandled")
     check("Client asked for nothing the server lacks", not unhandled,
           ", ".join(sorted({e["path"] for e in unhandled})))
