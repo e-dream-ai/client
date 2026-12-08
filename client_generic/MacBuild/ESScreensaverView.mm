@@ -358,6 +358,14 @@ static NSScreen* ESScreenForWindow(NSWindow* window)
         m_refreshRatePending = YES;
         return;
     }
+#ifdef SCREEN_SAVER
+    // Draw at this screen's resolution (MTKView, in the app, tracks it itself).
+    if (view != nil && view.screenScale != screen.backingScaleFactor)
+    {
+        view.screenScale = screen.backingScaleFactor;
+        [self _logGeometry:"screen scale"];
+    }
+#endif
     const double hz = ESScreenRefreshRate(screen);
     const NSInteger fps = (NSInteger)lround(hz);
     if (view != nil && view.preferredFramesPerSecond != fps)
