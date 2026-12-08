@@ -74,7 +74,8 @@ float4 SampleYUVTexturesRGBA(float2 uv,
                              texture2d<float, access::sample> yTexture,
                              texture2d<float, access::sample> uvTexture)
 {
-    constexpr sampler s(address::repeat, filter::linear);
+    // Clamped, so linear filtering at the border doesn't pull in the opposite edge.
+    constexpr sampler s(address::clamp_to_edge, filter::linear);
     float3 yuv;
     float4 rgba;
     yuv.x = yTexture.sample(s, uv).x;
@@ -84,12 +85,13 @@ float4 SampleYUVTexturesRGBA(float2 uv,
     yuv.y = yuv.y - 0.5;
     yuv.z = yuv.z - 0.5;
 
-    rgba.x = yuv.x + 1.792741071428571 * yuv.z;
-    rgba.y = yuv.x - 0.532909328559444 * yuv.z - 0.21324861427373 * yuv.y;
-    rgba.z = yuv.x + 2.112401785714286 * yuv.y;
-    rgba.x = saturate(1.661 * rgba.x - 0.588 * rgba.y - 0.073 * rgba.z);
-    rgba.y = saturate(-0.125 * rgba.x + 1.133 * rgba.y - 0.008 * rgba.z);
-    rgba.z = saturate(-0.018 * rgba.x - 0.101 * rgba.y + 1.119 * rgba.z);
+    // BT.709, limited range, as the D3D11 shader and the Vulkan default for untagged video.
+    // A BT.2020-to-BT.709 gamut matrix used to follow, applied to gamma-encoded BT.709 video
+    // and computed in place (each line read the previous line's result), which
+    // oversaturated every video on the Mac (code review M1).
+    rgba.x = saturate(yuv.x + 1.792741071428571 * yuv.z);
+    rgba.y = saturate(yuv.x - 0.532909328559444 * yuv.z - 0.21324861427373 * yuv.y);
+    rgba.z = saturate(yuv.x + 2.112401785714286 * yuv.y);
     rgba.w = 1;
     return rgba;
 }
