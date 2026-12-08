@@ -3,11 +3,12 @@
 At about one screenshot a second this catches a black or frozen picture. It can't see
 individual dropped frames.
 
-On the Mac and Linux the client takes them itself: with INFINIDREAM_TEST_SCREENSHOT_DIR
+On all three platforms the client takes them itself: with INFINIDREAM_TEST_SCREENSHOT_DIR
 set, it writes the frame it presents there about once a second, as <unix time>.ppm. That's
 what the client drew, before the compositor, text overlays included (on the Mac it draws its
 text layers over the copy); it needs no permission and doesn't stall the render loop. GNOME
-on Wayland lets no other program capture a window. Not on Windows yet.
+on Wayland lets no other program capture a window. On Windows the client copies its back
+buffer just before Present.
 
 On the Mac, a window watcher (window=True) also captures the window with screencapture, which
 needs Screen Recording permission and stalls the render loop. It sees what actually reached
@@ -74,7 +75,7 @@ def can_capture(window=False):
     """Whether screenshots can be taken: the client's own frames, or with window=True, the
     window as captured by screencapture (Mac only, with Screen Recording permission)."""
     if not window:
-        return sys.platform == "darwin" or sys.platform.startswith("linux")
+        return sys.platform in ("darwin", "win32") or sys.platform.startswith("linux")
     if sys.platform != "darwin":
         return False
     import Quartz

@@ -1,7 +1,7 @@
 """Shared parts of the mock server tests (client#733): launching the client against the mock
 server, driving it over the socket, and the checks every test makes, including crash and
 hang detection. Runs on Mac, Windows and Linux. Crash reports are Mac only; screenshots are
-Mac and Linux; stack samples and the screen-lock check are Mac and Linux.
+on all three; stack samples and the screen-lock check are Mac and Linux.
 """
 import atexit
 import hashlib
