@@ -733,7 +733,7 @@ static NSScreen* ESScreenForWindow(NSWindow* window)
 // while the log's mutex was held deadlocked legacyScreenSaver, and exit ran the atexit
 // handlers (ESLogExitTiming logs and sleeps) and static destructors under the engine's
 // threads. _exit skips both, and still ends the saver quietly, as exit(0) did.
-static void signnal_handler(int)
+static void signal_handler(int)
 {
     static const char kMessage[] = "infinidream screensaver: SIGSEGV, exiting\n";
     (void)write(STDERR_FILENO, kMessage, sizeof(kMessage) - 1);
@@ -799,7 +799,7 @@ static __weak ESScreensaverView* s_appView = nil;
     // Only in the saver. In the app this replaced Bugsnag's handler, and its exit(0) ran
     // static destructors under the engine's threads, so every segfault was reported as
     // "mutex lock failed" from the exit, not from the fault (#918).
-    std::signal(SIGSEGV, signnal_handler);
+    std::signal(SIGSEGV, signal_handler);
 #endif
 }
 

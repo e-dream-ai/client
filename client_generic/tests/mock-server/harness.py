@@ -771,7 +771,7 @@ def collect_crash_reports(run, wait=10):
 
 # The client's own signal handler. When a crash goes through it, the frames just below it are
 # where the fault really happened; what's above is the handler's exit() going wrong (#769).
-SIGNAL_HANDLER_FRAMES = ("signnal_handler", "_sigtramp")
+SIGNAL_HANDLER_FRAMES = ("signal_handler", "_sigtramp")
 NOISE_IMAGES = ("libsystem_", "libc++abi", "libobjc")
 
 
