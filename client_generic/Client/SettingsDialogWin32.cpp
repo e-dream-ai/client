@@ -656,7 +656,7 @@ static void FinishAuthRequest()
         if (validateResult.success)
         {
             const bool accountChanged =
-                g_hasPreviousLoginEmail && std::strcmp(g_previousLoginEmailBuf, g_nicknameBuf) != 0;
+                g_hasPreviousLoginEmail && _stricmp(g_previousLoginEmailBuf, g_nicknameBuf) != 0;
             EDreamClient::DidSignIn();
             g_sentCode = false;
             g_codeBuf[0] = '\0';
