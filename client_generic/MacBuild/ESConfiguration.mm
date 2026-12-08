@@ -1133,9 +1133,12 @@ static NSString* StoredContentFolder()
                     self->m_sentCode = false;
                     self->m_loginWasSuccessful = true;
 
-                    // Check if the email has changed from the previous login
+                    // Check if the email has changed from the previous login. Email
+                    // addresses aren't case-sensitive (code review M12).
                     if (self->m_previousLoginEmail &&
-                        ![self->m_previousLoginEmail isEqualToString:self->emailTextField.stringValue]) {
+                        [self->m_previousLoginEmail caseInsensitiveCompare:
+                                                        self->emailTextField.stringValue] !=
+                            NSOrderedSame) {
                         [self showRestartMessageAndRelaunch];
                     }
 
