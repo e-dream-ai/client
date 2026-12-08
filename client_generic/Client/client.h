@@ -270,6 +270,19 @@ class CElectricSheep
     bool m_SeamlessPlayback;
     bool m_bPaused;
     bool m_bFullScreen;
+    // Hiding the idle cursor in fullscreen (Startup). Mouse moves may come from another
+    // thread than the timer (Linux), hence the atomics.
+    static constexpr int64_t kCursorIdleMs = 5000;
+    static int64_t SteadyNowMs()
+    {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    }
+    std::atomic<int64_t> m_LastMouseMoveMs{0};
+    std::atomic<bool> m_HideCursorArmed{false};  // the timer is pending
+    std::atomic<bool> m_CursorHidden{false};     // this code hid it
+    spCDelayedDispatch m_HideCursorDispatch;
     Base::CTimer m_Timer;
     Base::CTimer m_F1F4Timer;
     // Track per-frame wall time to derive smooth in-frame timecode without relying on clip elapsed time.
@@ -1039,10 +1052,26 @@ class CElectricSheep
         // call static method to fill sheep counts
         //ContentDownloader::Shepherd::GetFlockSizeMBsRecount(0);
         //ContentDownloader::Shepherd::GetFlockSizeMBsRecount(1);
-        spCDelayedDispatch hideCursorDispatch =
-            std::make_shared<CDelayedDispatch>(
-                [&, this]() -> void
+        // Fullscreen hides the cursor after kCursorIdleMs without a mouse move. A move only
+        // notes its time, and shows the cursor if it's hidden. One timer, armed while the
+        // cursor shows, checks that time when it fires and waits out the rest if the mouse
+        // moved since. Re-arming a timer on every move cost a GCD block (Mac) or a thread
+        // (Linux) per event, and mice report up to 1000 a second (review M11).
+        // The timer is made once: a restart mustn't free it while its dispatch is pending.
+        if (!m_HideCursorDispatch)
+        {
+            m_HideCursorDispatch = std::make_shared<CDelayedDispatch>(
+                [this]() -> void
                 {
+                    const int64_t idleMs = SteadyNowMs() - m_LastMouseMoveMs.load();
+                    if (idleMs < kCursorIdleMs)
+                    {
+                        // DispatchAfter counts whole seconds: round up.
+                        m_HideCursorDispatch->DispatchAfter(
+                            static_cast<uint64_t>((kCursorIdleMs - idleMs + 999) / 1000));
+                        return;
+                    }
+                    m_HideCursorArmed.store(false);
                     const auto spD = g_Player().Display();
                     // Win32: m_bFullScreen is only updated on fullscreen toggle, not when the
                     // app launches already fullscreen — use the display too. Mac: Metal display
@@ -1050,15 +1079,23 @@ class CElectricSheep
                     const bool fullscreenNow =
                         (spD && spD->IsFullscreen()) || m_bFullScreen;
                     if (fullscreenNow)
+                    {
+                        m_CursorHidden.store(true);
                         PlatformUtils::SetCursorHidden(true);
+                    }
                 });
-        hideCursorDispatch->DispatchAfter(5);
+        }
+        m_LastMouseMoveMs.store(SteadyNowMs());
+        if (!m_HideCursorArmed.exchange(true))
+            m_HideCursorDispatch->DispatchAfter(kCursorIdleMs / 1000);
         PlatformUtils::SetOnMouseMovedCallback(
-            [=](int, int) -> void
+            [this](int, int) -> void
             {
-                PlatformUtils::SetCursorHidden(false);
-                hideCursorDispatch->Cancel();
-                hideCursorDispatch->DispatchAfter(5);
+                m_LastMouseMoveMs.store(SteadyNowMs());
+                if (m_CursorHidden.exchange(false))
+                    PlatformUtils::SetCursorHidden(false);
+                if (!m_HideCursorArmed.exchange(true))
+                    m_HideCursorDispatch->DispatchAfter(kCursorIdleMs / 1000);
             });
 
         //	And we're off.
