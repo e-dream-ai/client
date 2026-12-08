@@ -135,6 +135,12 @@ Windows (see "On Windows").
   makes the folder private, takes its lock in `lock`, and survives a read-only content folder
   (#902), and that it refuses a folder of its own name that another user made (#957). About
   two minutes.
+- `power_assertion_test.py` (Mac only) starts the client fullscreen and checks, with `pmset -g
+  assertions`, that it keeps the display awake with one display-sleep and one system-sleep
+  assertion, then clicks View > Exit Full Screen and checks both are released (code review M3):
+  going fullscreen made them twice and leaked the first pair, so the display never slept again.
+  The second half needs Accessibility permission for the terminal, and is skipped without it.
+  Half a minute.
 - `disk_full_test.py` puts the data folder on a small volume from `small_volume.py`: a RAM
   disk on the Mac, a VHDX on Windows (see "On Windows"), a loop-mounted ext4 image in RAM on
   Linux (see "On Linux"). Full at launch: the
