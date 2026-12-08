@@ -1030,7 +1030,11 @@ LRESULT CALLBACK CDisplayDX11::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARA
         const bool ctrlDown = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
 
 #ifdef WIN32
-        if (ctrlDown && (SettingsDialogWin32_HasPendingOrVisible() || FirstTimeSetupWin32_IsWizardVisible()))
+        // While Settings or the wizard is up, keys are theirs (ImGui has already seen this
+        // one). Not queued for the client either: it drops key events while they're up, but
+        // it checks when it gets to the event, by which time Escape may have closed Settings,
+        // and the same Escape then also left fullscreen.
+        if (SettingsDialogWin32_HasPendingOrVisible() || FirstTimeSetupWin32_IsWizardVisible())
             return 0;
 #endif
 
