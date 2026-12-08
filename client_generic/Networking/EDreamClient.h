@@ -193,6 +193,8 @@ private:
     static TimerStrand* ping_strand;
     static TimerStrand* quota_strand;
     static void ScheduleNextPing();
+    // SendStateUpdate pings at most this often (#1047).
+    static constexpr std::chrono::seconds kMinStateUpdateInterval{1};
     static void ScheduleNextQuotaUpdate();
     static void UpdateQuota();
     static void SendGoodbye();

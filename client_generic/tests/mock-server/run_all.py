@@ -46,6 +46,8 @@ TESTS = [
     ("zero_quota", []),
     # Mac only: the other platforms keep each user's data in their own folder already.
     ("data_root", [], ("darwin",)),
+    # Mac only: the fullscreen power assertions are made by the Mac window.
+    ("power_assertion", [], ("darwin",)),
     ("disk_full", []),
     ("content_folder", []),
     ("auth", []),
@@ -54,6 +56,7 @@ TESTS = [
     ("uuid_path", []),
     ("format_string", []),
     ("media_link", []),
+    ("server_bounce", []),
     # Windows only: it starts the client as Windows starts a screensaver, and presses keys.
     ("saver_keys", [], ("win32",)),
 ]

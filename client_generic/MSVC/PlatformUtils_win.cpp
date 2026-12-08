@@ -142,6 +142,17 @@ void PlatformUtils::Win32SetMessageWindow(void* hwnd)
 
 void PlatformUtils::NotifyMouseMoved(int x, int y)
 {
+    // Called from WM_MOUSEMOVE and from the frame loop's poll (client_win32.h HandleEvents).
+    // Only a change of the screen position counts as a move: Windows also sends
+    // WM_MOUSEMOVE when the mouse hasn't moved, and the poll runs every frame.
+    static POINT s_lastPos{LONG_MIN, LONG_MIN};
+    POINT pos{};
+    if (GetCursorPos(&pos))
+    {
+        if (pos.x == s_lastPos.x && pos.y == s_lastPos.y)
+            return;
+        s_lastPos = pos;
+    }
     std::function<void(int, int)> cb;
     {
         std::lock_guard<std::mutex> lock(g_mouseCallbackMutex);

@@ -6,11 +6,12 @@
 //
 
 #import <Foundation/Foundation.h>
-#import <SystemConfiguration/SystemConfiguration.h>
+#import <Network/Network.h>
 #import <Bugsnag/Bugsnag.h>
 
 #import "ESScreensaverView.h"
 
+#include <atomic>
 #include <string_view>
 #include <pthread.h>
 #include <sys/sysctl.h>
@@ -24,30 +25,36 @@
 #include <sstream>
 #include <iomanip>
 
+// Kept up to date by an nw_path_monitor on its own queue, so this is an atomic read. It used
+// to create an SCNetworkReachability for www.apple.com on every call and never release it,
+// and a hostname target can block while DNS resolves; it's called from the render thread
+// every half second, and from the quit path (code review M2).
 bool PlatformUtils::IsInternetReachable()
 {
-    // Create a reachability reference
-    SCNetworkReachabilityRef reachability =
-        SCNetworkReachabilityCreateWithName(NULL, "www.apple.com");
-
-    if (reachability != NULL)
-    {
-        // Flags to store the reachability status
-        SCNetworkReachabilityFlags flags;
-
-        // Check the reachability of the target
-        if (SCNetworkReachabilityGetFlags(reachability, &flags))
-        {
-            // Check if the target is reachable and connected via the internet
-            BOOL isReachable =
-                ((flags & kSCNetworkReachabilityFlagsReachable) != 0);
-            BOOL needsConnection =
-                ((flags & kSCNetworkReachabilityFlagsConnectionRequired) != 0);
-            return (isReachable && !needsConnection);
-        }
-    }
-
-    return NO;
+    static std::atomic<bool> s_reachable{true};
+    static nw_path_monitor_t s_monitor = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        dispatch_semaphore_t firstPath = dispatch_semaphore_create(0);
+        __block bool signalled = false;
+        s_monitor = nw_path_monitor_create();
+        nw_path_monitor_set_queue(
+            s_monitor, dispatch_queue_create("ai.infinidream.path-monitor",
+                                             DISPATCH_QUEUE_SERIAL));
+        nw_path_monitor_set_update_handler(s_monitor, ^(nw_path_t path) {
+            s_reachable.store(nw_path_get_status(path) == nw_path_status_satisfied);
+            if (!signalled)
+            {
+                signalled = true;
+                dispatch_semaphore_signal(firstPath);
+            }
+        });
+        nw_path_monitor_start(s_monitor);
+        // The first path comes at once; until it does, assume a network rather than block.
+        dispatch_semaphore_wait(firstPath,
+                                dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC));
+    });
+    return s_reachable.load();
 }
 
 static std::string GetDictValue(std::string_view key)
@@ -119,25 +126,46 @@ std::string PlatformUtils::GetWorkingDir() {
     return std::string([resourcePath UTF8String]);
 }
 
+// [NSCursor hide] hides the cursor on every screen, but the app only hears the mouse move
+// over its own windows: hidden while the pointer was on another screen, nothing showed it
+// again. So it hides only while the pointer is over one of the app's windows (the next move
+// over them tries again), and hide and unhide stay balanced, as NSCursor requires.
+// Main thread only.
 void PlatformUtils::SetCursorHidden(bool _hidden)
 {
+    static bool s_hidden = false;
+    if (_hidden == s_hidden)
+        return;
     if (_hidden)
     {
+        const NSInteger windowNumber =
+            [NSWindow windowNumberAtPoint:[NSEvent mouseLocation] belowWindowWithWindowNumber:0];
+        if (![NSApp windowWithWindowNumber:windowNumber])
+            return;
         [NSCursor hide];
     }
     else
     {
         [NSCursor unhide];
     }
+    s_hidden = _hidden;
 }
 
 void PlatformUtils::SetOnMouseMovedCallback(
     std::function<void(int, int)> _callback)
 {
+    // One monitor at a time. Startup() sets the callback on every engine restart (the
+    // settings sheet, sign-in), and each call used to add a monitor that was never removed,
+    // each keeping its own CDelayedDispatch (code review M11).
+    static id s_mouseMovedMonitor = nil;
+    if (s_mouseMovedMonitor)
+    {
+        [NSEvent removeMonitor:s_mouseMovedMonitor];
+        s_mouseMovedMonitor = nil;
+    }
     if (_callback)
     {
-        // Set up mouse moved event listener using Objective-C
-        [NSEvent
+        s_mouseMovedMonitor = [NSEvent
             addLocalMonitorForEventsMatchingMask:NSEventMaskMouseMoved
                                          handler:^(NSEvent* event) {
                                              NSPoint mouseLocation =

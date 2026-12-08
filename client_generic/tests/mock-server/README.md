@@ -13,13 +13,15 @@ Windows (see "On Windows").
   server that has stopped answering; 0 holds them until `POST /control/release`.
   `--sessions` checks logins as the real server does: sessions that end, refresh once and are
   rotated, driven by `POST /control/expire-sessions`, `rotate-session` and `clear-cookie`.
+  With it, `--refresh-unavailable N` answers the first N session refreshes with 503, so the
+  client starts offline on its cache and signs in when it retries 60 s later.
   `--unknown-playlist` adds a playlist whose dreams have no records, so the client's playlist is
   empty (off by default, so the chaos tests don't pick it).
 - `harness.py` is shared by the tests: it launches the client in its own data folder, drives
   it over the socket, stops it with the test-only `quit` command, and makes the checks every
   test needs, including crash and hang detection (below).
 - `e2e_test.py` watches the client play, sends `next` and `pause`, and checks the results,
-  including screenshots of the window.
+  including screenshots: the client's own frames, and on the Mac captures of the window too.
 - `commands_test.py` sends `next` five times, `previous`, `play_dream` with and without a
   frame number, `forward` and `backward`, and checks each one's effect in the heartbeat. The
   `next`s run over a slow link, so some start a dream that is still downloading, and each
@@ -56,8 +58,14 @@ Windows (see "On Windows").
   thread); and `previous-empty-playlist` and `previous-at-launch`, a `previous` on an empty
   playlist and before the playlist has loaded, which must not crash (#914). `previous-at-launch`
   first runs a client until it has cached a dream, since the crash needs something in the
-  cache. Each checks the right behavior, so it fails until the bug is
+  cache. `preload-at-sign-in` starts a client offline on a full cache, holds its sign-in retry
+  until it begins preloading the next dream, then lets it through: the playlist set up on
+  sign-in left the dropped preload marked in progress, so the dream froze on its last frame
+  while the client pinged ~120-240 times a second, which took the real server down (#1047).
+  Each checks the right behavior, so it fails until the bug is
   fixed and then guards against it coming back.
+- Every test that calls `verify_server` also checks the client never sent more than 10 pings
+  in any second (#1047).
 - `crash_test.py` sends malformed remote-control messages, one per fresh client, and checks
   the client survives each. `--list` shows the cases; `--case NAME` runs one.
 - `throttle_test.py` serves the largest videos over a limited link, drops the rate below
@@ -127,6 +135,12 @@ Windows (see "On Windows").
   makes the folder private, takes its lock in `lock`, and survives a read-only content folder
   (#902), and that it refuses a folder of its own name that another user made (#957). About
   two minutes.
+- `power_assertion_test.py` (Mac only) starts the client fullscreen and checks, with `pmset -g
+  assertions`, that it keeps the display awake with one display-sleep and one system-sleep
+  assertion, then clicks View > Exit Full Screen and checks both are released (code review M3):
+  going fullscreen made them twice and leaked the first pair, so the display never slept again.
+  The second half needs Accessibility permission for the terminal, and is skipped without it.
+  Half a minute.
 - `disk_full_test.py` puts the data folder on a small volume from `small_volume.py`: a RAM
   disk on the Mac, a VHDX on Windows (see "On Windows"), a loop-mounted ext4 image in RAM on
   Linux (see "On Linux"). Full at launch: the
@@ -157,6 +171,11 @@ Windows (see "On Windows").
 - `format_string_test.py` serves the dream records as text that isn't JSON and is full of `%s`
   and `%n` (`--malformed`), and checks the client logs it as it came and doesn't crash: it used
   to pass such a reply to the logger as the printf format (security review, N3). A few seconds.
+- `server_bounce_test.py` has the server drop the client's socket and refuse it
+  (`/control/drop-sockets?seconds=N`), for 15 s and then for 80 s. It checks that the short drop
+  shows no Server indicator, and the long one shows it once it has lasted 60 s, then the green
+  "back" (#1050): a harmless bounce, such as a server deploy, used to flash it red. It reads the
+  client's log lines for this. About three and a half minutes.
 - `saver_keys_test.py` (Windows only) starts the client as Windows starts a screensaver (`/s`)
   and checks that it opens no web page (security review C1): the V key and the remote `web`
   command are refused, and so is Ctrl+R, which opened the
@@ -165,8 +184,15 @@ Windows (see "On Windows").
   screensaver. About a minute.
 - `run_all.py` runs every test above in turn and prints a summary (see "Running the tests").
 - `fixtures.py` makes and checks fixture sets (see "Videos").
-- `screens.py` takes about one screenshot of the client's window a second, to catch a black
-  or frozen picture. It can't see individual dropped frames.
+- `screens.py` collects about one screenshot of the client's window a second, to catch a
+  black or frozen picture. It can't see individual dropped frames. On every platform the
+  client saves the frame it presents (`INFINIDREAM_TEST_SCREENSHOT_DIR`) to the run's
+  `screens/`: no permission needed, no stall of the render loop, and GNOME on Wayland lets no
+  other program capture a window. On the Mac the text overlays are layers above the Metal
+  view, so the client draws them over its copy (`renderInContext:`), as they are a frame or
+  two later. On Windows it copies its back buffer just before `Present`. On the Mac, a test can also ask for captures of the window
+  with `screencapture` (`window_screenshots`, in `window-screens/`), which show what actually
+  reached the screen; `e2e_test.py` checks both.
 
 ## Running the tests
 
@@ -194,8 +220,9 @@ fullscreen instead of in a window, `--no-keep-awake` to let the screen sleep (se
 `--keep` to keep the run folder (logs, server events, crash reports, stack samples) even when
 everything passes; it's always kept when a check fails.
 
-The screen checks need Screen Recording permission for your terminal (System Settings >
-Privacy & Security); without it they're skipped, and the test says so.
+The client writes its own screenshots, which need nothing. On the Mac the checks made on
+window captures need Screen Recording permission for your terminal (System Settings > Privacy
+& Security); without it they're skipped, and the test says so.
 
 The client opens a window, and the screen has to stay unlocked, because a locked screen
 stops the render loop. Each test keeps the screen saver, lock and sleep away until it exits,
@@ -236,8 +263,9 @@ venv\Scripts\python throttle_test.py --app %APP% --set alpha-v1 --playlist bd561
 ```
 
 `throttle_test.py` needs `--playlist` with `alpha-v1`, which has only two dreams of 900 frames or
-more; the Pink Floyd playlist serves those two. Crash reports, stack samples, screenshots and
-the screen-lock check are Mac only, so on Windows a locked screen shows up as a hang. A partial
+more; the Pink Floyd playlist serves those two. Crash reports, stack samples and the
+screen-lock check are Mac only, so on Windows a locked screen shows up as a hang.
+Screenshots work as on the other platforms: the client writes its own frames. A partial
 `.tmp` download can be left after a clean quit, because the shutdown watchdog ends the process
 before the decoder that would delete it is torn down; the client removes it on its next start.
 Until that's fixed (#800), the harness prints a `NOTE` for it on Windows instead of failing.
@@ -270,7 +298,8 @@ desktop session (not over ssh). A killed test's volumes are removed by the next 
 A hang saves every thread's stack with `gdb` (install it): in a test run the client lets the
 harness's own children attach, which Ubuntu's `ptrace_scope=1` would otherwise refuse. The
 screen-lock check asks GNOME (`org.gnome.ScreenSaver`), or the session's `LockedHint`. Crash
-reports and screenshots are Mac only; a crash shows as the client killed by a signal.
+reports are Mac only; a crash shows as the client killed by a signal. Screenshots are what the
+client presented, so they show the client's own drawing, not anything the compositor adds.
 A `.tmp` can be left after a clean quit here too (#800), and the harness only notes it, as on
 Windows. On Linux it has been seen with a streamed download that had finished well before the
 quit, mostly in `bad_setting_test.py`.

@@ -197,8 +197,14 @@ static void BindRemoteControlEvents(const sio::socket::ptr& socket)
 }
 
 // MARK: Ping via websocket
+// When the last ping went out, in steady_clock ticks; SendPing runs on more than
+// one thread.
+static std::atomic<std::chrono::steady_clock::rep> s_lastPingTicks{0};
+
 void EDreamClient::SendPing()
 {
+    s_lastPingTicks.store(std::chrono::steady_clock::now().time_since_epoch().count());
+
     // Check if websocket is connected
     auto socket = s_SIOClient.socket("/remote-control");
     if (!socket) {
@@ -314,8 +320,27 @@ void EDreamClient::SendStateUpdate()
     // boost::asio timers are not thread-safe for cancel() from multiple threads
     if (io_context && !io_context->stopped()) {
         boost::asio::post(*ping_strand, [timer = ping_timer]() {
-            timer->cancel();
-            SendPing();
+            // At most one ping per kMinStateUpdateInterval. A state that flips
+            // every frame once sent ~240 pings a second, and every ping is a
+            // database write on the server (#1047). Changes within the interval
+            // share one ping when it's up, carrying the state as it is then.
+            using Clock = std::chrono::steady_clock;
+            const Clock::time_point earliest =
+                Clock::time_point(Clock::duration(s_lastPingTicks.load())) +
+                kMinStateUpdateInterval;
+            if (Clock::now() >= earliest) {
+                timer->cancel();
+                SendPing();
+                return;
+            }
+            if (timer->expiry() <= earliest)
+                return;  // a ping is already due by then
+            timer->expires_at(earliest);
+            timer->async_wait([](const boost::system::error_code& ec) {
+                if (!ec) {
+                    SendPing();
+                }
+            });
         });
     }
 }

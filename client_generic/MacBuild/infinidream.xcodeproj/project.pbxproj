@@ -146,7 +146,9 @@
 		21ADBB281305D380000A9F20 /* red.tif in Resources */ = {isa = PBXBuildFile; fileRef = 21ADBB221305D380000A9F20 /* red.tif */; };
 		21ADBB291305D380000A9F20 /* yellow.tif in Resources */ = {isa = PBXBuildFile; fileRef = 21ADBB231305D380000A9F20 /* yellow.tif */; };
 		21CE8E3D0F6EE12B00DDF96A /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 21CE8E3B0F6EE12B00DDF96A /* SystemConfiguration.framework */; };
+		9ECDB06F71915A98304676B8 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9C004971EABF872E960EC752 /* Network.framework */; };
 		21CE8E3E0F6EE12B00DDF96A /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 21CE8E3B0F6EE12B00DDF96A /* SystemConfiguration.framework */; };
+		249576AACD6E3BD5D1528BE5 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9C004971EABF872E960EC752 /* Network.framework */; };
 		21DC0CA91263B98200D60C6A /* libcurl.4.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 211CDDEB0ED0BE8300EB9394 /* libcurl.4.dylib */; };
 		21DC0CAC1263B99000D60C6A /* libcurl.4.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 211CDDEB0ED0BE8300EB9394 /* libcurl.4.dylib */; };
 		21EE633510139BCC000CE53E /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 21EE633410139BCC000CE53E /* main.m */; };
@@ -441,6 +443,7 @@
 		F0C100762C1372EF007FA505 /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2135D2670EC70571005E246D /* AppKit.framework */; };
 		F0C100772C1372EF007FA505 /* VideoDecodeAcceleration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2197D56119B06F4600EFA1F2 /* VideoDecodeAcceleration.framework */; };
 		F0C100782C1372EF007FA505 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 21CE8E3B0F6EE12B00DDF96A /* SystemConfiguration.framework */; };
+		AA6D91F3FBC6C48FB999ACF7 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9C004971EABF872E960EC752 /* Network.framework */; };
 		F0C1007E2C1372EF007FA505 /* logo.png in CopyFiles */ = {isa = PBXBuildFile; fileRef = 2160FE240F30F82800B2C27A /* logo.png */; };
 		F0C16C122E01DE870039EC33 /* FirstTimeSetupManager.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0C16C112E01DE870039EC33 /* FirstTimeSetupManager.mm */; };
 		F0C16C132E01DE870039EC33 /* FirstTimeSetupManager.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0C16C112E01DE870039EC33 /* FirstTimeSetupManager.mm */; };
@@ -542,6 +545,7 @@
 		F0E9CEA12C136B0500C4D694 /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2135D2670EC70571005E246D /* AppKit.framework */; };
 		F0E9CEA22C136B0500C4D694 /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 464A49DA2AB8864600C77F6D /* VideoToolbox.framework */; };
 		F0E9CEA32C136B0500C4D694 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 21CE8E3B0F6EE12B00DDF96A /* SystemConfiguration.framework */; };
+		89BED3E17EA531E8C103591D /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9C004971EABF872E960EC752 /* Network.framework */; };
 		F0E9CEAB2C136B0500C4D694 /* logo.png in CopyFiles */ = {isa = PBXBuildFile; fileRef = 2160FE240F30F82800B2C27A /* logo.png */; };
 		F0E9CEAC2C136B0500C4D694 /* Credits.html in CopyFiles */ = {isa = PBXBuildFile; fileRef = 21006FBD1017BC2C004A6511 /* Credits.html */; };
 		F0F4CE4C2E785E6F00C1F6AA /* ScreensaverHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F4CE4B2E785E6F00C1F6AA /* ScreensaverHelper.swift */; };
@@ -837,6 +841,7 @@
 		21CE8B8E0F6ECFFC00DDF96A /* proximus.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = proximus.c; sourceTree = "<group>"; };
 		21CE8B950F6ED0F200DDF96A /* CoreServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreServices.framework; path = System/Library/Frameworks/CoreServices.framework; sourceTree = SDKROOT; };
 		21CE8E3B0F6EE12B00DDF96A /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
+		9C004971EABF872E960EC752 /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = System/Library/Frameworks/Network.framework; sourceTree = SDKROOT; };
 		21D90D010EA1D52000F8E5D5 /* Hud.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = Hud.cpp; path = ../Client/Hud.cpp; sourceTree = SOURCE_ROOT; };
 		21D944A90E8F6245001C141E /* client_mac.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = client_mac.h; path = ../Client/client_mac.h; sourceTree = SOURCE_ROOT; };
 		21EE633410139BCC000CE53E /* main.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
@@ -1004,6 +1009,7 @@
 				464A49DF2AB89BC400C77F6D /* VideoToolbox.framework in Frameworks */,
 				F0ADEC7F2E8ACA480081D61B /* PaperSaverKit in Frameworks */,
 				21CE8E3E0F6EE12B00DDF96A /* SystemConfiguration.framework in Frameworks */,
+				249576AACD6E3BD5D1528BE5 /* Network.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1046,6 +1052,7 @@
 				F03CF26D2CB7F578009F51D8 /* libswscale.a in Frameworks */,
 				2197D56219B06F4600EFA1F2 /* VideoDecodeAcceleration.framework in Frameworks */,
 				21CE8E3D0F6EE12B00DDF96A /* SystemConfiguration.framework in Frameworks */,
+				9ECDB06F71915A98304676B8 /* Network.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1088,6 +1095,7 @@
 				F03CF2742CB7F5FC009F51D8 /* libswscale.a in Frameworks */,
 				F0C100772C1372EF007FA505 /* VideoDecodeAcceleration.framework in Frameworks */,
 				F0C100782C1372EF007FA505 /* SystemConfiguration.framework in Frameworks */,
+				AA6D91F3FBC6C48FB999ACF7 /* Network.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1131,6 +1139,7 @@
 				F0E9CEA22C136B0500C4D694 /* VideoToolbox.framework in Frameworks */,
 				F0ADEC812E8ACA520081D61B /* PaperSaverKit in Frameworks */,
 				F0E9CEA32C136B0500C4D694 /* SystemConfiguration.framework in Frameworks */,
+				89BED3E17EA531E8C103591D /* Network.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1174,6 +1183,7 @@
 				21A8AFBA18416ECA00F77369 /* libiconv.2.dylib */,
 				2188A6CF17EB94F30078C91C /* ApplicationServices.framework */,
 				21CE8E3B0F6EE12B00DDF96A /* SystemConfiguration.framework */,
+				9C004971EABF872E960EC752 /* Network.framework */,
 				21CE8B950F6ED0F200DDF96A /* CoreServices.framework */,
 				211CDDEB0ED0BE8300EB9394 /* libcurl.4.dylib */,
 				2135DB240EC75133005E246D /* ScreenSaver.framework */,
@@ -2402,12 +2412,9 @@
 					../Common,
 					../DisplayOutput,
 					../ContentDecoder,
-					"../Torrents/libtorrent-0.12/include",
-					"../Torrents/libtorrent-0.12/include/libtorrent",
 					../ContentDownloader,
 					../TupleStorage,
 					../DisplayOutput/FTGL/include,
-					../Curl/include,
 					../DisplayOutput/OpenGL,
 					../DisplayOutput/Renderer,
 					../Networking,
@@ -2478,12 +2485,9 @@
 					../Common,
 					../DisplayOutput,
 					../ContentDecoder,
-					"../Torrents/libtorrent-0.12/include",
-					"../Torrents/libtorrent-0.12/include/libtorrent",
 					../ContentDownloader,
 					../TupleStorage,
 					../DisplayOutput/FTGL/include,
-					../Curl/include,
 					../DisplayOutput/OpenGL,
 					../DisplayOutput/Renderer,
 					../Networking,
