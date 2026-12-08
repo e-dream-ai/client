@@ -459,6 +459,12 @@ class CPlayer : public Base::CSingleton<CPlayer>
     // After a natural-transition preflight finds nothing cached, wait before
     // retrying instead of preflighting (and logging) on every frame.
     std::chrono::steady_clock::time_point m_nextTransitionPreflight{};
+    // When the player started waiting at a transition for a preload in progress,
+    // and which dream's (#1047).
+    std::optional<std::chrono::steady_clock::time_point> m_preloadWaitStart;
+    std::string m_preloadWaitUuid;
+    static constexpr std::chrono::seconds kPreloadWithoutClipTimeout{120};
+    void WaitForPreload();
     // When to next try skipping a dream that couldn't be opened (#903).
     std::chrono::steady_clock::time_point m_nextUnplayableSkip{};
     std::string m_unplayableLogged;  // last dream logged as having nothing to skip to

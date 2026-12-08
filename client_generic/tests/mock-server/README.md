@@ -13,6 +13,8 @@ Windows (see "On Windows").
   server that has stopped answering; 0 holds them until `POST /control/release`.
   `--sessions` checks logins as the real server does: sessions that end, refresh once and are
   rotated, driven by `POST /control/expire-sessions`, `rotate-session` and `clear-cookie`.
+  With it, `--refresh-unavailable N` answers the first N session refreshes with 503, so the
+  client starts offline on its cache and signs in when it retries 60 s later.
   `--unknown-playlist` adds a playlist whose dreams have no records, so the client's playlist is
   empty (off by default, so the chaos tests don't pick it).
 - `harness.py` is shared by the tests: it launches the client in its own data folder, drives
@@ -56,8 +58,14 @@ Windows (see "On Windows").
   thread); and `previous-empty-playlist` and `previous-at-launch`, a `previous` on an empty
   playlist and before the playlist has loaded, which must not crash (#914). `previous-at-launch`
   first runs a client until it has cached a dream, since the crash needs something in the
-  cache. Each checks the right behavior, so it fails until the bug is
+  cache. `preload-at-sign-in` starts a client offline on a full cache, holds its sign-in retry
+  until it begins preloading the next dream, then lets it through: the playlist set up on
+  sign-in left the dropped preload marked in progress, so the dream froze on its last frame
+  while the client pinged ~120-240 times a second, which took the real server down (#1047).
+  Each checks the right behavior, so it fails until the bug is
   fixed and then guards against it coming back.
+- Every test that calls `verify_server` also checks the client never sent more than 10 pings
+  in any second (#1047).
 - `crash_test.py` sends malformed remote-control messages, one per fresh client, and checks
   the client survives each. `--list` shows the cases; `--case NAME` runs one.
 - `throttle_test.py` serves the largest videos over a limited link, drops the rate below
