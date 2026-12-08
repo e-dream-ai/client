@@ -346,7 +346,16 @@ class CPlayer : public Base::CSingleton<CPlayer>
     inline uint32_t OverlayDisplayUnit() const { return m_OverlayDisplayUnit.load(); }
     void SetOverlayDisplayUnit(uint32_t du);
 
+    // Render thread only: the pointer is into a clip the render thread may destroy.
     const ContentDecoder::sClipMetadata* GetCurrentPlayingClipMetadata() const;
+    // The playing dream's uuid and fps, copied under the lock: safe from other threads
+    // (SendPing on the socket thread). Empty when nothing is playing.
+    struct PlayingDream
+    {
+        std::string uuid;
+        double fps = 0.0;
+    };
+    std::optional<PlayingDream> CopyCurrentPlayingDream() const;
     const ContentDecoder::sFrameMetadata* GetCurrentFrameMetadata() const;
     // The same metadata, copied: safe from other threads (SendPing on the socket thread).
     std::optional<ContentDecoder::sFrameMetadata> CopyCurrentFrameMetadata() const;
