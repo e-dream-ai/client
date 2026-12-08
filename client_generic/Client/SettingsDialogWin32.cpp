@@ -263,6 +263,9 @@ static void OnShowPreferencesRequested()
 {
     if (!g_overlayAllowed.load(std::memory_order_acquire))
         return;
+    // Not over the first-run wizard, as About (AboutDialogWin32_RequestShow).
+    if (FirstTimeSetupWin32_IsWizardVisible())
+        return;
     AboutDialogWin32_DismissWithoutSaveForExternalOverlay();
     g_pendingImGuiShutdown.store(false, std::memory_order_release);
     g_showRequested.store(true, std::memory_order_release);
