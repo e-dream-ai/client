@@ -126,16 +126,29 @@ std::string PlatformUtils::GetWorkingDir() {
     return std::string([resourcePath UTF8String]);
 }
 
+// [NSCursor hide] hides the cursor on every screen, but the app only hears the mouse move
+// over its own windows: hidden while the pointer was on another screen, nothing showed it
+// again. So it hides only while the pointer is over one of the app's windows (the next move
+// over them tries again), and hide and unhide stay balanced, as NSCursor requires.
+// Main thread only.
 void PlatformUtils::SetCursorHidden(bool _hidden)
 {
+    static bool s_hidden = false;
+    if (_hidden == s_hidden)
+        return;
     if (_hidden)
     {
+        const NSInteger windowNumber =
+            [NSWindow windowNumberAtPoint:[NSEvent mouseLocation] belowWindowWithWindowNumber:0];
+        if (![NSApp windowWithWindowNumber:windowNumber])
+            return;
         [NSCursor hide];
     }
     else
     {
         [NSCursor unhide];
     }
+    s_hidden = _hidden;
 }
 
 void PlatformUtils::SetOnMouseMovedCallback(
