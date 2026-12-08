@@ -61,9 +61,45 @@ static std::string ContentFolderSetting()
     return CFC::SettingToSave(ChosenContentFolder(), g_contentDirBuf);
 }
 
+// The Disk tab's red lines, and the space the dreams take, are drawn every frame, but worked
+// out at most once a second (or when the folder field changes): checking a folder that was
+// typed in writes and deletes a test file in it, and the size walks the whole video folder,
+// so doing that 60 times a second stalled on a hard disk, a NAS or a sleeping USB drive
+// (code review L25).
+constexpr std::chrono::seconds kDiskTabRefresh{1};
+
 static CFC::DiskErrors CurrentDiskErrors()
 {
-    return CFC::CurrentDiskErrors(ChosenContentFolder(), ContentFolderChanged());
+    static CFC::DiskErrors s_errors;
+    static std::filesystem::path s_chosen;
+    static bool s_edited = false;
+    static std::chrono::steady_clock::time_point s_checked;
+    const auto now = std::chrono::steady_clock::now();
+    std::filesystem::path chosen = ChosenContentFolder();
+    const bool edited = ContentFolderChanged();
+    if (s_checked == std::chrono::steady_clock::time_point{} || now - s_checked >= kDiskTabRefresh ||
+        chosen != s_chosen || edited != s_edited)
+    {
+        s_errors = CFC::CurrentDiskErrors(chosen, edited);
+        s_chosen = std::move(chosen);
+        s_edited = edited;
+        s_checked = now;
+    }
+    return s_errors;
+}
+
+// The space the cached dreams take, in GB, as of at most a second ago.
+static double CacheSizeGb()
+{
+    static double s_gb = 0.0;
+    static std::chrono::steady_clock::time_point s_measured;
+    const auto now = std::chrono::steady_clock::now();
+    if (s_measured == std::chrono::steady_clock::time_point{} || now - s_measured >= kDiskTabRefresh)
+    {
+        s_gb = Cache::CacheManager::getInstance().getCacheSize();
+        s_measured = now;
+    }
+    return s_gb;
 }
 
 static std::uintmax_t FormStorageLimitBytes()
