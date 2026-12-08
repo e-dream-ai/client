@@ -138,13 +138,19 @@ bool CRendererMetal::Initialize(spCDisplayOutput _spDisplay)
 
     rendererContext->inFlightSemaphore =
         dispatch_semaphore_create(MaxFramesInFlight);
-    NSError* err;
-    rendererContext->shaderLibrary = [device
-        newLibraryWithFile:[[NSBundle bundleForClass:RendererContext.class]
-                               pathForResource:@"default"
-                                        ofType:@"metallib"]
-                     error:&err];
-    NSAssert(err == nil, @"%@", error);
+    NSError* err = nil;
+    NSString* libraryPath = [[NSBundle bundleForClass:RendererContext.class]
+        pathForResource:@"default"
+                 ofType:@"metallib"];
+    rendererContext->shaderLibrary =
+        libraryPath ? [device newLibraryWithFile:libraryPath error:&err] : nil;
+    // Logged in every build: in Release, where ASSERT does nothing, a missing or broken
+    // default.metallib gave nil pipelines and a black screen with nothing in the log. The
+    // NSAssert this replaces formatted `error`, not `err` (code review M9).
+    if (!rendererContext->shaderLibrary)
+        g_Log->Error("Couldn't load the Metal shaders (%s): %s",
+                     libraryPath ? libraryPath.UTF8String : "no default.metallib in the bundle",
+                     err ? err.localizedDescription.UTF8String : "no error given");
     ASSERT(rendererContext->shaderLibrary);
 
     rendererContext->drawTextureShader = std::static_pointer_cast<CShaderMetal>(
