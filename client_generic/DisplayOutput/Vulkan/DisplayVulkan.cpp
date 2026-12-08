@@ -898,7 +898,20 @@ void CDisplayVulkan::onKeyboardKey(void* data, wl_keyboard*, uint32_t,
 
     // Wayland evdev keycodes are offset by 8 from xkb keycodes.
     const xkb_keycode_t keycode = key + 8;
+    // The overlays get the keysym with Shift, Caps Lock and the layout applied, for typing.
     const xkb_keysym_t  keysym  = xkb_state_key_get_one_sym(self->m_pXkbState, keycode);
+    // The bindings go by the key's base keysym (level 0 of the first layout), as on X11,
+    // where they use syms[0]: with Caps Lock or Shift on, the typed keysym of F is
+    // XKB_KEY_F, which matched no binding (code review L1).
+    xkb_keysym_t bindingSym = XKB_KEY_NoSymbol;
+    {
+        const xkb_keysym_t* syms = nullptr;
+        if (self->m_pXkbKeymap &&
+            xkb_keymap_key_get_syms_by_level(self->m_pXkbKeymap, keycode, 0, 0, &syms) > 0)
+            bindingSym = syms[0];
+        if (bindingSym == XKB_KEY_NoSymbol)
+            bindingSym = keysym;
+    }
 
     auto spEvent         = std::make_shared<CKeyEvent>();
     spEvent->m_bPressed  = (state == WL_KEYBOARD_KEY_STATE_PRESSED);
@@ -907,7 +920,7 @@ void CDisplayVulkan::onKeyboardKey(void* data, wl_keyboard*, uint32_t,
                                                         XKB_MOD_NAME_CTRL,
                                                         XKB_STATE_MODS_EFFECTIVE) > 0;
 
-    switch (keysym)
+    switch (bindingSym)
     {
     case XKB_KEY_F1:     spEvent->m_Code = CKeyEvent::KEY_F1;    break;
     case XKB_KEY_F2:     spEvent->m_Code = CKeyEvent::KEY_F2;    break;
