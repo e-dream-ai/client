@@ -1872,7 +1872,9 @@ HWND CDisplayDX11::Initialize(HWND parentHwnd, bool preview)
     MSG msg = {};
     while (m_bWaitForPreviewPump)
     {
-        if (!GetMessageW(&msg, m_WindowHandle, 0, 0))
+        // 0 is WM_QUIT; -1 is an error, such as the preview window already destroyed,
+        // and would come back forever.
+        if (GetMessageW(&msg, m_WindowHandle, 0, 0) <= 0)
         {
             PostQuitMessage(0);
             break;
