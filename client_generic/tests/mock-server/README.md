@@ -21,7 +21,7 @@ Windows (see "On Windows").
   it over the socket, stops it with the test-only `quit` command, and makes the checks every
   test needs, including crash and hang detection (below).
 - `e2e_test.py` watches the client play, sends `next` and `pause`, and checks the results,
-  including screenshots of the window.
+  including screenshots: the client's own frames, and on the Mac captures of the window too.
 - `commands_test.py` sends `next` five times, `previous`, `play_dream` with and without a
   frame number, `forward` and `backward`, and checks each one's effect in the heartbeat. The
   `next`s run over a slow link, so some start a dream that is still downloading, and each
@@ -179,10 +179,15 @@ Windows (see "On Windows").
   screensaver. About a minute.
 - `run_all.py` runs every test above in turn and prints a summary (see "Running the tests").
 - `fixtures.py` makes and checks fixture sets (see "Videos").
-- `screens.py` takes about one screenshot of the client's window a second, to catch a black
-  or frozen picture. It can't see individual dropped frames. On the Mac it captures the
-  window; on Linux the client saves the frame it presents (`INFINIDREAM_TEST_SCREENSHOT_DIR`),
-  since GNOME on Wayland lets no other program capture a window. Not on Windows yet.
+- `screens.py` collects about one screenshot of the client's window a second, to catch a
+  black or frozen picture. It can't see individual dropped frames. On the Mac and Linux the
+  client saves the frame it presents (`INFINIDREAM_TEST_SCREENSHOT_DIR`) to the run's
+  `screens/`: no permission needed, no stall of the render loop, and GNOME on Wayland lets no
+  other program capture a window. On the Mac the text overlays are layers above the Metal
+  view, so the client draws them over its copy (`renderInContext:`), as they are a frame or
+  two later. Not on Windows yet. On the Mac, a test can also ask for captures of the window
+  with `screencapture` (`window_screenshots`, in `window-screens/`), which show what actually
+  reached the screen; `e2e_test.py` checks both.
 
 ## Running the tests
 
@@ -210,9 +215,9 @@ fullscreen instead of in a window, `--no-keep-awake` to let the screen sleep (se
 `--keep` to keep the run folder (logs, server events, crash reports, stack samples) even when
 everything passes; it's always kept when a check fails.
 
-On the Mac the screen checks need Screen Recording permission for your terminal (System
-Settings > Privacy & Security); without it they're skipped, and the test says so. On Linux
-they need nothing: the client writes the screenshots itself.
+The client writes its own screenshots, which need nothing. On the Mac the checks made on
+window captures need Screen Recording permission for your terminal (System Settings > Privacy
+& Security); without it they're skipped, and the test says so.
 
 The client opens a window, and the screen has to stay unlocked, because a locked screen
 stops the render loop. Each test keeps the screen saver, lock and sleep away until it exits,

@@ -1,7 +1,7 @@
 """Shared parts of the mock server tests (client#733): launching the client against the mock
 server, driving it over the socket, and the checks every test makes, including crash and
-hang detection. Runs on Mac, Windows and Linux. Crash reports and screenshots are Mac only;
-stack samples and the screen-lock check are Mac and Linux.
+hang detection. Runs on Mac, Windows and Linux. Crash reports are Mac only; screenshots are
+Mac and Linux; stack samples and the screen-lock check are Mac and Linux.
 """
 import atexit
 import hashlib
@@ -298,6 +298,7 @@ class Watchdog(threading.Thread):
 
 class Run:
     def __init__(self, work, app, media_dir, server_args=(), screenshots=True,
+                 window_screenshots=False,
                  max_gap=MAX_HEARTBEAT_GAP, max_stuck=MAX_STUCK_SECONDS, content_settings=None,
                  player_settings=None, seed_content=None, shared_dir=None, data_dir=None,
                  session=None, client_args=()):
@@ -326,10 +327,16 @@ class Run:
         self.server = None
         self.client = None
         self.watcher = None
+        self.window_watcher = None
         self.watchdog = None
         self.marks = {}
         self.server_args = server_args
+        # screenshots: the frames the client presents, in work/screens. window_screenshots:
+        # on the Mac, also the window as screencapture sees it, in work/window-screens, which
+        # includes the text overlays and what actually reached the screen, but needs Screen
+        # Recording permission and stalls the render loop.
         self.screenshots = screenshots
+        self.window_screenshots = window_screenshots
         self.sanitizer = sanitizer_of(app)
         slowdown = SLOWDOWN[self.sanitizer]
         self.max_gap, self.max_stuck = max_gap * slowdown, max_stuck * slowdown
@@ -476,6 +483,10 @@ class Run:
             watcher.pid = self.client.pid
             self.watcher = watcher
             self.watcher.start()
+        if self.window_screenshots and screens.can_capture(window=True):
+            self.window_watcher = screens.ScreenWatcher(self.client.pid,
+                                                        self.work / "window-screens", window=True)
+            self.window_watcher.start()
         self.watchdog = Watchdog(self, self.max_gap, self.max_stuck)
         self.watchdog.start()
 
@@ -538,6 +549,8 @@ class Run:
             self.watchdog.stop()
         if self.watcher:
             self.watcher.stop()
+        if self.window_watcher:
+            self.window_watcher.stop()
         if self.client:
             if not self.alive():
                 self.died_during_run = self.client.returncode

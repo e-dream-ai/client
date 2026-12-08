@@ -3,11 +3,15 @@
 At about one screenshot a second this catches a black or frozen picture. It can't see
 individual dropped frames.
 
-On the Mac it captures the window with screencapture, which needs Screen Recording
-permission. On Linux the client takes them itself: with INFINIDREAM_TEST_SCREENSHOT_DIR set,
-it writes the frame it presents there about once a second, as <unix time>.ppm, since GNOME on
-Wayland lets no other program capture a window. That's what the client drew, before the
-compositor. Not on Windows yet.
+On the Mac and Linux the client takes them itself: with INFINIDREAM_TEST_SCREENSHOT_DIR
+set, it writes the frame it presents there about once a second, as <unix time>.ppm. That's
+what the client drew, before the compositor, text overlays included (on the Mac it draws its
+text layers over the copy); it needs no permission and doesn't stall the render loop. GNOME
+on Wayland lets no other program capture a window. Not on Windows yet.
+
+On the Mac, a window watcher (window=True) also captures the window with screencapture, which
+needs Screen Recording permission and stalls the render loop. It sees what actually reached
+the screen.
 """
 import subprocess
 import sys
@@ -66,9 +70,11 @@ def longest_frozen_run(samples):
     return longest
 
 
-def can_capture():
-    if sys.platform.startswith("linux"):
-        return True
+def can_capture(window=False):
+    """Whether screenshots can be taken: the client's own frames, or with window=True, the
+    window as captured by screencapture (Mac only, with Screen Recording permission)."""
+    if not window:
+        return sys.platform == "darwin" or sys.platform.startswith("linux")
     if sys.platform != "darwin":
         return False
     import Quartz
@@ -94,10 +100,12 @@ def find_window(pid):
 
 
 class ScreenWatcher:
-    """Takes a screenshot of a process's window about once a second, on its own thread."""
+    """Collects a screenshot of a process's window about once a second, on its own thread:
+    the frames the client writes, or with window=True, captures of the window."""
 
-    def __init__(self, pid, folder, interval=1.0):
+    def __init__(self, pid, folder, interval=1.0, window=False):
         self.pid = pid
+        self.window = window
         self.folder = Path(folder)
         self.interval = interval
         self.samples = []
@@ -112,16 +120,15 @@ class ScreenWatcher:
     def stop(self):
         self._stop.set()
         self._thread.join()
-        if sys.platform.startswith("linux"):
+        if not self.window:
             self._collect()
 
     def between(self, start, end):
         return [s for s in self.samples if start <= s.t <= end]
 
     def client_env(self):
-        """Variables the client needs for screenshots: on Linux, where to write them."""
-        return {"INFINIDREAM_TEST_SCREENSHOT_DIR": str(self.folder)} \
-            if sys.platform.startswith("linux") else {}
+        """Variables the client needs for screenshots: where to write its frames."""
+        return {} if self.window else {"INFINIDREAM_TEST_SCREENSHOT_DIR": str(self.folder)}
 
     def _sample(self, now, path):
         """Records a screenshot, and keeps a 480-pixel JPEG of it in place of the full size."""
@@ -135,7 +142,7 @@ class ScreenWatcher:
         self.samples.append(Sample(now, brightness, thumbnail))
 
     def _collect(self):
-        """Linux: takes in the frames the client has written since the last look."""
+        """Takes in the frames the client has written since the last look."""
         found = False
         for path in sorted(self.folder.glob("*.ppm")):
             try:
@@ -148,7 +155,7 @@ class ScreenWatcher:
         return found
 
     def _capture(self):
-        if sys.platform.startswith("linux"):
+        if not self.window:
             return self._collect()
         window = find_window(self.pid)
         if window is None:
