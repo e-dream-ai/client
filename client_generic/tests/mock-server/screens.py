@@ -1,7 +1,18 @@
 """Watches the client's window by taking screenshots, to see what actually reached the screen.
 
 At about one screenshot a second this catches a black or frozen picture. It can't see
-individual dropped frames. Mac only for now, and needs Screen Recording permission.
+individual dropped frames.
+
+On all three platforms the client takes them itself: with INFINIDREAM_TEST_SCREENSHOT_DIR
+set, it writes the frame it presents there about once a second, as <unix time>.ppm. That's
+what the client drew, before the compositor, text overlays included (on the Mac it draws its
+text layers over the copy); it needs no permission and doesn't stall the render loop. GNOME
+on Wayland lets no other program capture a window. On Windows the client copies its back
+buffer just before Present.
+
+On the Mac, a window watcher (window=True) also captures the window with screencapture, which
+needs Screen Recording permission and stalls the render loop. It sees what actually reached
+the screen.
 """
 import subprocess
 import sys
@@ -60,7 +71,11 @@ def longest_frozen_run(samples):
     return longest
 
 
-def can_capture():
+def can_capture(window=False):
+    """Whether screenshots can be taken: the client's own frames, or with window=True, the
+    window as captured by screencapture (Mac only, with Screen Recording permission)."""
+    if not window:
+        return sys.platform in ("darwin", "win32") or sys.platform.startswith("linux")
     if sys.platform != "darwin":
         return False
     import Quartz
@@ -86,10 +101,12 @@ def find_window(pid):
 
 
 class ScreenWatcher:
-    """Takes a screenshot of a process's window about once a second, on its own thread."""
+    """Collects a screenshot of a process's window about once a second, on its own thread:
+    the frames the client writes, or with window=True, captures of the window."""
 
-    def __init__(self, pid, folder, interval=1.0):
+    def __init__(self, pid, folder, interval=1.0, window=False):
         self.pid = pid
+        self.window = window
         self.folder = Path(folder)
         self.interval = interval
         self.samples = []
@@ -104,11 +121,43 @@ class ScreenWatcher:
     def stop(self):
         self._stop.set()
         self._thread.join()
+        if not self.window:
+            self._collect()
 
     def between(self, start, end):
         return [s for s in self.samples if start <= s.t <= end]
 
+    def client_env(self):
+        """Variables the client needs for screenshots: where to write its frames."""
+        return {} if self.window else {"INFINIDREAM_TEST_SCREENSHOT_DIR": str(self.folder)}
+
+    def _sample(self, now, path):
+        """Records a screenshot, and keeps a 480-pixel JPEG of it in place of the full size."""
+        with Image.open(path) as image:
+            gray = image.convert("L")
+            brightness = ImageStat.Stat(gray).mean[0]
+            thumbnail = gray.resize(THUMBNAIL_SIZE)
+            preview = image.convert("RGB")
+            preview.thumbnail((480, 480))
+            preview.save(self.folder / f"{now:.3f}.jpg", quality=70)
+        self.samples.append(Sample(now, brightness, thumbnail))
+
+    def _collect(self):
+        """Takes in the frames the client has written since the last look."""
+        found = False
+        for path in sorted(self.folder.glob("*.ppm")):
+            try:
+                self._sample(float(path.stem), path)
+                found = True
+            except (OSError, ValueError):
+                pass
+            finally:
+                path.unlink(missing_ok=True)
+        return found
+
     def _capture(self):
+        if not self.window:
+            return self._collect()
         window = find_window(self.pid)
         if window is None:
             return False
@@ -118,15 +167,7 @@ class ScreenWatcher:
                                 capture_output=True)
         if result.returncode != 0 or not path.exists():
             return False
-        with Image.open(path) as image:
-            gray = image.convert("L")
-            brightness = ImageStat.Stat(gray).mean[0]
-            thumbnail = gray.resize(THUMBNAIL_SIZE)
-            # Keep a small copy to look at later, in place of the full-size screenshot.
-            preview = image.convert("RGB")
-            preview.thumbnail((480, 480))
-            preview.save(path, quality=70)
-        self.samples.append(Sample(now, brightness, thumbnail))
+        self._sample(now, path)
         return True
 
     def _run(self):

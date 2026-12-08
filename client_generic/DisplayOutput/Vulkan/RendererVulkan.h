@@ -186,6 +186,24 @@ class CRendererVulkan : public CRenderer
     float       m_timestampPeriodNs = 0.0f;
     bool        m_timestampSlotValid[MAX_FRAMES_IN_FLIGHT]{};
 
+    // Test screenshots: with INFINIDREAM_TEST_SCREENSHOT_DIR set, about once a second the
+    // presented frame is copied out and written there as <unix time>.ppm, for the mock-server
+    // tests. GNOME on Wayland lets no other program capture a window.
+    std::string m_screenshotDir;
+    bool        m_screenshotUsable  = false;  // The swapchain allows copying from its images
+    int         m_screenshotPending = -1;     // Frame slot whose copy is in flight, or -1
+    double      m_screenshotTime    = 0.0;    // Wall-clock time of the pending copy
+    VkExtent2D  m_screenshotExtent{};
+    VkFormat    m_screenshotFormat  = VK_FORMAT_UNDEFINED;
+    std::chrono::steady_clock::time_point m_nextScreenshot{};
+    VkBuffer       m_screenshotBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory m_screenshotMemory = VK_NULL_HANDLE;
+    void*          m_screenshotMapped = nullptr;
+    VkDeviceSize   m_screenshotSize   = 0;
+    void recordScreenshot(VkCommandBuffer cmd);
+    void saveScreenshot();
+    void destroyScreenshotBuffer();
+
     // Initialisation helpers
     bool pickPhysicalDevice(VkInstance instance, VkSurfaceKHR surface);
     bool createLogicalDevice();

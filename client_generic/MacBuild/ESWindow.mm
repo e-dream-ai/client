@@ -1,7 +1,6 @@
 #import <IOKit/IOMapTypes.h>
 #import <IOKit/pwr_mgt/IOPMLib.h>
 #import "ESWindow.h"
-#import "ESAppDelegate.h"
 #import "ESScreensaver.h"
 #import "FirstTimeSetupManager.h"
 #import "clientversion.h"
@@ -205,55 +204,59 @@ static void QuitCallback()
     }
 
     //ESScreensaver_DeinitClientStorage();
-    
-    //NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
-    //[workspace setIdleTimerDisabled:self.isFullScreen];
-    if ([self isFullScreen])
-    {
-        IOPMAssertionRelease(noSleepAssertionIDUser);
-        IOPMAssertionRelease(noSleepAssertionIDSystem);
-    }
-    else
-    {
-        IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleDisplaySleep,
-                                    IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                    CFSTR("Full Screen Video (e-dream)"),
-                                    &noSleepAssertionIDUser);
-        IOPMAssertionCreateWithName(
-            kIOPMAssertPreventUserIdleSystemSleep, kIOPMAssertionLevelOn,
-            CFSTR("Full Screen Video (e-dream)"), &noSleepAssertionIDSystem);
-    }
+
     [super toggleFullScreen:sender];
 }
 
+// These used to call toggleFullScreen: on every window in s_ExtraWindows, which holds this
+// one, in the middle of its own transition (code review M3).
 - (void)windowWillEnterFullScreen:(NSNotification*)notification
 {
-    for (ESWindow* win in s_ExtraWindows)
-    {
-        [win toggleFullScreen:notification];
-        [win windowDidResize:notification];
-    }
+    [self windowDidResize:notification];
 }
 
 - (void)windowWillExitFullScreen:(NSNotification*)notification
 {
-    for (ESWindow* win in s_ExtraWindows)
-    {
-        [win toggleFullScreen:notification];
-        [win windowDidResize:notification];
-    }
+    [self windowDidResize:notification];
 }
 
+// Keeps the display and the system awake while fullscreen. Made here, and released in
+// windowDidExitFullScreen:, rather than in toggleFullScreen:, which can run more than once
+// for one transition: a second pair of assertions overwrote the IDs of the first, which was
+// never released, so the display could no longer sleep (code review M3).
 - (void)windowDidEnterFullScreen:(NSNotification*)notification
 {
     mIsFullScreen = true;
     ESScreensaver_SetIsFullScreen(mIsFullScreen);
+    g_Log->Info("Entered fullscreen");
+    if (noSleepAssertionIDUser == kIOPMNullAssertionID)
+        IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleDisplaySleep,
+                                    kIOPMAssertionLevelOn,
+                                    CFSTR("Full Screen Video (e-dream)"),
+                                    &noSleepAssertionIDUser);
+    if (noSleepAssertionIDSystem == kIOPMNullAssertionID)
+        IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleSystemSleep,
+                                    kIOPMAssertionLevelOn,
+                                    CFSTR("Full Screen Video (e-dream)"),
+                                    &noSleepAssertionIDSystem);
 }
 
 - (void)windowDidExitFullScreen:(NSNotification*)notification
 {
     mIsFullScreen = false;
     ESScreensaver_SetIsFullScreen(mIsFullScreen);
+    g_Log->Info("Left fullscreen");
+    [self releaseSleepAssertions];
+}
+
+- (void)releaseSleepAssertions
+{
+    if (noSleepAssertionIDUser != kIOPMNullAssertionID)
+        IOPMAssertionRelease(noSleepAssertionIDUser);
+    if (noSleepAssertionIDSystem != kIOPMNullAssertionID)
+        IOPMAssertionRelease(noSleepAssertionIDSystem);
+    noSleepAssertionIDUser = kIOPMNullAssertionID;
+    noSleepAssertionIDSystem = kIOPMNullAssertionID;
 }
 /*
         Black out all screens except fullscreen screen

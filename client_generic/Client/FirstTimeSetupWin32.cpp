@@ -666,9 +666,7 @@ static void LoadOverlayTextures(ID3D11Device* device)
     // The install folder comes from the registry, so a build run from elsewhere, such as a
     // dev build beside an installed copy, finds an older set of pictures there: look beside
     // the exe for any it lacks.
-    std::string exeDir = PlatformUtils::GetAppPath();
-    if (!exeDir.empty() && exeDir.back() != '\\' && exeDir.back() != '/')
-        exeDir.push_back('\\');
+    const std::string exeDir = PlatformUtils::GetExeDir();
     const auto load = [&](const char* name, ID3D11ShaderResourceView** srv, int* w, int* h) {
         if (!TryLoadTextureFromPngUtf8(device, dir + name, srv, w, h) && !exeDir.empty())
             TryLoadTextureFromPngUtf8(device, exeDir + name, srv, w, h);
