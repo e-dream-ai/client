@@ -16,8 +16,6 @@
 #include <unistd.h>
 #include <ApplicationServices/ApplicationServices.h>
 #include <CoreFoundation/CoreFoundation.h>
-#include <IOKit/ps/IOPSKeys.h>
-#include <IOKit/ps/IOPowerSources.h>
 #include <SystemConfiguration/SystemConfiguration.h>
 
 #include "Exception.h"
@@ -544,45 +542,6 @@ class CElectricSheep_Mac : public CElectricSheep
         return true;
     }
 
-    virtual int GetACLineStatus()
-    {
-        CFTypeRef blob = IOPSCopyPowerSourcesInfo();
-        CFArrayRef sources = IOPSCopyPowerSourcesList(blob);
-
-        CFDictionaryRef pSource = NULL;
-
-        CFIndex srcCnt = CFArrayGetCount(sources);
-
-        if (srcCnt == 0)
-        {
-            CFRelease(blob);
-            CFRelease(sources);
-            return -1; // Could not retrieve battery information.  System may
-                       // not have a battery.
-        }
-
-        bool charging = false;
-
-        for (CFIndex i = 0; i < srcCnt; i++)
-        {
-            pSource = IOPSGetPowerSourceDescription(
-                blob, CFArrayGetValueAtIndex(sources, i));
-            CFStringRef cfStateStr = (CFStringRef)CFDictionaryGetValue(
-                pSource, CFSTR(kIOPSPowerSourceStateKey));
-
-            if (cfStateStr != NULL &&
-                CFEqual(cfStateStr, CFSTR(kIOPSACPowerValue)))
-            {
-                charging = true;
-                break;
-            }
-        }
-
-        CFRelease(blob);
-        CFRelease(sources);
-
-        return (charging ? 1 : 0);
-    }
 };
 
 #endif // CLIENT_H_INCLUDED
