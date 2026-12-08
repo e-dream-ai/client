@@ -445,7 +445,15 @@ public:
             }
         }
         if (!uri.empty() && host.empty())
-            g_Log->Warning("Socket.IO: can't use the proxy %s, connecting directly", uri.c_str());
+        {
+            // Without the login (user:password@), which must not reach the log.
+            std::string shown = uri;
+            auto const start = shown.find("://") == std::string::npos ? 0 : shown.find("://") + 3;
+            auto const end = shown.find('/', start);
+            if (auto const at = shown.rfind('@', end); at != std::string::npos && at >= start)
+                shown.erase(start, at + 1 - start);
+            g_Log->Warning("Socket.IO: can't use the proxy %s, connecting directly", shown.c_str());
+        }
         // On the strand, as connect() is, so it can't race a do_connect() reading these.
         net::post(m_strand, [self = shared_from_this(), host, port]() {
             self->m_proxy_host = host;
