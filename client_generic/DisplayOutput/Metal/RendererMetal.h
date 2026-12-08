@@ -4,6 +4,7 @@
 #include <map>
 #include <string>
 #include <atomic>
+#include <chrono>
 #include <shared_mutex>
 
 #include "Font.h"
@@ -31,6 +32,11 @@ class CRendererMetal : public CRenderer
     std::atomic<bool>* m_pIsAlive;
     bool m_externalOutputThisFrame = false;  // primary display, set per frame
     bool m_syphonCaptureThisFrame = false;   // a Syphon client is receiving
+    // Test screenshots: with INFINIDREAM_TEST_SCREENSHOT_DIR set, about once a second the
+    // presented frame is copied out and written there as <unix time>.ppm, for the
+    // mock-server tests. App only, not the screensaver.
+    std::string m_screenshotDir;
+    std::chrono::steady_clock::time_point m_nextScreenshot{};
 #ifdef __OBJC__
     bool
     CreateMetalTextureFromDecoderFrame(CVPixelBufferRef pixelBuffer,

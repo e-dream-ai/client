@@ -358,6 +358,14 @@ static NSScreen* ESScreenForWindow(NSWindow* window)
         m_refreshRatePending = YES;
         return;
     }
+#ifdef SCREEN_SAVER
+    // Draw at this screen's resolution (MTKView, in the app, tracks it itself).
+    if (view != nil && view.screenScale != screen.backingScaleFactor)
+    {
+        view.screenScale = screen.backingScaleFactor;
+        [self _logGeometry:"screen scale"];
+    }
+#endif
     const double hz = ESScreenRefreshRate(screen);
     const NSInteger fps = (NSInteger)lround(hz);
     if (view != nil && view.preferredFramesPerSecond != fps)
@@ -729,14 +737,15 @@ static NSScreen* ESScreenForWindow(NSWindow* window)
 }
 
 #ifdef SCREEN_SAVER
-static void signnal_handler(int signal)
+// Only async-signal-safe calls (code review M8). It used to log and call exit(0): a fault
+// while the log's mutex was held deadlocked legacyScreenSaver, and exit ran the atexit
+// handlers (ESLogExitTiming logs and sleeps) and static destructors under the engine's
+// threads. _exit skips both, and still ends the saver quietly, as exit(0) did.
+static void signal_handler(int)
 {
-    if (signal == SIGSEGV || signal == SIGTERM || signal == SIGKILL)
-    {
-        g_Log->Info("RECEIVED SIGSEGV");
-        //g_Log->Shutdown();
-        exit(0);
-    }
+    static const char kMessage[] = "infinidream screensaver: SIGSEGV, exiting\n";
+    (void)write(STDERR_FILENO, kMessage, sizeof(kMessage) - 1);
+    _exit(0);
 }
 #else
 static __weak ESScreensaverView* s_appView = nil;
@@ -798,7 +807,7 @@ static __weak ESScreensaverView* s_appView = nil;
     // Only in the saver. In the app this replaced Bugsnag's handler, and its exit(0) ran
     // static destructors under the engine's threads, so every segfault was reported as
     // "mutex lock failed" from the exit, not from the fault (#918).
-    std::signal(SIGSEGV, signnal_handler);
+    std::signal(SIGSEGV, signal_handler);
 #endif
 }
 
