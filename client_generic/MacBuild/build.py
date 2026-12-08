@@ -255,6 +255,7 @@ class BuildConfig:
         self.version = args.version
         self.force = args.force
         self.sanitize = args.sanitize
+        self.saver_only = args.saver
 
         # Configuration derived from flags
         self.build_config = "Release" if self.release else "Debug"
@@ -279,7 +280,13 @@ class BuildConfig:
         self.project = "infinidream.xcodeproj"
         # A sanitized build gets its own folder, outside build/ (which every
         # normal build wipes), so it builds incrementally (#871).
-        self.build_dir = Path(f"build-{self.sanitize}") if self.sanitize else Path("build")
+        # --saver likewise builds in build-saver/, kept between runs.
+        if self.sanitize:
+            self.build_dir = Path(f"build-{self.sanitize}")
+        elif self.saver_only:
+            self.build_dir = Path("build-saver")
+        else:
+            self.build_dir = Path("build")
         self.derived_data = self.build_dir / "DerivedData"
         self.products_dir = self.derived_data / "Build" / "Products" / self.build_config
 
@@ -308,6 +315,11 @@ def validate_config(config: BuildConfig) -> None:
     """Validate build configuration."""
     if config.sanitize and (config.release or config.notarize or config.github_release):
         print_red("Error: --sanitize builds are for testing only; it can't be combined with -r, -n or -g")
+        sys.exit(1)
+
+    if config.saver_only and (config.sanitize or config.notarize or config.github_release):
+        print_red("Error: --saver only builds and installs the screensaver; it can't be combined "
+                  "with --sanitize, -n or -g")
         sys.exit(1)
 
     if config.notarize and not config.release:
@@ -457,6 +469,43 @@ def build_sanitized_app(config: BuildConfig) -> Path:
     print("Run the mock-server tests against it with:")
     print(f'  cd ../tests/mock-server && venv/bin/python run_all.py --app "{binary.resolve()}"')
     return binary
+
+
+def build_and_install_saver(config: BuildConfig) -> Path:
+    """Builds just the screensaver and installs it in ~/Library/Screen Savers, for trying a
+    change in the real screen saver without building the app. The first saver it replaces is
+    kept in build-saver/original/ (never overwritten), to put back with:
+      rm -rf ~/Library/Screen\\ Savers/<name> && ditto build-saver/original/<name> ~/Library/Screen\\ Savers/<name>
+    legacyScreenSaver, which keeps a loaded saver until it exits, is quit so the next run
+    loads this build. Returns the installed path."""
+    built = step1_build_screensaver(config)
+    if not config.release:
+        # Debug builds are unsigned; sign them ad hoc so legacyScreenSaver will load them.
+        run_command(['codesign', '--force', '--deep', '--sign', '-', str(built)])
+
+    installed = Path.home() / "Library" / "Screen Savers" / config.screensaver_name
+    original = config.build_dir / "original" / config.screensaver_name
+    if installed.exists():
+        if not original.exists():
+            original.parent.mkdir(parents=True, exist_ok=True)
+            run_command(['ditto', str(installed), str(original)])
+            print_yellow(f"Kept the screensaver it replaces in {original}")
+        shutil.rmtree(installed)
+    installed.parent.mkdir(parents=True, exist_ok=True)
+    run_command(['ditto', str(built), str(installed)])
+    run_command(['killall', 'legacyScreenSaver'], check=False, capture_output=True)
+
+    print()
+    print_green("========================================")
+    print_green(f"Installed {config.screensaver_name} ({config.build_config})")
+    print_green("========================================")
+    print(f"Installed: {installed}")
+    print("Select it in System Settings > Screen Saver if it isn't already, then click Preview,")
+    print("or start it with: open -a ScreenSaverEngine")
+    if original.exists():
+        target = str(installed).replace(' ', chr(92) + ' ')
+        print(f"To put back the one it replaced: rm -rf {target} && ditto {original} {target}")
+    return installed
 
 
 def clean_previous_builds(build_dir: Path) -> None:
@@ -1510,6 +1559,11 @@ Environment variables (optional overrides):
                         help='Test build of the app only, Debug and unsigned: asan = AddressSanitizer + '
                              'UndefinedBehaviorSanitizer, tsan = ThreadSanitizer. Builds incrementally '
                              'in build-asan/ or build-tsan/. For the mock-server tests (#871).')
+    parser.add_argument('--saver', action='store_true',
+                        help='Build only the screensaver (not the app) and install it in '
+                             '~/Library/Screen Savers. Debug unless -r; -s for stage. Builds '
+                             'incrementally in build-saver/, and keeps the first saver it replaces '
+                             'in build-saver/original/.')
 
     args = parser.parse_args()
 
@@ -1520,6 +1574,11 @@ Environment variables (optional overrides):
     if config.sanitize:
         check_submodules()
         build_sanitized_app(config)
+        return
+
+    if config.saver_only:
+        check_submodules()
+        build_and_install_saver(config)
         return
 
     # Clean previous builds

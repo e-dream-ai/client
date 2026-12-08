@@ -350,6 +350,7 @@ cd client_generic/MacBuild
 - `-n` : Enable notarization (requires `-r`)
 - `-v VERSION` : Set version string (e.g., `0.12.0`) for DMG naming and GitHub release
 - `-g` : Create GitHub release with tag (requires `-v`)
+- `--saver` : Build only the screensaver, not the app, and install it in `~/Library/Screen Savers` (Debug unless `-r`, stage with `-s`). It builds incrementally in `build-saver/`, keeps the first screensaver it replaces in `build-saver/original/`, and quits `legacyScreenSaver` so the next run loads the new build.
 
 ### Code Signing
 Auto-discovers Developer ID certificate and Team ID from keychain.
@@ -383,6 +384,9 @@ Default keychain profile: `infinidream-notarization`
 
 # Full release with appcast and GitHub release
 ./build.py -r -n -v 0.12.0 -g
+
+# Try a screensaver change: build just the screensaver and install it
+./build.py --saver
 ```
 
 ### Output
