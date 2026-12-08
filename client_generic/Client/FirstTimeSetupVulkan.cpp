@@ -472,6 +472,9 @@ static void ResetWizardForShow()
 }
 
 // --- Async worker result polling ---------------------------------------------
+// Every frame, also while the wizard is hidden. A result for a wizard that was skipped and
+// shown again meanwhile is taken up by the new one: the code was sent, or the user is
+// signed in, either way.
 
 static void PollWorkerResults()
 {
@@ -1150,12 +1153,16 @@ void FirstTimeSetupVulkan_DrawIfNeeded()
         ImGui::GetIO().GetClipboardTextFn = GetClipboardText;
     }
 
+    // Whether or not the wizard is showing: a code that is validated after Skip still signs
+    // in. It used to be polled only while the wizard showed, so such a sign-in stored the
+    // session but never called DidSignIn() (code review L23).
+    PollWorkerResults();
+
     if (!g_visible.load(std::memory_order_acquire)) return;
 
     if (ThemeLinux::IsDark() != g_sheetIsDark)
         ApplySheetColors(ThemeLinux::IsDark());
 
-    PollWorkerResults();
     DrawWizard();
 }
 
