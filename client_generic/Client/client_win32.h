@@ -406,9 +406,9 @@ class CElectricSheep_Win32 : public CElectricSheep
         ApplyDataDirOverride();
 
         // The app's files (font, images) sit next to the running exe or .scr, installed or
-        // not, so a dev build uses its own and not an installed copy's (#984). GetAppPath
+        // not, so a dev build uses its own and not an installed copy's (#984). GetExeDir
         // ends in a backslash.
-        m_WorkingDir = PlatformUtils::GetAppPath();
+        m_WorkingDir = PlatformUtils::GetExeDir();
         if (m_WorkingDir.empty())
             m_WorkingDir = ".\\";
 

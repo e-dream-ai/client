@@ -306,26 +306,27 @@ std::string PlatformUtils::GetWorkingDir()
     return workingDir;
 }
 
-std::string PlatformUtils::GetAppPath()
+std::string PlatformUtils::GetExeDir()
 {
-    char pathBuf[MAX_PATH]{};
-    const DWORD len = GetModuleFileNameA(nullptr, pathBuf, MAX_PATH);
-    if (len == 0 || len >= MAX_PATH)
-        return {};
-
-    std::string full(pathBuf, len);
-
-    // Strip filename to directory.
-    const size_t slash = full.find_last_of("\\/");
-    if (slash == std::string::npos)
-        return {};
-
-    std::string dir = full.substr(0, slash + 1);
-
-    // Ensure trailing separator is backslash for Win32 consumers.
-    if (!dir.empty() && dir.back() != '\\' && dir.back() != '/')
-        dir.push_back('\\');
-    return dir;
+    // GetModuleFileName truncates a path that doesn't fit and returns the buffer's size, so
+    // grow the buffer until it fits: a path longer than MAX_PATH used to give nothing.
+    std::string path(MAX_PATH, '\0');
+    for (;;)
+    {
+        const DWORD len = GetModuleFileNameA(nullptr, path.data(), (DWORD)path.size());
+        if (len == 0)
+            return {};
+        if (len < path.size())
+        {
+            path.resize(len);
+            break;
+        }
+        if (path.size() >= 32768)  // The longest path Windows has
+            return {};
+        path.resize(path.size() * 2);
+    }
+    const size_t slash = path.find_last_of("\\/");
+    return slash == std::string::npos ? std::string() : path.substr(0, slash + 1);
 }
 
 void PlatformUtils::SetCursorHidden(bool _hidden)

@@ -66,7 +66,13 @@ class PlatformUtils
     SetOnMouseMovedCallback(std::function<void(int, int)> _callback);
     static void SetThreadName(std::string_view _name);
     static void DispatchOnMainThread(std::function<void()> _func);
-    static std::string GetAppPath();
+#ifndef __APPLE__
+    /// The folder of the running executable (.exe, .scr or the Linux binary), ending in a
+    /// separator, where the app's own files sit; empty if it can't be found. On Windows it's in
+    /// the process code page, like the other narrow paths there. Not on the Mac, whose files
+    /// are in the app bundle (NSBundle).
+    static std::string GetExeDir();
+#endif
     static void NotifyError(std::string_view errorMessage);
     static std::string CalculateFileMD5(const std::string& filepath);
 

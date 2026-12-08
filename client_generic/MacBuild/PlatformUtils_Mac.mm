@@ -210,17 +210,6 @@ void PlatformUtils::DispatchOnMainThread(std::function<void()> _func)
     });
 }
 
-std::string PlatformUtils::GetAppPath() {
-    CFURLRef bundleURL = CFBundleCopyBundleURL(CFBundleGetMainBundle());
-    CFStringRef cfPath = CFURLCopyFileSystemPath(bundleURL, kCFURLPOSIXPathStyle);
-    std::string path(CFStringGetCStringPtr(cfPath, kCFStringEncodingUTF8));
-    
-    CFRelease(cfPath);
-    CFRelease(bundleURL);
-    
-    return path;
-}
-
 
 void PlatformUtils::NotifyError(std::string_view errorMessage) {
     NSString *nsErrorMessage = [NSString stringWithUTF8String:errorMessage.data()];
