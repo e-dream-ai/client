@@ -304,15 +304,18 @@ def write_zig_wrappers() -> tuple[Path, Path]:
     zig_cc  = TOOLS_DIR / "zig-cc"
     zig_cxx = TOOLS_DIR / "zig-cxx"
 
+    # /usr/include with -idirafter, not -isystem: searched after zig's glibc 2.35 headers, so
+    # it only adds what they lack (Vulkan's), and the host's newer glibc headers can't shadow
+    # them and defeat the ceiling (code review L29).
     zig_cc.write_text(
         f"#!/bin/sh\n"
-        f'exec zig cc -target {GLIBC_TARGET} -isystem /usr/include "$@" -L/usr/lib\n'
+        f'exec zig cc -target {GLIBC_TARGET} -idirafter /usr/include "$@" -L/usr/lib\n'
     )
     zig_cc.chmod(0o755)
 
     zig_cxx.write_text(
         f"#!/bin/sh\n"
-        f'exec zig c++ -target {GLIBC_TARGET} -isystem /usr/include "$@" -L/usr/lib\n'
+        f'exec zig c++ -target {GLIBC_TARGET} -idirafter /usr/include "$@" -L/usr/lib\n'
     )
     zig_cxx.chmod(0o755)
 
