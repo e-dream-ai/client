@@ -7,8 +7,11 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "RendererMetal.h"
 #include "ShaderMetal.h"
@@ -183,6 +186,13 @@ bool CRendererMetal::Initialize(spCDisplayOutput _spDisplay)
     }
 
     m_pIsAlive = new std::atomic<bool>(true);
+#ifndef SCREEN_SAVER
+    if (const char* dir = getenv("INFINIDREAM_TEST_SCREENSHOT_DIR"); dir && *dir)
+    {
+        m_screenshotDir = dir;
+        g_Log->Info("CRendererMetal: test screenshots go to %s", dir);
+    }
+#endif
     return true;
 }
 
@@ -321,11 +331,13 @@ bool CRendererMetal::BeginFrame(void)
         m_externalOutputThisFrame &&
         SyphonOutput_Update(rendererContext->metalView.device);
     m_externalOutputThisFrame = false;
-    // Copying into the drawable needs framebufferOnly = NO, which turns off
-    // some GPU framebuffer optimizations, so only do it while capturing.
-    // (Changes only when a client connects or disconnects.)
-    if (rendererContext->metalView.framebufferOnly == m_syphonCaptureThisFrame)
-        rendererContext->metalView.framebufferOnly = !m_syphonCaptureThisFrame;
+    // Copying into or out of the drawable needs framebufferOnly = NO, which
+    // turns off some GPU framebuffer optimizations, so only do it while a
+    // Syphon client is receiving (changes only when one connects or
+    // disconnects), or in a test run that takes screenshots.
+    const bool copyable = m_syphonCaptureThisFrame || !m_screenshotDir.empty();
+    if (rendererContext->metalView.framebufferOnly == copyable)
+        rendererContext->metalView.framebufferOnly = !copyable;
 #endif
 
     // Single render pass for the entire frame: clear once, draw everything,
@@ -460,6 +472,105 @@ void CRendererMetal::CaptureExternalOutputBeforeOverlay()
 void CRendererMetal::CaptureExternalOutputBeforeOverlay() {}
 #endif
 
+#ifndef SCREEN_SAVER
+// Test screenshots (INFINIDREAM_TEST_SCREENSHOT_DIR): copies the drawable into a
+// shared buffer once the frame's drawing is done. When the command buffer
+// completes, the main thread draws the view's visible text layers over it
+// (they're CATextLayers above the Metal content, so not in the drawable), and
+// a background queue writes it to dir as a binary PPM named for the wall-clock
+// time, under a temporary name renamed into place, so the test never reads
+// half a file. The text is as it is a frame or two after the copy.
+static void RecordScreenshot(id<MTLCommandBuffer> commandBuffer,
+                             id<MTLTexture> texture, MTKView* view,
+                             const std::string& dir)
+{
+    if (texture.pixelFormat != MTLPixelFormatBGRA8Unorm)
+        return;
+    const NSUInteger w = texture.width, h = texture.height;
+    const NSUInteger bytesPerRow = w * 4;
+    id<MTLBuffer> buffer =
+        [commandBuffer.device newBufferWithLength:bytesPerRow * h
+                                          options:MTLResourceStorageModeShared];
+    if (!buffer)
+        return;
+    id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
+    [blit copyFromTexture:texture
+                     sourceSlice:0
+                     sourceLevel:0
+                    sourceOrigin:MTLOriginMake(0, 0, 0)
+                      sourceSize:MTLSizeMake(w, h, 1)
+                        toBuffer:buffer
+               destinationOffset:0
+          destinationBytesPerRow:bytesPerRow
+        destinationBytesPerImage:bytesPerRow * h];
+    [blit endEncoding];
+
+    char name[64];
+    snprintf(name, sizeof name, "/%.3f.ppm",
+             std::chrono::duration<double>(
+                 std::chrono::system_clock::now().time_since_epoch())
+                 .count());
+    const std::string path = dir + name;
+    __weak MTKView* weakView = view;
+    void (^write)(void) = ^{
+        const uint8_t* src = static_cast<const uint8_t*>(buffer.contents);
+        std::vector<uint8_t> rgb(w * h * 3);
+        for (size_t i = 0, n = w * h; i < n; ++i, src += 4)
+        {
+            rgb[i * 3 + 0] = src[2];
+            rgb[i * 3 + 1] = src[1];
+            rgb[i * 3 + 2] = src[0];
+        }
+        const std::string tmp = path + ".tmp";
+        if (FILE* f = fopen(tmp.c_str(), "wb"))
+        {
+            fprintf(f, "P6\n%lu %lu\n255\n", (unsigned long)w,
+                    (unsigned long)h);
+            const bool ok = fwrite(rgb.data(), 1, rgb.size(), f) == rgb.size();
+            if (fclose(f) == 0 && ok)
+                rename(tmp.c_str(), path.c_str());
+            else
+                remove(tmp.c_str());
+        }
+    };
+    [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> done) {
+        if (done.status != MTLCommandBufferStatusCompleted)
+            return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            MTKView* strongView = weakView;
+            CALayer* root = strongView.layer;
+            const CGSize size = root.bounds.size;
+            CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+            CGContextRef context = CGBitmapContextCreate(
+                buffer.contents, w, h, 8, bytesPerRow, space,
+                kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+            CGColorSpaceRelease(space);
+            if (context && size.width > 0 && size.height > 0)
+            {
+                // Layer points to drawable pixels. Both put the origin at the
+                // bottom left, as an unflipped AppKit layer does.
+                CGContextScaleCTM(context, w / size.width, h / size.height);
+                for (CALayer* layer in root.sublayers)
+                {
+                    if (![layer isKindOfClass:CATextLayer.class] ||
+                        layer.hidden || layer.opacity <= 0)
+                        continue;
+                    CGContextSaveGState(context);
+                    CGContextTranslateCTM(context, layer.frame.origin.x,
+                                          layer.frame.origin.y);
+                    [layer renderInContext:context];
+                    CGContextRestoreGState(context);
+                }
+            }
+            if (context)
+                CGContextRelease(context);
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
+                           write);
+        });
+    }];
+}
+#endif
+
 bool CRendererMetal::EndFrame(bool drawn)
 {
     CRenderer::EndFrame(drawn);
@@ -533,26 +644,27 @@ bool CRendererMetal::EndFrame(bool drawn)
 
     @autoreleasepool
     {
+        id<CAMetalDrawable> drawable = nil;
 #ifndef SCREEN_SAVER
-        if (rendererContext->syphonPublishedThisFrame)
-        {
-            // Video already published pre-HUD. Present only when we blitted to
-            // the window drawable.
-            if (rendererContext->presentingToDrawable)
-            {
-                auto drawable = rendererContext->metalView.currentDrawable;
-                if (drawable)
-                    [rendererContext->currentCommandBuffer
-                        presentDrawable:drawable];
-            }
-        }
-        else
+        // When the video was already published pre-HUD, present only if we
+        // blitted to the window drawable.
+        if (!rendererContext->syphonPublishedThisFrame ||
+            rendererContext->presentingToDrawable)
 #endif
+            drawable = rendererContext->metalView.currentDrawable;
+#ifndef SCREEN_SAVER
+        if (drawable && !m_screenshotDir.empty() &&
+            std::chrono::steady_clock::now() >= m_nextScreenshot)
         {
-            auto drawable = rendererContext->metalView.currentDrawable;
-            if (drawable)
-                [rendererContext->currentCommandBuffer presentDrawable:drawable];
+            RecordScreenshot(rendererContext->currentCommandBuffer,
+                             drawable.texture, rendererContext->metalView,
+                             m_screenshotDir);
+            m_nextScreenshot =
+                std::chrono::steady_clock::now() + std::chrono::seconds(1);
         }
+#endif
+        if (drawable)
+            [rendererContext->currentCommandBuffer presentDrawable:drawable];
     }
     m_syphonCaptureThisFrame = false;
 #ifndef SCREEN_SAVER

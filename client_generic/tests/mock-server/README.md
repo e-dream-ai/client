@@ -21,7 +21,7 @@ Windows (see "On Windows").
   it over the socket, stops it with the test-only `quit` command, and makes the checks every
   test needs, including crash and hang detection (below).
 - `e2e_test.py` watches the client play, sends `next` and `pause`, and checks the results,
-  including screenshots of the window.
+  including screenshots: the client's own frames, and on the Mac captures of the window too.
 - `commands_test.py` sends `next` five times, `previous`, `play_dream` with and without a
   frame number, `forward` and `backward`, and checks each one's effect in the heartbeat. The
   `next`s run over a slow link, so some start a dream that is still downloading, and each
@@ -184,8 +184,15 @@ Windows (see "On Windows").
   screensaver. About a minute.
 - `run_all.py` runs every test above in turn and prints a summary (see "Running the tests").
 - `fixtures.py` makes and checks fixture sets (see "Videos").
-- `screens.py` takes about one screenshot of the client's window a second, to catch a black
-  or frozen picture. It can't see individual dropped frames.
+- `screens.py` collects about one screenshot of the client's window a second, to catch a
+  black or frozen picture. It can't see individual dropped frames. On every platform the
+  client saves the frame it presents (`INFINIDREAM_TEST_SCREENSHOT_DIR`) to the run's
+  `screens/`: no permission needed, no stall of the render loop, and GNOME on Wayland lets no
+  other program capture a window. On the Mac the text overlays are layers above the Metal
+  view, so the client draws them over its copy (`renderInContext:`), as they are a frame or
+  two later. On Windows it copies its back buffer just before `Present`. On the Mac, a test can also ask for captures of the window
+  with `screencapture` (`window_screenshots`, in `window-screens/`), which show what actually
+  reached the screen; `e2e_test.py` checks both.
 
 ## Running the tests
 
@@ -213,8 +220,9 @@ fullscreen instead of in a window, `--no-keep-awake` to let the screen sleep (se
 `--keep` to keep the run folder (logs, server events, crash reports, stack samples) even when
 everything passes; it's always kept when a check fails.
 
-The screen checks need Screen Recording permission for your terminal (System Settings >
-Privacy & Security); without it they're skipped, and the test says so.
+The client writes its own screenshots, which need nothing. On the Mac the checks made on
+window captures need Screen Recording permission for your terminal (System Settings > Privacy
+& Security); without it they're skipped, and the test says so.
 
 The client opens a window, and the screen has to stay unlocked, because a locked screen
 stops the render loop. Each test keeps the screen saver, lock and sleep away until it exits,
@@ -255,8 +263,9 @@ venv\Scripts\python throttle_test.py --app %APP% --set alpha-v1 --playlist bd561
 ```
 
 `throttle_test.py` needs `--playlist` with `alpha-v1`, which has only two dreams of 900 frames or
-more; the Pink Floyd playlist serves those two. Crash reports, stack samples, screenshots and
-the screen-lock check are Mac only, so on Windows a locked screen shows up as a hang. A partial
+more; the Pink Floyd playlist serves those two. Crash reports, stack samples and the
+screen-lock check are Mac only, so on Windows a locked screen shows up as a hang.
+Screenshots work as on the other platforms: the client writes its own frames. A partial
 `.tmp` download can be left after a clean quit, because the shutdown watchdog ends the process
 before the decoder that would delete it is torn down; the client removes it on its next start.
 Until that's fixed (#800), the harness prints a `NOTE` for it on Windows instead of failing.
@@ -289,7 +298,8 @@ desktop session (not over ssh). A killed test's volumes are removed by the next 
 A hang saves every thread's stack with `gdb` (install it): in a test run the client lets the
 harness's own children attach, which Ubuntu's `ptrace_scope=1` would otherwise refuse. The
 screen-lock check asks GNOME (`org.gnome.ScreenSaver`), or the session's `LockedHint`. Crash
-reports and screenshots are Mac only; a crash shows as the client killed by a signal.
+reports are Mac only; a crash shows as the client killed by a signal. Screenshots are what the
+client presented, so they show the client's own drawing, not anything the compositor adds.
 A `.tmp` can be left after a clean quit here too (#800), and the harness only notes it, as on
 Windows. On Linux it has been seen with a streamed download that had finished well before the
 quit, mostly in `bad_setting_test.py`.

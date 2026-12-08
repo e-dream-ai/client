@@ -5,11 +5,16 @@
 #include "Player.h"
 #include "RendererDX11.h"
 #include "Settings.h"
+#include "base.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #if defined(WIN32) || defined(_WIN32) || defined(_WIN64)
@@ -593,6 +598,11 @@ CDisplayDX11::CDisplayDX11()
     {
         std::lock_guard<std::mutex> lock(g_displaysMutex);
         g_displays.push_back(this);
+    }
+    if (const char* dir = getenv("INFINIDREAM_TEST_SCREENSHOT_DIR"); dir && *dir)
+    {
+        m_screenshotDir = dir;
+        g_Log->Info("CDisplayDX11: test screenshots go to %s", dir);
     }
 
 #ifdef WIN32
@@ -1971,6 +1981,13 @@ void CDisplayDX11::SwapBuffers()
     if (m_deviceLost)
         return;
 
+    if (!m_screenshotDir.empty())
+    {
+        if (m_screenshotPending)
+            SaveScreenshot();
+        RecordScreenshot();
+    }
+
     // When WaitForNextFrame() already waited for this monitor's vblank, don't also wait on
     // the compositor; flip-model presents through the compositor don't tear at interval 0.
     HRESULT hr = m_swapChain->Present(m_pacedOnVblank ? 0 : 1, 0);
@@ -1989,6 +2006,124 @@ void CDisplayDX11::SwapBuffers()
     m_frameWaitOwed = true;
 
     // Custom titlebar is drawn in the DX11 renderer overlay (stable, no GDI flashing).
+}
+
+// ---------------------------------------------------------------------------
+// Test screenshots (INFINIDREAM_TEST_SCREENSHOT_DIR)
+// ---------------------------------------------------------------------------
+// Copies the finished back buffer into a staging texture, about once a second, just before
+// Present. A later SwapBuffers maps it once the GPU is done (without waiting) and writes it.
+void CDisplayDX11::RecordScreenshot()
+{
+    if (m_screenshotPending || !m_swapChain || !m_device || !m_context ||
+        GetTickCount64() < m_nextScreenshotTick)
+        return;
+    m_nextScreenshotTick = GetTickCount64() + 1000;
+
+    ComPtr<ID3D11Texture2D> backBuffer;
+    if (FAILED(m_swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer))) || !backBuffer)
+        return;
+    D3D11_TEXTURE2D_DESC desc;
+    backBuffer->GetDesc(&desc);
+
+    if (m_screenshotStaging && m_screenshotDevice == m_device.Get())
+    {
+        D3D11_TEXTURE2D_DESC have;
+        m_screenshotStaging->GetDesc(&have);
+        if (have.Width != desc.Width || have.Height != desc.Height || have.Format != desc.Format)
+            m_screenshotStaging.Reset();
+    }
+    else
+        m_screenshotStaging.Reset();
+
+    if (!m_screenshotStaging)
+    {
+        D3D11_TEXTURE2D_DESC staging = desc;
+        staging.MipLevels = 1;
+        staging.ArraySize = 1;
+        staging.SampleDesc = {1, 0};
+        staging.Usage = D3D11_USAGE_STAGING;
+        staging.BindFlags = 0;
+        staging.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        staging.MiscFlags = 0;
+        HRESULT hr = m_device->CreateTexture2D(&staging, nullptr, &m_screenshotStaging);
+        if (FAILED(hr))
+        {
+            g_Log->Warning("CDisplayDX11: can't take test screenshots: %08X", hr);
+            m_screenshotDir.clear();
+            return;
+        }
+        m_screenshotDevice = m_device.Get();
+    }
+
+    {
+        std::lock_guard<std::recursive_mutex> d3dLock(GetD3D11ImmediateContextMutex());
+        m_context->CopyResource(m_screenshotStaging.Get(), backBuffer.Get());
+    }
+    m_screenshotPending = true;
+    m_screenshotTime = std::chrono::duration<double>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+// Maps the copy if the GPU has finished it, and hands the pixels to a thread that writes
+// them as a binary PPM, under a temporary name renamed into place, so the test never reads
+// half a file. If the copy isn't done yet, the next frame tries again.
+void CDisplayDX11::SaveScreenshot()
+{
+    if (!m_screenshotStaging || m_screenshotDevice != m_device.Get())
+    {
+        m_screenshotPending = false;
+        m_screenshotStaging.Reset();
+        return;
+    }
+
+    D3D11_TEXTURE2D_DESC desc;
+    m_screenshotStaging->GetDesc(&desc);
+    const uint32_t w = desc.Width, h = desc.Height;
+    const bool bgra = desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM;
+    std::vector<uint8_t> rgb;
+    {
+        std::lock_guard<std::recursive_mutex> d3dLock(GetD3D11ImmediateContextMutex());
+        D3D11_MAPPED_SUBRESOURCE mapped = {};
+        HRESULT hr = m_context->Map(m_screenshotStaging.Get(), 0, D3D11_MAP_READ,
+                                    D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
+        if (hr == DXGI_ERROR_WAS_STILL_DRAWING)
+            return;
+        m_screenshotPending = false;
+        if (FAILED(hr))
+            return;
+        rgb.resize(size_t(w) * h * 3);
+        for (uint32_t y = 0; y < h; ++y)
+        {
+            const uint8_t* src = static_cast<const uint8_t*>(mapped.pData) + size_t(y) * mapped.RowPitch;
+            uint8_t* dst = rgb.data() + size_t(y) * w * 3;
+            for (uint32_t x = 0; x < w; ++x, src += 4, dst += 3)
+            {
+                dst[0] = bgra ? src[2] : src[0];
+                dst[1] = src[1];
+                dst[2] = bgra ? src[0] : src[2];
+            }
+        }
+        m_context->Unmap(m_screenshotStaging.Get(), 0);
+    }
+
+    char name[64];
+    snprintf(name, sizeof name, "%.3f.ppm", m_screenshotTime);
+    std::thread([path = std::filesystem::path(m_screenshotDir) / name, rgb = std::move(rgb), w,
+                 h]() {
+        std::filesystem::path tmp = path;
+        tmp += ".tmp";
+        if (FILE* f = _wfopen(tmp.c_str(), L"wb"))
+        {
+            fprintf(f, "P6\n%u %u\n255\n", w, h);
+            const bool ok = fwrite(rgb.data(), 1, rgb.size(), f) == rgb.size();
+            std::error_code ec;
+            if (fclose(f) == 0 && ok)
+                std::filesystem::rename(tmp, path, ec);
+            else
+                std::filesystem::remove(tmp, ec);
+        }
+    }).detach();
 }
 
 bool CDisplayDX11::IsPacingDisplay()

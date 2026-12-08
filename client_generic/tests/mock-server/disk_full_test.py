@@ -185,7 +185,7 @@ def full_at_launch(args, work):
             if run.watcher:
                 # The red "Disk full" indicator, lower right, stays while nothing plays.
                 # The rest of the window isn't checked: the logo or the moon, either will do.
-                late = sorted(p for p in (run.work / "screens").glob("*.jpg")
+                late = sorted(p for p in run.watcher.folder.glob("*.jpg")
                               if float(p.stem) > run.started_at + 5)
                 red = [p.name for p in late if red_lower_right(p)]
                 h.check(f"{name}: the red disk indicator shows in the lower right",
