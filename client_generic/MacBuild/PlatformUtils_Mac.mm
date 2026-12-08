@@ -134,10 +134,18 @@ void PlatformUtils::SetCursorHidden(bool _hidden)
 void PlatformUtils::SetOnMouseMovedCallback(
     std::function<void(int, int)> _callback)
 {
+    // One monitor at a time. Startup() sets the callback on every engine restart (the
+    // settings sheet, sign-in), and each call used to add a monitor that was never removed,
+    // each keeping its own CDelayedDispatch (code review M11).
+    static id s_mouseMovedMonitor = nil;
+    if (s_mouseMovedMonitor)
+    {
+        [NSEvent removeMonitor:s_mouseMovedMonitor];
+        s_mouseMovedMonitor = nil;
+    }
     if (_callback)
     {
-        // Set up mouse moved event listener using Objective-C
-        [NSEvent
+        s_mouseMovedMonitor = [NSEvent
             addLocalMonitorForEventsMatchingMask:NSEventMaskMouseMoved
                                          handler:^(NSEvent* event) {
                                              NSPoint mouseLocation =
