@@ -256,6 +256,8 @@ class BuildConfig:
         self.force = args.force
         self.sanitize = args.sanitize
         self.saver_only = args.saver
+        # A GitHub release always starts from nothing, so it's built only from its tag.
+        self.clean = args.clean or args.github
 
         # Configuration derived from flags
         self.build_config = "Release" if self.release else "Debug"
@@ -1559,6 +1561,11 @@ Environment variables (optional overrides):
                         help='Test build of the app only, Debug and unsigned: asan = AddressSanitizer + '
                              'UndefinedBehaviorSanitizer, tsan = ThreadSanitizer. Builds incrementally '
                              'in build-asan/ or build-tsan/. For the mock-server tests (#871).')
+    parser.add_argument('--clean', action='store_true',
+                        help='Delete all of build/, compiled code included, and build from scratch. '
+                             'Implied by -g. Otherwise the compiled code is kept, so builds are '
+                             'incremental; the outputs (exported app, archive, DMG) are always '
+                             'removed first.')
     parser.add_argument('--saver', action='store_true',
                         help='Build only the screensaver (not the app) and install it in '
                              '~/Library/Screen Savers. Debug unless -r; -s for stage. Builds '
@@ -1581,8 +1588,11 @@ Environment variables (optional overrides):
         build_and_install_saver(config)
         return
 
-    # Clean previous builds
-    clean_previous_builds(config.build_dir)
+    # Remove the outputs (build/<config>/: the screensaver copy, archive, exported app, DMG)
+    # so nothing from an older build is packaged. The compiled code in build/DerivedData stays,
+    # so Xcode builds incrementally, unless --clean or -g, which start from nothing.
+    clean_previous_builds(config.build_dir if config.clean
+                          else config.build_dir / config.build_config)
 
     # Create output directory
     output_dir = config.build_dir / config.build_config

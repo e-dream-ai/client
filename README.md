@@ -189,6 +189,9 @@ cmake --build build-stage -j$(nproc)
 To package a portable AppImage, run `./build_appimage.py` (add `--stage` for
 a stage AppImage). `-v X.Y.Z` sets the version it reports; without it, it takes the
 latest git tag. `-g` uploads it to the GitHub release `X.Y.Z` (see "to prerelease" below).
+The client compiles incrementally in `build-appimage/` (stage: `build-appimage-stage/`), which
+is kept between runs; `--clean`, or `-g`, deletes it first so the build starts from nothing.
+The AppDir is rebuilt every time.
 
 ### Authentication
 
@@ -349,7 +352,8 @@ cd client_generic/MacBuild
 - `-s` : Build stage version (default: production)
 - `-n` : Enable notarization (requires `-r`)
 - `-v VERSION` : Set version string (e.g., `0.12.0`) for DMG naming and GitHub release
-- `-g` : Create GitHub release with tag (requires `-v`)
+- `-g` : Create GitHub release with tag (requires `-v`). A release always builds from scratch, as `--clean` does.
+- `--clean` : Delete all of `build/`, compiled code included, and build from scratch. Otherwise the compiled code in `build/DerivedData` is kept, so builds are incremental; the outputs (`build/{Debug|Release}/`: the archive, exported app and DMG) are always removed first, so nothing from an older build is packaged.
 - `--saver` : Build only the screensaver, not the app, and install it in `~/Library/Screen Savers` (Debug unless `-r`, stage with `-s`). It builds incrementally in `build-saver/`, keeps the first screensaver it replaces in `build-saver/original/`, and quits `legacyScreenSaver` so the next run loads the new build.
 
 ### Code Signing
