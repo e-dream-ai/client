@@ -234,7 +234,8 @@ bool JSONStorage::Set(std::string_view _entry, uint64_t _val)
 bool JSONStorage::Set(std::string_view _entry, std::string_view _str)
 {
     std::lock_guard<std::mutex> lock(m_Mutex);
-    std::string str;
+    // Also what is stored when the entry is new.
+    std::string str(_str);
     GetOrSetValue<std::string>(
         _entry, str,
         [=](json::value* jsonVal) -> std::string
