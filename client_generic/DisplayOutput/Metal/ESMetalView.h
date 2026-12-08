@@ -39,5 +39,8 @@
 @property(nonatomic, nullable) id<ESMetalViewDelegate> delegate;
 @property(nonatomic, readonly, nullable) id<CAMetalDrawable> currentDrawable;
 @property(nonatomic) NSInteger preferredFramesPerSecond;
+/// The backing scale of the screen the view is on, set by its owner, which knows the screen
+/// even when the window's screen is nil. 0 (the default) means the main screen's.
+@property(nonatomic) CGFloat screenScale;
 
 @end
