@@ -1,5 +1,9 @@
 #!/bin/sh
 
+# Stop at the first failure: otherwise a failed vcpkg install still removed cache/univ-osx
+# and merged whatever had been built into it, leaving it without some libraries.
+set -e
+
 # Overlay ports (minimal ffmpeg, etc.) live in ./overlays — also declared in
 # vcpkg-configuration.json; pass explicitly so CI/local runs stay consistent.
 OVERLAY_PORTS="--overlay-ports=overlays"
