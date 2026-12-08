@@ -312,6 +312,46 @@ void CTextureFlatVulkan::submitUpload()
 // ---------------------------------------------------------------------------
 // Upload from CImage
 // ---------------------------------------------------------------------------
+// The image's pixels as RGBA8 in `out`, from RGBA8, RGB8, I8 or IA8 (what LoadPNG makes).
+// The texture is R8G8B8A8, and the upload copied w×h×4 bytes whatever the image's format,
+// reading past the end of an RGB8, I8 or IA8 one (code review L18).
+static bool ToRGBA8(const CImage& image, const uint8_t* pixels, uint32_t w, uint32_t h,
+                    std::vector<uint8_t>& out)
+{
+    const eImageFormat format = image.GetFormat().getFormatEnum();
+    const size_t count = static_cast<size_t>(w) * h;
+    out.resize(count * 4);
+    uint8_t* dst = out.data();
+    switch (format)
+    {
+    case eImage_RGB8:
+        for (size_t i = 0; i < count; ++i, pixels += 3, dst += 4)
+        {
+            dst[0] = pixels[0];
+            dst[1] = pixels[1];
+            dst[2] = pixels[2];
+            dst[3] = 255;
+        }
+        return true;
+    case eImage_I8:
+        for (size_t i = 0; i < count; ++i, pixels += 1, dst += 4)
+        {
+            dst[0] = dst[1] = dst[2] = pixels[0];
+            dst[3] = 255;
+        }
+        return true;
+    case eImage_IA8:
+        for (size_t i = 0; i < count; ++i, pixels += 2, dst += 4)
+        {
+            dst[0] = dst[1] = dst[2] = pixels[0];
+            dst[3] = pixels[1];
+        }
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool CTextureFlatVulkan::Upload(spCImage _spImage)
 {
     if (!_spImage) return false;
@@ -321,6 +361,18 @@ bool CTextureFlatVulkan::Upload(spCImage _spImage)
     uint32_t h = _spImage->GetHeight(0);
     const uint8_t* pixels = _spImage->GetData(0);
     if (!pixels) return false;
+
+    std::vector<uint8_t> converted;
+    if (_spImage->GetFormat().getFormatEnum() != eImage_RGBA8)
+    {
+        if (!ToRGBA8(*_spImage, pixels, w, h, converted))
+        {
+            g_Log->Warning("CTextureFlatVulkan: can't upload an image of format %d",
+                           static_cast<int>(_spImage->GetFormat().getFormatEnum()));
+            return false;
+        }
+        pixels = converted.data();
+    }
 
     VkDeviceSize size = static_cast<VkDeviceSize>(w) * h * 4;
 
@@ -759,13 +811,18 @@ bool CTextureFlatVulkan::BindFrame(ContentDecoder::spCVideoFrame _spFrame)
 // ---------------------------------------------------------------------------
 bool CTextureFlatVulkan::Upload(const uint8_t* data, CImageFormat fmt,
                                  uint32_t w, uint32_t h,
-                                 uint32_t /*bytesPerRow*/, bool /*mipMapped*/,
+                                 uint32_t bytesPerRow, bool /*mipMapped*/,
                                  uint32_t /*mipLevel*/)
 {
+    // In the format given, row by row (rows may be padded), so Upload(spCImage) converts it.
     auto spImg = std::make_shared<CImage>();
-    spImg->Create(w, h, eImage_RGBA8);
+    spImg->Create(w, h, fmt.getFormatEnum());
+    const size_t row = static_cast<size_t>(w) * fmt.getBPPixel();
+    if (bytesPerRow < row)
+        bytesPerRow = static_cast<uint32_t>(row);
     if (uint8_t* dst = spImg->GetData(0))
-        memcpy(dst, data, static_cast<size_t>(w) * h * 4);
+        for (uint32_t y = 0; y < h; ++y)
+            memcpy(dst + y * row, data + static_cast<size_t>(y) * bytesPerRow, row);
     return Upload(spImg);
 }
 
