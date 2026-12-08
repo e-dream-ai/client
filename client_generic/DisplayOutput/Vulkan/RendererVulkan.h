@@ -145,6 +145,10 @@ class CRendererVulkan : public CRenderer
     uint32_t m_currentImageIndex = 0;
     bool     m_inFrame           = false;
     uint32_t m_vertexCount       = 0;
+    // Set when the GPU can't go on (device or surface lost, a failed submit): no more frames
+    // are drawn, rather than wait forever on a fence nothing will signal (code review L4).
+    bool     m_drawingStopped    = false;
+    void stopDrawing(const char* what, VkResult result);
 
     // Per-slot descriptor sets for multi-texture rendering.
     // Slot 0 mirrors m_currentDescSet; slots 1–4 hold blend frame textures.
@@ -254,6 +258,7 @@ class CRendererVulkan : public CRenderer
     VkPhysicalDevice      GetPhysicalDevice()     const { return m_physicalDevice; }
     VkCommandPool         GetCommandPool()        const { return m_commandPool; }
     VkQueue               GetGraphicsQueue()      const { return m_graphicsQueue; }
+    bool                  IsDrawingStopped()      const { return m_drawingStopped; }
     VkDescriptorPool      GetDescriptorPool()     const { return m_descriptorPool; }
     VkDescriptorSetLayout GetDescriptorSetLayout()const { return m_descriptorSetLayout; }
     VkSampler             GetDefaultSampler()     const { return m_defaultSampler; }
