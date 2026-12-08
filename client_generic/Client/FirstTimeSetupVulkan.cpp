@@ -1185,4 +1185,10 @@ void FirstTimeSetupVulkan_FeedMouseButton(uint32_t button, bool pressed)
         ImGui::GetIO().AddMouseButtonEvent(imguiBtn, pressed);
 }
 
+void FirstTimeSetupVulkan_FeedMouseWheel(float x, float y)
+{
+    if (!g_visible.load(std::memory_order_acquire)) return;
+    ImGui::GetIO().AddMouseWheelEvent(x, y);
+}
+
 #endif // !WIN32 && !MAC

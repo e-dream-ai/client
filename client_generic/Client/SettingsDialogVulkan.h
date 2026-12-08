@@ -24,5 +24,7 @@ bool SettingsDialogVulkan_FeedKey(uint32_t keysym, bool pressed, bool ctrl, bool
 
 void SettingsDialogVulkan_FeedMousePos(int x, int y);
 void SettingsDialogVulkan_FeedMouseButton(uint32_t button, bool pressed);
+/// Wheel steps, as ImGui counts them: one per notch, y > 0 up, x > 0 left.
+void SettingsDialogVulkan_FeedMouseWheel(float x, float y);
 
 #endif // !WIN32 && !MAC

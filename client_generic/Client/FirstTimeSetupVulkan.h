@@ -29,5 +29,7 @@ void FirstTimeSetupVulkan_FeedMousePos(int x, int y);
 
 /// Feed pointer button from Wayland callbacks (button: 272 = left BTN_LEFT, 273 = right).
 void FirstTimeSetupVulkan_FeedMouseButton(uint32_t button, bool pressed);
+/// Wheel steps, as ImGui counts them: one per notch, y > 0 up, x > 0 left.
+void FirstTimeSetupVulkan_FeedMouseWheel(float x, float y);
 
 #endif // !WIN32 && !MAC

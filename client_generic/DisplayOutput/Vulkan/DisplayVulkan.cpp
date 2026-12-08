@@ -1078,7 +1078,21 @@ void CDisplayVulkan::onPointerButton(void* data, wl_pointer*, uint32_t serial,
     SettingsDialogVulkan_FeedMouseButton(button, state == WL_POINTER_BUTTON_STATE_PRESSED);
 }
 
-void CDisplayVulkan::onPointerAxis(void*, wl_pointer*, uint32_t, uint32_t, wl_fixed_t) {}
+// The wheel, for scrolling in the dialogs (code review L13). Wayland gives the distance in
+// surface pixels, about 10 to a notch (15 degrees), positive down or right; ImGui counts
+// notches, positive up or left.
+void CDisplayVulkan::onPointerAxis(void* data, wl_pointer*, uint32_t, uint32_t axis,
+                                   wl_fixed_t value)
+{
+    auto* self = static_cast<CDisplayVulkan*>(data);
+    if (!self->m_bPointerInsideContent)
+        return;
+    const float steps = static_cast<float>(-wl_fixed_to_double(value) / 10.0);
+    const float x = (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) ? steps : 0.f;
+    const float y = (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) ? steps : 0.f;
+    FirstTimeSetupVulkan_FeedMouseWheel(x, y);
+    SettingsDialogVulkan_FeedMouseWheel(x, y);
+}
 
 #ifdef HAVE_LIBDECOR
 libdecor_resize_edge CDisplayVulkan::getWaylandResizeEdge(int32_t x, int32_t y) const
@@ -1999,6 +2013,16 @@ void CDisplayVulkan::checkEvents()
             const bool pressed = (xEvent.type == ButtonPress);
             FirstTimeSetupVulkan_FeedMouseButton(btn, pressed);
             SettingsDialogVulkan_FeedMouseButton(btn, pressed);
+            // Buttons 4 to 7 are the wheel, a press for each notch: up, down, left, right
+            // (code review L13).
+            if (pressed && xEvent.xbutton.button >= 4 && xEvent.xbutton.button <= 7)
+            {
+                const unsigned b = xEvent.xbutton.button;
+                const float x = (b == 6) ? 1.f : (b == 7) ? -1.f : 0.f;
+                const float y = (b == 4) ? 1.f : (b == 5) ? -1.f : 0.f;
+                FirstTimeSetupVulkan_FeedMouseWheel(x, y);
+                SettingsDialogVulkan_FeedMouseWheel(x, y);
+            }
         }
     }
 
