@@ -156,8 +156,18 @@ void CDisplayVulkan::onLibdecorConfigure(struct libdecor_frame* frame,
     enum libdecor_window_state windowState = LIBDECOR_WINDOW_STATE_NONE;
     if (libdecor_configuration_get_window_state(configuration, &windowState))
     {
-        self->m_bFullScreen =
-            (windowState & LIBDECOR_WINDOW_STATE_FULLSCREEN) != 0;
+        const bool fullscreen = (windowState & LIBDECOR_WINDOW_STATE_FULLSCREEN) != 0;
+        // The compositor can go fullscreen and back by itself (a shortcut, the window
+        // menu): keep the windowed size to return to (code review L10).
+        if (fullscreen && !self->m_bFullScreen)
+            self->rememberWindowedSize();
+        else if (!fullscreen && self->m_bFullScreen && !proposed)
+        {
+            self->restoreWindowedSize();
+            width = static_cast<int>(self->m_logicalWidth);
+            height = static_cast<int>(self->m_logicalHeight);
+        }
+        self->m_bFullScreen = fullscreen;
         self->m_bFloating =
             (windowState & (LIBDECOR_WINDOW_STATE_FULLSCREEN | LIBDECOR_WINDOW_STATE_MAXIMIZED |
                             LIBDECOR_WINDOW_STATE_TILED_LEFT | LIBDECOR_WINDOW_STATE_TILED_RIGHT |
@@ -523,9 +533,25 @@ void CDisplayVulkan::onXdgToplevelConfigure(void* data, xdg_toplevel*,
     g_Log->Info("CDisplayVulkan: onXdgToplevelConfigure %dx%d fullscreen=%d (want=%d)",
                 width, height, (int)compositorFullscreen, (int)self->m_bFullScreen);
 
-    // Ignore stale fullscreen configures after we've requested windowed mode
-    if (compositorFullscreen && !self->m_bFullScreen)
-        return;
+    const bool requestPending = self->m_bFullscreenRequestPending;
+    self->m_bFullscreenRequestPending = false;
+    if (compositorFullscreen != self->m_bFullScreen)
+    {
+        // Sent before the compositor saw our request to enter or leave fullscreen: stale.
+        if (requestPending)
+            return;
+        // The compositor entered or left fullscreen by itself, from a shortcut or the
+        // window menu (KDE, Sway). It used to be dropped as stale, so the window showed
+        // fullscreen while we kept the old size and thought it windowed (code review L9).
+        g_Log->Info("CDisplayVulkan: the compositor %s fullscreen",
+                    compositorFullscreen ? "entered" : "left");
+        if (compositorFullscreen)
+            self->rememberWindowedSize();
+        self->m_bFullScreen = compositorFullscreen;
+        // Leaving with 0x0 (the client picks): go back to the windowed size.
+        if (!compositorFullscreen && (width <= 0 || height <= 0))
+            self->restoreWindowedSize();
+    }
 
     self->m_bFloating = floating;
 
@@ -536,6 +562,24 @@ void CDisplayVulkan::onXdgToplevelConfigure(void* data, xdg_toplevel*,
             self->snapToPreservedAspect(width, height);
         self->setWaylandLogicalSize(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
     }
+}
+
+// Wayland: keeps the floating window's size on the way into fullscreen, and goes back to it
+// on the way out (code review L10). Leaving fullscreen used to always give 1280x720.
+void CDisplayVulkan::rememberWindowedSize()
+{
+    if (m_bFullScreen || !m_bFloating || m_logicalWidth == 0 || m_logicalHeight == 0)
+        return;
+    m_windowedWidth  = m_logicalWidth;
+    m_windowedHeight = m_logicalHeight;
+}
+
+void CDisplayVulkan::restoreWindowedSize()
+{
+    if (m_windowedWidth > 0 && m_windowedHeight > 0)
+        setWaylandLogicalSize(m_windowedWidth, m_windowedHeight);
+    else
+        setWaylandLogicalSize(1280, 720);  // it started fullscreen
 }
 
 // Preserve Aspect Ratio (#973): turns the size the compositor proposes for a
@@ -2013,6 +2057,10 @@ void CDisplayVulkan::checkEvents()
 
 void CDisplayVulkan::setFullScreen(bool enabled)
 {
+#ifdef HAVE_WAYLAND
+    if (m_bWayland && enabled)
+        rememberWindowedSize();
+#endif
     m_bFullScreen = enabled;
 
 #ifdef HAVE_WAYLAND
@@ -2028,7 +2076,7 @@ void CDisplayVulkan::setFullScreen(bool enabled)
             }
             else
             {
-                setWaylandLogicalSize(1280, 720);
+                restoreWindowedSize();
                 libdecor_frame_unset_fullscreen(m_pLibdecorFrame);
                 libdecor_state* state =
                     libdecor_state_new(static_cast<int>(m_logicalWidth),
@@ -2042,15 +2090,16 @@ void CDisplayVulkan::setFullScreen(bool enabled)
         }
 #endif
         if (!m_pXdgToplevel) return;
+        m_bFullscreenRequestPending = true;
         if (enabled)
         {
             xdg_toplevel_set_fullscreen(m_pXdgToplevel, nullptr);
         }
         else
         {
-            // Switch to a sensible windowed size; the compositor will send 0,0
+            // Back to the size it had before; the compositor will send 0,0
             // in the configure event (defers to client), so set it here.
-            setWaylandLogicalSize(1280, 720);
+            restoreWindowedSize();
             xdg_toplevel_unset_fullscreen(m_pXdgToplevel);
             // Re-assert server-side decorations — some compositors drop them during fullscreen
             if (m_pToplevelDecoration)
