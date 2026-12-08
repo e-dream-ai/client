@@ -13,6 +13,7 @@
 #include <cstring>
 #include <ctime>
 #include <fcntl.h>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iomanip>
@@ -137,9 +138,9 @@ bool PlatformUtils::IsInternetReachable()
 static std::string ReadBuildDataValue(const std::string& key)
 {
     // Try next to the executable first, then CWD
-    std::string exePath = PlatformUtils::GetAppPath();
-    auto pos = exePath.rfind('/');
-    std::string dir = (pos != std::string::npos) ? exePath.substr(0, pos + 1) : "./";
+    std::string dir = PlatformUtils::GetExeDir();
+    if (dir.empty())
+        dir = "./";
 
     std::ifstream f(dir + "BuildData.json");
     if (!f.is_open())
@@ -232,20 +233,19 @@ std::string PlatformUtils::GetPlatformName()
 // ---------------------------------------------------------------------------
 // App / working directory
 // ---------------------------------------------------------------------------
-std::string PlatformUtils::GetAppPath()
+std::string PlatformUtils::GetExeDir()
 {
-    char buf[4096] = {};
-    ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-    if (len > 0)
-        buf[len] = '\0';
-    return std::string(buf);
+    // In an AppImage this is inside the mounted image, beside the bundled files.
+    std::error_code error;
+    const std::string exe = std::filesystem::read_symlink("/proc/self/exe", error).string();
+    const size_t slash = exe.rfind('/');
+    return error || slash == std::string::npos ? std::string() : exe.substr(0, slash + 1);
 }
 
 std::string PlatformUtils::GetWorkingDir()
 {
-    std::string exe = GetAppPath();
-    auto pos = exe.rfind('/');
-    return (pos != std::string::npos) ? exe.substr(0, pos + 1) : "./";
+    const std::string dir = GetExeDir();
+    return dir.empty() ? "./" : dir;
 }
 
 // ---------------------------------------------------------------------------

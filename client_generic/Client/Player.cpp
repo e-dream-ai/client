@@ -348,6 +348,11 @@ void CPlayer::ProcessPendingCommands()
                 destroyClipAsync(std::move(m_nextClip));
                 m_nextClip = nullptr;
             }
+            // The next clip is gone, so no preload is in progress. Left set, the flag
+            // made IsPreloading() true for good: the dream froze on its last frame
+            // and the player paused and unpaused every frame (#1047).
+            m_PreloadingNextClip = false;
+            m_PreloadingDreamUUID.clear();
 
             bool initialized = command.resumeDreamUuid.empty()
                 ? SetPlaylist(command.uuid, false, std::move(command.preparedPlaylist))
@@ -1200,12 +1205,16 @@ bool CPlayer::Update(uint32_t displayUnit)
             if (!m_isTransitioning && !m_nextDreamDecision && !m_pendingSeekCrossfade &&
                 std::chrono::steady_clock::now() >= m_nextTransitionPreflight &&
                 shouldPrepareTransition(m_currentClip)) {
-                // If we should transition, but we are already prealoding a manual transition, then we have to pause
+                // A preload already in progress (a manual transition) comes first: wait
+                // for it. This used to pause the player, but the client loop unpaused it
+                // in the same frame, since it doesn't count preloading as buffering, so
+                // the player paused and unpaused every frame and each change pinged the
+                // server, ~240 times a second (#1047). The clip holds its last frame
+                // anyway.
                 if (IsPreloading()) {
-                    g_Log->Info("Force pausing as we are already preloading");
-                    SetPausedForBuffering(true);
-                    SetPaused(true);
+                    WaitForPreload();
                 } else {
+                    m_preloadWaitStart.reset();
                     // Get the next dream decision
                     g_Log->Info("Update will preflight");
                     Base::CStepTimer preflightTimer("player preflight + prepare transition");
@@ -3032,6 +3041,12 @@ void CPlayer::ApplyPreparedPreload(
         m_nextDreamDecision->dream->uuid != dream->uuid)
     {
         g_Log->Info("Discarding stale prepared preload result");
+        // This fetch was the preload in progress: it's over (#1047).
+        if (dream && !m_nextClip && m_PreloadingDreamUUID == dream->uuid)
+        {
+            m_PreloadingNextClip = false;
+            m_PreloadingDreamUUID.clear();
+        }
         return;
     }
 
@@ -3122,6 +3137,28 @@ bool CPlayer::IsAnyClipBuffering() const {
     }*/
     
     return false;
+}
+
+void CPlayer::WaitForPreload()
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (!m_preloadWaitStart || m_preloadWaitUuid != m_PreloadingDreamUUID) {
+        m_preloadWaitStart = now;
+        m_preloadWaitUuid = m_PreloadingDreamUUID;
+        g_Log->Info("Waiting for the preload of %s before the next transition",
+                    m_PreloadingDreamUUID.c_str());
+        return;
+    }
+    // A preload with no clip is a video link being fetched, and network calls give
+    // up well within this. Past it, nothing is coming: carry on without it rather
+    // than hold the last frame for good (#1047).
+    if (!m_nextClip && now - *m_preloadWaitStart >= kPreloadWithoutClipTimeout) {
+        g_Log->Warning("The preload of %s never produced a clip; moving on without it",
+                       m_PreloadingDreamUUID.c_str());
+        m_PreloadingNextClip = false;
+        m_PreloadingDreamUUID.clear();
+        m_preloadWaitStart.reset();
+    }
 }
 
 bool CPlayer::IsPreloading() const {

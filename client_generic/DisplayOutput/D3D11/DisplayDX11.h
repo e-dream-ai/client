@@ -6,6 +6,7 @@
 #include <wrl/client.h>
 #include <dxgi.h>
 #include <functional>
+#include <string>
 
 #ifdef WIN32
 #include <Windows.h>
@@ -75,6 +76,18 @@ private:
     bool m_bMenuRenderInProgress;
     int m_sizeMoveNested = 0;
     bool m_deviceLost = false;
+
+    // Test screenshots: with INFINIDREAM_TEST_SCREENSHOT_DIR set, about once a second the
+    // back buffer is copied to a staging texture just before Present, mapped a frame or more
+    // later, and written there as <unix time>.ppm, for the mock-server tests.
+    std::string m_screenshotDir;
+    ComPtr<ID3D11Texture2D> m_screenshotStaging;
+    ID3D11Device* m_screenshotDevice = nullptr; // The device the staging texture belongs to
+    bool m_screenshotPending = false;           // The staging texture holds an unsaved copy
+    double m_screenshotTime = 0.0;              // Wall-clock time of the pending copy
+    ULONGLONG m_nextScreenshotTick = 0;
+    void RecordScreenshot();
+    void SaveScreenshot();
 
 
     // Optional target monitor placement for fullscreen windows.
