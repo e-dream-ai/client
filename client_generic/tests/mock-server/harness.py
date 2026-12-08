@@ -460,6 +460,10 @@ class Run:
                "INFINIDREAM_API_KEY": API_KEY, "INFINIDREAM_HEARTBEAT_SECONDS": "1",
                **SANITIZER_OPTIONS.get(self.sanitizer, {})}
         env.pop("INFINIDREAM_TEST_SESSION", None)
+        if sys.platform == "darwin":
+            # Metal API validation, as Xcode's Run turns on: a misused Metal call stops the
+            # client with a "failed assertion" message, which fails the test as a crash.
+            env["MTL_DEBUG_LAYER"] = "1"
         if self.session:
             env["INFINIDREAM_TEST_SESSION"] = self.session
         if self.shared_dir:
