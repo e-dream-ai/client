@@ -6,6 +6,7 @@
 #include "PlatformUtils.h"
 #include "PlatformUtils_Internal.h"
 #include "Player.h"
+#include "DialogFontsLinux.h"
 #include "DialogImageLinux.h"
 #include "Settings.h"
 #include "storage.h"
@@ -299,56 +300,21 @@ static void ShowAuthWarning(const AuthDialogContent& content)
 
 // --- Font loading ------------------------------------------------------------
 
-static std::string FindSystemFont(const char* name)
-{
-    // Search common Linux font directories in order of likelihood.
-    static const char* kDirs[] = {
-        "/usr/share/fonts/TTF/",
-        "/usr/share/fonts/truetype/",
-        "/usr/share/fonts/noto/",
-        "/usr/share/fonts/truetype/noto/",
-        "/usr/share/fonts/truetype/freefont/",
-        "/usr/share/fonts/truetype/liberation/",
-        nullptr,
-    };
-    for (int i = 0; kDirs[i]; ++i)
-    {
-        std::string path = kDirs[i];
-        path += name;
-        if (FILE* f = std::fopen(path.c_str(), "rb")) { std::fclose(f); return path; }
-    }
-    return {};
-}
-
 static void LoadWizardFonts()
 {
     if (g_fontsLoaded.load(std::memory_order_acquire)) return;
 
     ImGuiIO& io = ImGui::GetIO();
 
-    // Try Noto Sans (common on modern Linux), then fall back to other sans-serif fonts.
-    static const char* kCandidates[] = {
-        "NotoSans-Regular.ttf",
-        "NotoSans[wdth,wght].ttf",
-        "DejaVuSans.ttf",
-        "LiberationSans-Regular.ttf",
-        "FreeSans.ttf",
-        nullptr,
-    };
-    static const char* kBoldCandidates[] = {
-        "NotoSans-Bold.ttf",
-        "NotoSans[wdth,wght].ttf",
-        "DejaVuSans-Bold.ttf",
-        "LiberationSans-Bold.ttf",
-        "FreeSansBold.ttf",
-        nullptr,
-    };
-
-    std::string regular, bold;
-    for (int i = 0; kCandidates[i] && regular.empty(); ++i)
-        regular = FindSystemFont(kCandidates[i]);
-    for (int i = 0; kBoldCandidates[i] && bold.empty(); ++i)
-        bold = FindSystemFont(kBoldCandidates[i]);
+    // Noto Sans (common on modern Linux), then other sans-serif fonts, then the bundled Lato.
+    std::string regular = FindDialogFont({"NotoSans-Regular.ttf", "NotoSans[wdth,wght].ttf",
+                                          "NotoSans[wght].ttf", "DejaVuSans.ttf",
+                                          "LiberationSans-Regular.ttf", "FreeSans.ttf"});
+    if (regular.empty())
+        regular = BundledDialogFont();
+    const std::string bold = FindDialogFont({"NotoSans-Bold.ttf", "NotoSans[wdth,wght].ttf",
+                                             "NotoSans[wght].ttf", "DejaVuSans-Bold.ttf",
+                                             "LiberationSans-Bold.ttf", "FreeSansBold.ttf"});
 
     ImFontConfig cfg;
     cfg.OversampleH = 2;
