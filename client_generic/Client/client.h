@@ -90,7 +90,7 @@ inline bool IsSafeWebUrl(std::string_view _url)
 }
 
 // Flag to cancel the shutdown watchdog when restarting (e.g., after wizard)
-static std::atomic<bool> s_shutdownCancelled{false};
+inline std::atomic<bool> s_shutdownCancelled{false};
 
 // Ends the process at once, for the shutdown watchdog and the offline fast exit.
 // On Windows, _exit() takes the CRT's exit lock. If the main thread has already
