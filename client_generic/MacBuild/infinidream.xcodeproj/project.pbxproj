@@ -321,10 +321,6 @@
 		F07071D72C0E05DA008219A4 /* libboost_log.a in Frameworks */ = {isa = PBXBuildFile; fileRef = F07071CF2C0E052A008219A4 /* libboost_log.a */; };
 		F07071D82C0E05DA008219A4 /* libboost_thread.a in Frameworks */ = {isa = PBXBuildFile; fileRef = F07071D32C0E052B008219A4 /* libboost_thread.a */; };
 		F082D4412CBD5CA4001934FB /* Bugsnag in Frameworks */ = {isa = PBXBuildFile; productRef = F0351BE92CB5BB4F0055091F /* Bugsnag */; };
-		F0917E092E32764C000DBED8 /* ESAppDelegate.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0917E082E32764C000DBED8 /* ESAppDelegate.mm */; };
-		F0917E0A2E32764C000DBED8 /* ESAppDelegate.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0917E082E32764C000DBED8 /* ESAppDelegate.mm */; };
-		F0917E0B2E32764C000DBED8 /* ESAppDelegate.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0917E082E32764C000DBED8 /* ESAppDelegate.mm */; };
-		F0917E0C2E32764C000DBED8 /* ESAppDelegate.mm in Sources */ = {isa = PBXBuildFile; fileRef = F0917E082E32764C000DBED8 /* ESAppDelegate.mm */; };
 		F09BCEBC2DF33CBB00EA1BD3 /* Screensaver-Stage-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = F0C100852C1372F0007FA505 /* Screensaver-Stage-Info.plist */; };
 		F09BCEBD2DF33CCE00EA1BD3 /* Screensaver-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 218878D10EC6CD7E001ABD2E /* Screensaver-Info.plist */; };
 		F09CFF602E71D80100054936 /* ScreensaverInstaller.mm in Sources */ = {isa = PBXBuildFile; fileRef = F09CFF5F2E71D80100054936 /* ScreensaverInstaller.mm */; };
@@ -941,8 +937,6 @@
 		F07071D12C0E052A008219A4 /* libboost_filesystem.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libboost_filesystem.a; path = "../../cache/univ-osx/lib/libboost_filesystem.a"; sourceTree = "<group>"; };
 		F07071D32C0E052B008219A4 /* libboost_thread.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libboost_thread.a; path = "../../cache/univ-osx/lib/libboost_thread.a"; sourceTree = "<group>"; };
 		F08A7DC42CD507BC00D43977 /* NetworkConfig.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NetworkConfig.h; sourceTree = "<group>"; };
-		F0917E072E32764C000DBED8 /* ESAppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ESAppDelegate.h; sourceTree = "<group>"; };
-		F0917E082E32764C000DBED8 /* ESAppDelegate.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = ESAppDelegate.mm; sourceTree = "<group>"; };
 		F09CFF5E2E71D80100054936 /* ScreensaverInstaller.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ScreensaverInstaller.h; sourceTree = "<group>"; };
 		F09CFF5F2E71D80100054936 /* ScreensaverInstaller.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = ScreensaverInstaller.mm; sourceTree = "<group>"; };
 		F0B66ADB2E02DB8200751811 /* CodeStepViewController.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = CodeStepViewController.mm; sourceTree = "<group>"; };
@@ -1340,8 +1334,6 @@
 				1270D0EA2B28960500E1DCE3 /* PlatformUtils.h */,
 				1270D0EE2B28975400E1DCE3 /* PlatformUtils_Mac.mm */,
 				F02C15182E0194CA00BFFFF4 /* First startup */,
-				F0917E072E32764C000DBED8 /* ESAppDelegate.h */,
-				F0917E082E32764C000DBED8 /* ESAppDelegate.mm */,
 				F0F4CE4B2E785E6F00C1F6AA /* ScreensaverHelper.swift */,
 				F0F4CE4E2E785E7100C1F6AA /* infinidream App Prod-Bridging-Header.h */,
 			);
@@ -2101,7 +2093,6 @@
 				2160FAD70F30F45100B2C27A /* Shader.cpp in Sources */,
 				2160FAD80F30F45100B2C27A /* Texture.cpp in Sources */,
 				F01CCF192C3D5E9D004E6DE9 /* CacheManager.cpp in Sources */,
-				F0917E0A2E32764C000DBED8 /* ESAppDelegate.mm in Sources */,
 				2160FAD90F30F45100B2C27A /* TextureFlat.cpp in Sources */,
 				467230C62AC18FDB00017C51 /* FontMetal.mm in Sources */,
 				F0141BB22C6BBB9D00DBA60E /* PlaylistManager.cpp in Sources */,
@@ -2163,7 +2154,6 @@
 				218878FE0EC6CDE2001ABD2E /* Rect.cpp in Sources */,
 				46ED5CB12AF5326A00AF8F45 /* MetalShaders.metal in Sources */,
 				467230B72AC17A9E00017C51 /* ESMetalView.m in Sources */,
-				F0917E0B2E32764C000DBED8 /* ESAppDelegate.mm in Sources */,
 				2135DA530EC7479A005E246D /* ESScreensaverView.mm in Sources */,
 				2135DA550EC74853005E246D /* ESScreensaver.cpp in Sources */,
 				A1BEE5700000000000000011 /* sio_beast.cpp in Sources */,
@@ -2225,7 +2215,6 @@
 				F0C1003C2C1372EF007FA505 /* Rect.cpp in Sources */,
 				F0C1003D2C1372EF007FA505 /* MetalShaders.metal in Sources */,
 				F0C1003E2C1372EF007FA505 /* ESMetalView.m in Sources */,
-				F0917E0C2E32764C000DBED8 /* ESAppDelegate.mm in Sources */,
 				F0C100402C1372EF007FA505 /* ESScreensaverView.mm in Sources */,
 				F0C100412C1372EF007FA505 /* ESScreensaver.cpp in Sources */,
 				A1BEE5700000000000000012 /* sio_beast.cpp in Sources */,
@@ -2291,7 +2280,6 @@
 				F0E9CE642C136B0500C4D694 /* Shader.cpp in Sources */,
 				F0E9CE652C136B0500C4D694 /* Texture.cpp in Sources */,
 				F01CCF172C3D5E9D004E6DE9 /* CacheManager.cpp in Sources */,
-				F0917E092E32764C000DBED8 /* ESAppDelegate.mm in Sources */,
 				F0E9CE682C136B0500C4D694 /* TextureFlat.cpp in Sources */,
 				F0E9CE6A2C136B0500C4D694 /* FontMetal.mm in Sources */,
 				F0141BB02C6BBB9D00DBA60E /* PlaylistManager.cpp in Sources */,

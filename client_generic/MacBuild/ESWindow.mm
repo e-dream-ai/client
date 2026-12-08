@@ -1,7 +1,6 @@
 #import <IOKit/IOMapTypes.h>
 #import <IOKit/pwr_mgt/IOPMLib.h>
 #import "ESWindow.h"
-#import "ESAppDelegate.h"
 #import "ESScreensaver.h"
 #import "FirstTimeSetupManager.h"
 #import "clientversion.h"
