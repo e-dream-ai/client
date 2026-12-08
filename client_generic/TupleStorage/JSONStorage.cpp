@@ -5,6 +5,7 @@
 //  Created by Tibor Hencz on 12.12.2023.
 //
 
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <iostream>
@@ -37,16 +38,24 @@ bool JSONStorage::Initialise(std::string_view _sRoot,
         }
         catch (const std::exception& e)
         {
-            file.seekg(0, std::ios::beg);
-            std::stringstream buffer;
-            buffer << file.rdbuf();
-            auto fileStr = buffer.str();
-            std::string str = "Exception during parsing config: ";
-            str += e.what();
-            str += " contents: ";
-            str += fileStr;
-            //ContentDownloader::Shepherd::addMessageText(str.data(), 180);
-            g_Log->Error("%s", str.c_str());
+            // Not the contents: they hold the login (sealed_session, refresh_token,
+            // api_key), and users send this log to support.
+            file.close();
+            std::error_code ec;
+            const auto size = std::filesystem::file_size(m_ConfigPath, ec);
+            g_Log->Error("Can't parse %s (%llu bytes): %s", m_ConfigPath.c_str(),
+                         ec ? 0ULL : static_cast<unsigned long long>(size), e.what());
+            // The next Commit() writes defaults over it, so keep the broken file.
+            m_JSON = json::object();
+            if (!_bReadOnly)
+            {
+                const std::string kept = m_ConfigPath + ".corrupt";
+                std::filesystem::rename(m_ConfigPath, kept, ec);
+                if (ec)
+                    g_Log->Error("Couldn't keep it as %s: %s", kept.c_str(), ec.message().c_str());
+                else
+                    g_Log->Error("Kept it as %s; starting from default settings", kept.c_str());
+            }
         }
     }
     m_bReadOnly = _bReadOnly;
