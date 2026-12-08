@@ -1195,6 +1195,15 @@ class CElectricSheep
 
     void SetIsFullScreen(bool _bFullScreen) { m_bFullScreen = _bFullScreen; }
 
+    // Starts the idle cursor's 5 s from now, as a mouse move would. For a change to
+    // fullscreen, so the cursor hides 5 s later even if the mouse isn't touched.
+    void RestartCursorIdleTimer()
+    {
+        m_LastMouseMoveMs.store(SteadyNowMs());
+        if (m_HideCursorDispatch && !m_HideCursorArmed.exchange(true))
+            m_HideCursorDispatch->DispatchAfter(kCursorIdleMs / 1000);
+    }
+
     bool Run()
     {
         while (true)
@@ -2723,6 +2732,7 @@ class CElectricSheep
                     return ExecuteCommand(CLIENT_COMMAND_BRIGHTNESS_DOWN);
                 case DisplayOutput::CKeyEvent::KEY_F:
                     g_Player().Display()->ToggleFullscreen();
+                    RestartCursorIdleTimer();
                     return true;
                 //    All other keys needs to be ignored, they are handled somewhere
                 // else...
