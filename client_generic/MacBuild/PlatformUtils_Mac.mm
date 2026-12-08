@@ -183,14 +183,13 @@ void PlatformUtils::DispatchOnMainThread(std::function<void()> _func)
 }
 
 std::string PlatformUtils::GetAppPath() {
-    CFURLRef bundleURL = CFBundleCopyBundleURL(CFBundleGetMainBundle());
-    CFStringRef cfPath = CFURLCopyFileSystemPath(bundleURL, kCFURLPOSIXPathStyle);
-    std::string path(CFStringGetCStringPtr(cfPath, kCFStringEncodingUTF8));
-    
-    CFRelease(cfPath);
-    CFRelease(bundleURL);
-    
-    return path;
+    // fileSystemRepresentation always gives the bytes. CFStringGetCStringPtr, used before,
+    // may return NULL (for example, for a path that isn't ASCII), and std::string(NULL)
+    // crashes (code review M7).
+    @autoreleasepool {
+        const char* path = NSBundle.mainBundle.bundleURL.fileSystemRepresentation;
+        return path ? std::string(path) : std::string();
+    }
 }
 
 
