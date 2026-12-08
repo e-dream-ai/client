@@ -49,7 +49,9 @@ static CFC::Move g_contentMove;
 {
     if (!okButton.isEnabled)
         return;
-    if (m_checkingLogin || m_confirming)
+    // Not while a sign-in request runs: its reply shows its result, or an alert, on this
+    // sheet, which would be gone (code review M10).
+    if (m_checkingLogin || m_confirming || m_authBusy)
         return;
 
     // Nothing changed: OK just closes, as Cancel does.
@@ -452,7 +454,8 @@ static NSString* StoredContentFolder()
 // Closes without saving. The dialog reloads the saved settings when it opens again.
 - (IBAction)cancel:(id)__unused sender
 {
-    if (!cancelButton.isEnabled || m_confirming)
+    // Escape comes here too. Not while a sign-in request runs, as in ok:.
+    if (!cancelButton.isEnabled || m_confirming || m_authBusy)
         return;
     [NSApp endSheet:self.window returnCode:m_loginWasSuccessful];
 }
@@ -1130,9 +1133,12 @@ static NSString* StoredContentFolder()
                     self->m_sentCode = false;
                     self->m_loginWasSuccessful = true;
 
-                    // Check if the email has changed from the previous login
+                    // Check if the email has changed from the previous login. Email
+                    // addresses aren't case-sensitive (code review M12).
                     if (self->m_previousLoginEmail &&
-                        ![self->m_previousLoginEmail isEqualToString:self->emailTextField.stringValue]) {
+                        [self->m_previousLoginEmail caseInsensitiveCompare:
+                                                        self->emailTextField.stringValue] !=
+                            NSOrderedSame) {
                         [self showRestartMessageAndRelaunch];
                     }
 

@@ -16,6 +16,8 @@ server over HTTP:
 - POST /control/release answers every API request held by --stall now, and stops holding more.
 - POST /control/stall?path=PATH&seconds=N holds requests for PATH from now on, as --stall does,
   in place of any earlier stall.
+- POST /control/drop-sockets?seconds=N closes the client's socket and refuses socket
+  connections (503) for N seconds, as a server that restarts.
 
 --stall PATH=SECONDS holds every API request for PATH (or whose path starts with PATH, if it
 ends in *) for SECONDS before answering it (0: until /control/release), like a server or link that has stopped responding.
@@ -242,12 +244,15 @@ def ok(data):
 class MockServer:
     def __init__(self, media_dir, dreams, event_log, port, media_rate=0, default_playlist=PLAYLIST_UUID,
                  transition_time=2, quota=QUOTA_BYTES, stalls=None, unknown_playlist=False,
-                 sessions=False, refresh_delay=0.0, malformed=(), hostile_links=None):
+                 sessions=False, refresh_delay=0.0, malformed=(), hostile_links=None,
+                 refresh_unavailable=0):
         self.hostile_links = dict(hostile_links or {})  # Dream uuid -> what to send as its link.
         self.malformed = set(malformed)  # API paths answered with MALFORMED_BODY.
         # Session name -> whether it has ended, and whether it has been refreshed (once only).
         self.sessions = {FIRST_SESSION: {"ended": False, "refreshed": False}} if sessions else None
         self.refresh_delay = refresh_delay
+        # How many more session refreshes to answer 503, as a server that's down.
+        self.refresh_unavailable = refresh_unavailable
         self.rotate_next = False
         self.clear_cookie_next = False
         self.stalls = dict(stalls or {})  # API path (a prefix if it ends in *) -> seconds to hold; 0 until released.
@@ -264,6 +269,7 @@ class MockServer:
         self.event_log = event_log
         self.port = port
         self.sockets = set()
+        self.refuse_sockets_until = 0.0  # Socket connections are refused until then (/control/drop-sockets).
         self.media_rate = media_rate  # Bytes a second across all downloads; 0 means no limit.
         self.next_send = 0.0
 
@@ -338,6 +344,10 @@ class MockServer:
         if self.sessions is None:
             return await self.unhandled(request)
         session = request.cookies.get(SESSION_COOKIE)
+        if self.refresh_unavailable > 0:
+            self.refresh_unavailable -= 1
+            self.log("refresh_unavailable", session=session)
+            return web.json_response({"success": False, "message": "Service unavailable"}, status=503)
         state = self.sessions.get(session)
         if state is None or state["refreshed"]:
             # A refresh token works once: a second refresh of the same session is refused.
@@ -472,6 +482,9 @@ class MockServer:
 
     async def socket_io(self, request):
         """Engine.IO v4 over WebSocket, with just the packets the client uses."""
+        if time.time() < self.refuse_sockets_until:
+            self.log("ws_refused")
+            return web.Response(status=503, text="down")
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         self.log("ws_open", query=request.query_string,
@@ -527,6 +540,16 @@ class MockServer:
         self.log("control_emit", frame=frame, sockets=len(self.sockets))
         return web.json_response({"sockets": len(self.sockets)})
 
+    async def control_drop_sockets(self, request):
+        """Closes every socket and refuses new ones for ?seconds=, as a server restarting."""
+        seconds = float(request.query["seconds"])
+        self.refuse_sockets_until = time.time() + seconds
+        dropped = len(self.sockets)
+        for ws in list(self.sockets):
+            await ws.close()
+        self.log("drop_sockets", seconds=seconds, sockets=dropped)
+        return web.json_response({"sockets": dropped})
+
     async def control_media_rate(self, request):
         self.media_rate = int(request.query["bytes_per_second"])
         self.next_send = 0.0
@@ -557,6 +580,7 @@ class MockServer:
             web.post("/control/send/{event}", self.control_send),
             web.post("/control/emit", self.control_emit),
             web.post("/control/media-rate", self.control_media_rate),
+            web.post("/control/drop-sockets", self.control_drop_sockets),
             web.post("/control/release", self.control_release),
             web.post("/control/stall", self.control_stall),
             web.post("/api/v2/auth/refresh", self.refresh),
@@ -603,6 +627,9 @@ def main():
                         help=f"also serve {UNKNOWN_PLAYLIST}, whose dreams have no records")
     parser.add_argument("--sessions", action="store_true",
                         help=f"check logins: the client starts with the session {FIRST_SESSION}")
+    parser.add_argument("--refresh-unavailable", type=int, default=0, metavar="N",
+                        help="with --sessions, answer the first N session refreshes with 503, "
+                        "so the client starts offline and retries")
     parser.add_argument("--refresh-delay", type=float, default=0,
                         help="with --sessions, how long each session refresh takes, in seconds")
     parser.add_argument("--frontend-url", default="",
@@ -628,7 +655,8 @@ def main():
                             args.default_playlist or args.playlist or PLAYLIST_UUID,
                             args.transition_time, args.quota, stalls, args.unknown_playlist,
                             args.sessions, args.refresh_delay, args.malformed,
-                            dict(link.split("=", 1) for link in args.hostile_link))
+                            dict(link.split("=", 1) for link in args.hostile_link),
+                            args.refresh_unavailable)
         web.run_app(server.app(), host="127.0.0.1", port=args.port, print=None)
 
 

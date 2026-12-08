@@ -9,7 +9,7 @@
     "boost-thread",
     "boost-beast",
     "openssl",
-    "curl",
+    { "name": "curl", "platform": "!osx" },
     "libpng",
     { "name": "directxtk12", "platform": "windows" },
     {
