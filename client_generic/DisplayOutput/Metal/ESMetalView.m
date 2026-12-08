@@ -78,12 +78,13 @@
     CAMetalLayer* metalLayer = (CAMetalLayer*)self.layer.sublayers[0];
     metalLayer.bounds = self.layer.bounds;
     metalLayer.frame = self.bounds;
-    id<CAMetalDrawable> drawable = [metalLayer nextDrawable];
-    if (drawable)
-    {
-        _currentDrawable = drawable;
-    }
+    // Only for this frame, as MTKView does. Kept until the next one, a nil from nextDrawable
+    // left last frame's drawable in place, and the renderer presented it again instead of
+    // skipping the frame. Holding it also left one drawable fewer in the layer's pool of
+    // three, which made a nil more likely (code review M6).
+    _currentDrawable = [metalLayer nextDrawable];
     [self.delegate drawInMetalView:self];
+    _currentDrawable = nil;
 }
 
 - (void)drawLayer:(CALayer*)layer inContext:(CGContextRef)ctx
