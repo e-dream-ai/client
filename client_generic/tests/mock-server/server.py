@@ -242,12 +242,15 @@ def ok(data):
 class MockServer:
     def __init__(self, media_dir, dreams, event_log, port, media_rate=0, default_playlist=PLAYLIST_UUID,
                  transition_time=2, quota=QUOTA_BYTES, stalls=None, unknown_playlist=False,
-                 sessions=False, refresh_delay=0.0, malformed=(), hostile_links=None):
+                 sessions=False, refresh_delay=0.0, malformed=(), hostile_links=None,
+                 refresh_unavailable=0):
         self.hostile_links = dict(hostile_links or {})  # Dream uuid -> what to send as its link.
         self.malformed = set(malformed)  # API paths answered with MALFORMED_BODY.
         # Session name -> whether it has ended, and whether it has been refreshed (once only).
         self.sessions = {FIRST_SESSION: {"ended": False, "refreshed": False}} if sessions else None
         self.refresh_delay = refresh_delay
+        # How many more session refreshes to answer 503, as a server that's down.
+        self.refresh_unavailable = refresh_unavailable
         self.rotate_next = False
         self.clear_cookie_next = False
         self.stalls = dict(stalls or {})  # API path (a prefix if it ends in *) -> seconds to hold; 0 until released.
@@ -338,6 +341,10 @@ class MockServer:
         if self.sessions is None:
             return await self.unhandled(request)
         session = request.cookies.get(SESSION_COOKIE)
+        if self.refresh_unavailable > 0:
+            self.refresh_unavailable -= 1
+            self.log("refresh_unavailable", session=session)
+            return web.json_response({"success": False, "message": "Service unavailable"}, status=503)
         state = self.sessions.get(session)
         if state is None or state["refreshed"]:
             # A refresh token works once: a second refresh of the same session is refused.
@@ -603,6 +610,9 @@ def main():
                         help=f"also serve {UNKNOWN_PLAYLIST}, whose dreams have no records")
     parser.add_argument("--sessions", action="store_true",
                         help=f"check logins: the client starts with the session {FIRST_SESSION}")
+    parser.add_argument("--refresh-unavailable", type=int, default=0, metavar="N",
+                        help="with --sessions, answer the first N session refreshes with 503, "
+                        "so the client starts offline and retries")
     parser.add_argument("--refresh-delay", type=float, default=0,
                         help="with --sessions, how long each session refresh takes, in seconds")
     parser.add_argument("--frontend-url", default="",
@@ -628,7 +638,8 @@ def main():
                             args.default_playlist or args.playlist or PLAYLIST_UUID,
                             args.transition_time, args.quota, stalls, args.unknown_playlist,
                             args.sessions, args.refresh_delay, args.malformed,
-                            dict(link.split("=", 1) for link in args.hostile_link))
+                            dict(link.split("=", 1) for link in args.hostile_link),
+                            args.refresh_unavailable)
         web.run_app(server.app(), host="127.0.0.1", port=args.port, print=None)
 
 
