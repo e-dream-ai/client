@@ -8,6 +8,7 @@
 #include "PlatformUtils.h"
 #include "PlatformUtils_Internal.h"
 #include "Player.h"
+#include "DialogFontsLinux.h"
 #include "DialogImageLinux.h"
 #include "ServerConfig.h"
 #include "Settings.h"
@@ -169,50 +170,20 @@ int  g_cacheSizeGb        = 10;
 // Font loading
 // ---------------------------------------------------------------------------
 
-static std::string FindSystemFont(const char* name)
-{
-    static const char* const kDirs[] = {
-        "/usr/share/fonts/TTF/",
-        "/usr/share/fonts/truetype/",
-        "/usr/share/fonts/noto/",
-        "/usr/share/fonts/truetype/noto/",
-        "/usr/share/fonts/truetype/liberation/",
-        "/usr/share/fonts/truetype/dejavu/",
-        "/usr/share/fonts/",
-        nullptr,
-    };
-    for (int i = 0; kDirs[i]; ++i)
-    {
-        std::string path = std::string(kDirs[i]) + name;
-        if (FILE* f = fopen(path.c_str(), "rb"))
-        {
-            fclose(f);
-            return path;
-        }
-    }
-    return {};
-}
-
 static void LoadDialogFonts()
 {
     if (g_fontsLoaded.load(std::memory_order_acquire)) return;
 
     ImGuiIO& io = ImGui::GetIO();
 
-    static const char* const kRegular[] = {
-        "NotoSans-Regular.ttf", "NotoSans[wdth,wght].ttf",
-        "LiberationSans-Regular.ttf", "DejaVuSans.ttf", nullptr,
-    };
-    static const char* const kBold[] = {
-        "NotoSans-Bold.ttf", "NotoSans[wdth,wght].ttf",
-        "LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf", nullptr,
-    };
-
-    std::string regular, bold;
-    for (int i = 0; kRegular[i] && regular.empty(); ++i)
-        regular = FindSystemFont(kRegular[i]);
-    for (int i = 0; kBold[i] && bold.empty(); ++i)
-        bold = FindSystemFont(kBold[i]);
+    std::string regular = FindDialogFont({"NotoSans-Regular.ttf", "NotoSans[wdth,wght].ttf",
+                                          "NotoSans[wght].ttf", "LiberationSans-Regular.ttf",
+                                          "DejaVuSans.ttf"});
+    if (regular.empty())
+        regular = BundledDialogFont();
+    const std::string bold = FindDialogFont({"NotoSans-Bold.ttf", "NotoSans[wdth,wght].ttf",
+                                             "NotoSans[wght].ttf", "LiberationSans-Bold.ttf",
+                                             "DejaVuSans-Bold.ttf"});
 
     ImFontConfig cfg;
     cfg.OversampleH = 2;
