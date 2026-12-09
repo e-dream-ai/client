@@ -1413,7 +1413,6 @@ void CRendererVulkan::Apply()
 void CRendererVulkan::recreateSwapchain()
 {
     vkDeviceWaitIdle(m_device);
-    destroyPresentSemaphores();
 
     // Destroy framebuffers
     for (auto fb : m_framebuffers)
@@ -1431,6 +1430,10 @@ void CRendererVulkan::recreateSwapchain()
         vkDestroySwapchainKHR(m_device, m_swapchain, nullptr);
         m_swapchain = VK_NULL_HANDLE;
     }
+    // Only now the semaphores its presents wait on: vkDeviceWaitIdle covers the queues, not
+    // the presentation engine, which may still be using one until the swapchain is gone
+    // (code review L20).
+    destroyPresentSemaphores();
 
     // Use current display size
     uint32_t w = m_spDisplay->Width();
@@ -1461,7 +1464,13 @@ void CRendererVulkan::recreateSwapchain()
     // loops forever.
     m_spDisplay->SyncSize(m_swapExtent.width, m_swapExtent.height);
 
-    createFramebuffers();
+    // Without framebuffers BeginFrame would begin a render pass on a null one: mark the
+    // extent empty, so BeginFrame tries again next frame (code review L20).
+    if (!createFramebuffers()) {
+        g_Log->Error("CRendererVulkan: failed to recreate framebuffers");
+        m_swapExtent = {0, 0};
+        return;
+    }
 }
 
 // BeginFrame
