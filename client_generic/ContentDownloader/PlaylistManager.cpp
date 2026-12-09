@@ -795,9 +795,14 @@ std::optional<PlaylistManager::NextDreamDecision> PlaylistManager::preflightNext
         }
     }
     else if (m_playbackMode == PlaybackMode::Shuffle && m_started) {
-        // Shuffle mode: random selection from unplayed dreams
+        // Shuffle mode: random selection from unplayed dreams. Never the one playing now
+        // (unless it's the only one): right after a playlist change it isn't in the history
+        // yet, and picking it made next crossfade the dream into itself.
+        const bool skipCurrent = m_playlist.size() > 1;
         std::vector<size_t> unplayedPositions;
         for (size_t i = 0; i < m_playlist.size(); i++) {
+            if (skipCurrent && i == m_currentPosition)
+                continue;
             if (!isDreamPlayed(m_playlist[i].uuid)) {
                 // If canStream is false, only consider cached dreams
                 if (!canStream && !m_cacheManager.hasDiskCachedItem(m_playlist[i].uuid)) {
@@ -812,6 +817,8 @@ std::optional<PlaylistManager::NextDreamDecision> PlaylistManager::preflightNext
             g_Log->Info("Preflight : Shuffle mode - all dreams played, resetting history");
             const_cast<PlaylistManager*>(this)->resetPlayHistory();
             for (size_t i = 0; i < m_playlist.size(); i++) {
+                if (skipCurrent && i == m_currentPosition)
+                    continue;
                 // If canStream is false, only consider cached dreams
                 if (!canStream && !m_cacheManager.hasDiskCachedItem(m_playlist[i].uuid)) {
                     continue;
