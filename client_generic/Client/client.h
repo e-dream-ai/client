@@ -260,7 +260,6 @@ class CElectricSheep
         int gpuUsage = -1;
         int numCores = 1;
         float gpuFrameTimeMs = -1.0f;
-        float gpuUtilization = 0.0f;
         size_t cachedDreamCount = 0;
         double cacheSizeGB = 0.0;
         bool cachePrimed = false;
@@ -753,8 +752,6 @@ class CElectricSheep
         m_RuntimeDiagnostics.numCores = m_CpuUsage.GetNumCores();
         m_RuntimeDiagnostics.gpuFrameTimeMs =
             g_Player().Renderer()->GetGPUFrameTimeMs();
-        m_RuntimeDiagnostics.gpuUtilization =
-            g_Player().Renderer()->GetGPUUtilization();
         m_RuntimeDiagnostics.nextFastUpdateTime = now + 0.5;
     }
 
@@ -2202,10 +2199,10 @@ class CElectricSheep
                     EDreamClient::SetCPUUsage(m_RuntimeDiagnostics.cpuUsageES);
                 }
                 
-                // Update GPU usage display (Metal frame time + system GPU %)
+                // GPU line: our GPU frame time, then the system's GPU busy % where the
+                // platform reports one (Mac, Windows; not Linux).
                 {
                     float gpuMs = m_RuntimeDiagnostics.gpuFrameTimeMs;
-                    float gpuPct = m_RuntimeDiagnostics.gpuUtilization;
                     std::string sysGpu =
                         (m_RuntimeDiagnostics.gpuUsage >= 0)
                             ? string_format(", %i%%", m_RuntimeDiagnostics.gpuUsage)

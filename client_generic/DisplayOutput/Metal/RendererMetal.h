@@ -78,7 +78,6 @@ class CRendererMetal : public CRenderer
                   const Base::Math::CVector4& _color,
                   const Base::Math::CRect& _uvRect);
     float GetGPUFrameTimeMs();
-    float GetGPUUtilization();
     void EnableExternalOutputThisFrame(bool enable) override
     {
         m_externalOutputThisFrame = enable;

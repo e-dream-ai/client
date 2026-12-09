@@ -851,15 +851,4 @@ float CRendererMetal::GetGPUFrameTimeMs()
     return rendererContext->avgGpuFrameTimeMs.load(std::memory_order_relaxed);
 }
 
-float CRendererMetal::GetGPUUtilization()
-{
-    RendererContext* rendererContext =
-        (__bridge RendererContext*)m_pRendererContext;
-    float gpuMs =
-        rendererContext->avgGpuFrameTimeMs.load(std::memory_order_relaxed);
-    float budgetMs =
-        1000.0f / rendererContext->metalView.preferredFramesPerSecond;
-    return gpuMs / budgetMs * 100.0f;
-}
-
 } // namespace DisplayOutput

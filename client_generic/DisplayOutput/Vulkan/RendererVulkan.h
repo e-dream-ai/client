@@ -267,7 +267,6 @@ class CRendererVulkan : public CRenderer
                           const Base::Math::CVector4& _color) override;
 
     virtual float GetGPUFrameTimeMs() override { return m_gpuFrameTimeMs; }
-    virtual float GetGPUUtilization() override;
 
     virtual spCShader NewShader(
         const char* _pVert, const char* _pFrag,
