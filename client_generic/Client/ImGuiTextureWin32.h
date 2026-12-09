@@ -79,3 +79,40 @@ static HRESULT CreateSrvFromRgba(ID3D11Device* device, const uint8_t* rgba, UINT
     tex->Release();
     return hr;
 }
+
+// Draw callback: binds a trilinear sampler that reads every mip level, made once per device.
+static void BindMipmapSampler(const ImDrawList*, const ImDrawCmd*)
+{
+    auto* state = static_cast<ImGui_ImplDX11_RenderState*>(ImGui::GetPlatformIO().Renderer_RenderState);
+    if (!state || !state->Device || !state->DeviceContext)
+        return;
+    static ID3D11Device* s_device = nullptr;
+    static ID3D11SamplerState* s_sampler = nullptr;
+    if (s_device != state->Device)
+    {
+        if (s_sampler)
+            s_sampler->Release();
+        s_sampler = nullptr;
+        s_device = state->Device;
+        D3D11_SAMPLER_DESC desc = {};
+        desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        desc.ComparisonFunc = D3D11_COMPARISON_ALWAYS;
+        desc.MinLOD = 0.f;
+        desc.MaxLOD = D3D11_FLOAT32_MAX;
+        s_device->CreateSamplerState(&desc, &s_sampler);
+    }
+    if (s_sampler)
+        state->DeviceContext->PSSetSamplers(0, 1, &s_sampler);
+}
+
+// Images drawn to `drawList` between these two read the mip levels (see the top).
+static void BeginMipmappedImages(ImDrawList* drawList)
+{
+    drawList->AddCallback(BindMipmapSampler, nullptr);
+}
+
+static void EndMipmappedImages(ImDrawList* drawList)
+{
+    drawList->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+}

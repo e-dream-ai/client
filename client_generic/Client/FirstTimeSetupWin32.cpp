@@ -885,8 +885,10 @@ static void DrawWizard()
         if (g_srvLogo && g_texLogoW > 0 && g_texLogoH > 0)
         {
             ImGui::SetCursorPos(ImVec2(S(kLogoInset), S(kLogoInset)));
+            BeginMipmappedImages(ImGui::GetWindowDrawList());
             ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(g_srvLogo)),
                          ImVec2(logoSz, logoSz));
+            EndMipmappedImages(ImGui::GetWindowDrawList());
         }
 
         if (g_fontHeadline)
@@ -1351,8 +1353,10 @@ static void DrawWizard()
         {
             const ImVec2 imgMin(panelPos.x + rightX + colW - S(kThanksImgTrail) - S(kThanksPlaylistImg),
                                 panelPos.y + S(kThanksImgTop));
+            BeginMipmappedImages(panelDl);
             panelDl->AddImage(tex(g_srvPlaylist), imgMin,
                               ImVec2(imgMin.x + S(kThanksPlaylistImg), imgMin.y + S(kThanksPlaylistImg)));
+            EndMipmappedImages(panelDl);
         }
 
         // Right, below a line: the web remote, its button at the bottom of the column.

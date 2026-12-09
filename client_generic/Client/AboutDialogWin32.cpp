@@ -464,8 +464,10 @@ static void DrawAboutDialog(float viewportW, float viewportH)
             const float dispH = kLogoDisplay * aspect;
             const float inner = WindowInnerWidth();
             ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMin().x + std::max(0.f, (inner - dispW) * 0.5f));
+            BeginMipmappedImages(ImGui::GetWindowDrawList());
             ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(g_srvAboutLogo)),
                          ImVec2(dispW, dispH));
+            EndMipmappedImages(ImGui::GetWindowDrawList());
             ImGui::Spacing();
         }
 
