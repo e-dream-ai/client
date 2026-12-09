@@ -311,6 +311,9 @@
     <ClInclude Include="..\Client\ThemeWin32.h">
       <Filter>Client\Headers</Filter>
     </ClInclude>
+    <ClInclude Include="..\Client\ImGuiTextureWin32.h">
+      <Filter>Client\Headers</Filter>
+    </ClInclude>
     <ClInclude Include="..\Client\client_win32.h">
       <Filter>Client\Headers</Filter>
     </ClInclude>

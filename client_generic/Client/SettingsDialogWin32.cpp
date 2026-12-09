@@ -279,34 +279,7 @@ static void ReleaseOverlayTextures()
     }
 }
 
-static HRESULT CreateSrvFromRgba(ID3D11Device* device, const uint8_t* rgba, UINT w, UINT h,
-                                 ID3D11ShaderResourceView** outSrv)
-{
-    if (!device || !rgba || !outSrv || w == 0 || h == 0)
-        return E_INVALIDARG;
-
-    D3D11_TEXTURE2D_DESC desc = {};
-    desc.Width = w;
-    desc.Height = h;
-    desc.MipLevels = 1;
-    desc.ArraySize = 1;
-    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    desc.SampleDesc.Count = 1;
-    desc.Usage = D3D11_USAGE_IMMUTABLE;
-    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-
-    D3D11_SUBRESOURCE_DATA sub = {};
-    sub.pSysMem = rgba;
-    sub.SysMemPitch = w * 4;
-
-    ID3D11Texture2D* tex = nullptr;
-    HRESULT hr = device->CreateTexture2D(&desc, &sub, &tex);
-    if (FAILED(hr))
-        return hr;
-    hr = device->CreateShaderResourceView(tex, nullptr, outSrv);
-    tex->Release();
-    return hr;
-}
+#include "ImGuiTextureWin32.h"
 
 static bool DecodePngToRgba(const std::wstring& path, std::vector<uint8_t>& outRgba, UINT& outW, UINT& outH)
 {
