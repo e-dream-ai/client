@@ -445,7 +445,10 @@ void EDreamClient::SendGoodbyeAndDisconnect()
 {
     if (!s_SIOClient.opened())
     {
+        // Still close: a socket the server just dropped (as logout does) is waiting to
+        // reconnect, and close() is what cancels that.
         g_Log->Info("WebSocket not connected, skipping goodbye message");
+        s_SIOClient.sync_close();
         return;
     }
 
@@ -1222,6 +1225,10 @@ void EDreamClient::SignOut()
             return;
         }
     }  // Release lock before network operations
+
+    // Say goodbye and close the socket before logging out: logout makes the server drop
+    // it, after which the goodbye can't be sent and the client would reconnect.
+    SendGoodbyeAndDisconnect();
 
     Network::spCFileDownloader spDownload = std::make_shared<Network::CFileDownloader>("Sign out Sealed Session");
     spDownload->SetTimeouts(Network::kQuickTimeouts);
