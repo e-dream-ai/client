@@ -105,11 +105,6 @@ class ESCpuUsage
         return GetCpuUsage(_total, _es);
     }
 
-    // Whole-GPU busy %, as the Mac (IOKit) and Windows (PDH) report it. Linux has no
-    // driver-neutral source for it (Intel's needs perf counters an app can't open), so
-    // none: -1 keeps the HUD to the GPU frame time.
-    int GetGpuUsage() { return -1; }
-
     int GetNumCores()
     {
         long n = sysconf(_SC_NPROCESSORS_ONLN);

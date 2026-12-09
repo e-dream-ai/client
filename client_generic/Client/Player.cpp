@@ -1424,6 +1424,7 @@ void CPlayer::LogHeartbeat()
     if (m_DisplayFps > 0.0 && tickMs > 1500.0 / m_DisplayFps)
     {
         ++m_HeartbeatLateTicks;
+        ++m_LateTicksTotal;
         // With step timing on (client#798), mark each late tick so the slow
         // steps logged just before it can be matched to it.
         if (Base::StepTimingEnabled())

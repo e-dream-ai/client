@@ -117,6 +117,8 @@ class CPlayer : public Base::CSingleton<CPlayer>
     double m_HeartbeatSumTickMs = 0.0;
     uint32_t m_HeartbeatTicks = 0;
     uint32_t m_HeartbeatLateTicks = 0;
+    // Late ticks since the player started, for the HUD; never reset.
+    std::atomic<uint64_t> m_LateTicksTotal{0};
     uint32_t m_HeartbeatClampedTicks = 0;
     double m_HeartbeatLostMs = 0.0;
     /// Spins on the render thread, for testing the counters above (client#733).
@@ -315,6 +317,8 @@ class CPlayer : public Base::CSingleton<CPlayer>
     double GetPerceptualFPS();
     double GetDecoderFPS();
     inline double GetDisplayFps() const { return m_DisplayFps; }
+    /// Frames that missed at least one vsync since the player started.
+    inline uint64_t GetLateFrames() const { return m_LateTicksTotal.load(); }
     inline void Fullscreen(const bool _bState) { m_bFullscreen = _bState; };
     inline bool Stopped() { return !m_bStarted; };
 
