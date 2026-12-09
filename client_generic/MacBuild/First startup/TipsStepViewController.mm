@@ -6,6 +6,9 @@
 #import "TipsStepViewController.h"
 
 #include "../KeysHelpApple.inl"
+#import "ESScreensaver.h"
+
+static const char* const kSkipTipsSetting = "settings.app.skip_wizard_tips";
 
 @interface TipsStepViewController ()
 @property (weak) IBOutlet NSView *keysView; // left column, filled by KeysHelp_Build
@@ -21,6 +24,34 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     ControlsHelp_SetTexts(self.playlistText, self.playlistButton, self.remoteText, self.remoteButton);
+    [self addSkipTipsCheckbox];
+}
+
+// "Don't show this again" at the lower right, level with Dream on!: once checked, later
+// sign-ins (after Sign out or Sign in in the settings, which restart the app) end the setup
+// after the code (StartupWindowController -showTipsStep). Made here, not in the xib.
+- (void)addSkipTipsCheckbox {
+    NSButton* dreamOn = nil;
+    for (NSView* view in self.view.subviews)
+        if ([view isKindOfClass:NSButton.class] && ((NSButton*)view).action == @selector(dreamOn:))
+            dreamOn = (NSButton*)view;
+
+    NSButton* checkbox = [NSButton checkboxWithTitle:@"Don\u2019t show this again"
+                                              target:self
+                                              action:@selector(skipTipsChanged:)];
+    checkbox.state = ESScreensaver_GetBoolSetting(kSkipTipsSetting, false) ? NSControlStateValueOn
+                                                                           : NSControlStateValueOff;
+    checkbox.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:checkbox];
+    [checkbox.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16].active = YES;
+    if (dreamOn)
+        [checkbox.centerYAnchor constraintEqualToAnchor:dreamOn.centerYAnchor].active = YES;
+    else
+        [checkbox.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-14].active = YES;
+}
+
+- (void)skipTipsChanged:(NSButton*)sender {
+    ESScreensaver_SetBoolSetting(kSkipTipsSetting, sender.state == NSControlStateValueOn);
 }
 
 // The same content as the settings' Controls tab. Built once the column has its size.

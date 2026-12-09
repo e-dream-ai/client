@@ -1291,6 +1291,17 @@ bool EDreamClient::HasCompletedInitialAuth()
     return fInitialAuthComplete.load();
 }
 
+// Both the settings and the test environment (see StoredSealedSession and CurrentApiKey), so
+// it doesn't depend on the server config being set up yet.
+bool EDreamClient::HasSavedSignIn()
+{
+    for (const char* name : {"INFINIDREAM_TEST_SESSION", "INFINIDREAM_API_KEY"})
+        if (const char* value = getenv(name); value && *value)
+            return true;
+    return !g_Settings()->Get("settings.content.sealed_session", std::string("")).empty() ||
+           !g_Settings()->Get("settings.content.api_key", std::string("")).empty();
+}
+
 // MARK: - Auth v2
 // Callback function to write response data
 static size_t WriteCallback(void *contents, size_t size, size_t nmemb, void *userp)

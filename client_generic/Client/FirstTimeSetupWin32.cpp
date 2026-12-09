@@ -259,6 +259,11 @@ char g_codeBuf[16] = {};
 char g_errBuf[512] = {};
 int g_wizardStep = 0;
 
+// "Don't show this again" on the closing panel: when set, the wizard closes once the code
+// is accepted.
+constexpr const char* kSkipTipsSetting = "settings.app.skip_wizard_tips";
+static bool g_skipTips = false;
+
 struct AuthDialogContent
 {
     const char* title;
@@ -775,6 +780,7 @@ static bool TryInitImGui()
 static void ResetWizardForShow()
 {
     g_wizardStep = 0;
+    g_skipTips = g_Settings()->Get(kSkipTipsSetting, false);
     g_emailFieldBorderActive = false;
     g_otpFieldBorderActive = false;
     g_codeBuf[0] = '\0';
@@ -810,11 +816,16 @@ static void PollWorkerResults()
     {
         if (g_validateOk)
         {
-            g_Settings()->Set("settings.app.firsttimesetup", true);
-            g_Settings()->Storage()->Commit();
             EDreamClient::DidSignIn();
-            g_wizardStep = 2;
             g_errBuf[0] = '\0';
+            if (g_skipTips)
+            {
+                // As Dream on! does.
+                g_visible.store(false, std::memory_order_release);
+                g_pendingImGuiShutdown.store(true, std::memory_order_release);
+            }
+            else
+                g_wizardStep = 2;
         }
         else
         {
@@ -1407,6 +1418,24 @@ static void DrawWizard()
         {
             g_visible.store(false, std::memory_order_release);
             g_pendingImGuiShutdown.store(true, std::memory_order_release);
+        }
+
+        // Don't show this again, at the lower right: later sign-ins (after Sign out or Sign
+        // in in the settings, which restart the app) close the wizard after the code.
+        {
+            const char* label = "Don't show this again";
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(3.f), S(3.f)));
+            const float boxW = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
+                               ImGui::CalcTextSize(label).x;
+            ImGui::SetCursorPos(ImVec2(panelW - boxW - S(kThanksOuterPad),
+                                       columnH + S(kThanksDreamOnGap) +
+                                           (S(kThanksTipsBtnH) - ImGui::GetFrameHeight()) * 0.5f));
+            if (ImGui::Checkbox(label, &g_skipTips))
+            {
+                g_Settings()->Set(kSkipTipsSetting, g_skipTips);
+                g_Settings()->Storage()->Commit();
+            }
+            ImGui::PopStyleVar();
         }
 
         ImGui::EndChild(); // tipsPanel
