@@ -198,9 +198,11 @@ class CElectricSheep_Linux : public CElectricSheep
             CElectricSheep::HandleOneEvent(spEvent);
             return true;
 
-        // F: toggle fullscreen
+        // Control-F toggles fullscreen, as on Windows. Plain F does nothing.
         case DisplayOutput::CKeyEvent::KEY_F:
         {
+            if (!spKey->m_bCtrl)
+                return true;
             auto spDisp = std::dynamic_pointer_cast<DisplayOutput::CDisplayVulkan>(
                 g_Player().Display());
             if (spDisp) spDisp->ToggleFullscreen();

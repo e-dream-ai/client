@@ -508,11 +508,7 @@ class CElectricSheep
             {BK("L") ": Skip 10 seconds forward", BK("Right") ": Next dream"},
             {BK("R") ": Repeat current dream", BK("H") ": Shuffle mode"},
             {BK("C") ": Show credit", BK("B") ": Report this dream"},
-#ifdef LINUX_GNU
-            {BK("V") ": Open web source", BK("F") ": Toggle full screen"},
-#else
             {BK("V") ": Open web source", BK(FULLSCREEN_MODIFIER_KEY "-F") ": Toggle full screen"},
-#endif
             {BK("F1") ": Help (this page)", BK("F2") ": Status overlay"},
         };
         std::string keysLeft, keysRight;
