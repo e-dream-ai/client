@@ -21,6 +21,11 @@ else if (g_sentCode)
     authColor = ImVec4(0.95f, 0.66f, 0.18f, 1.0f);
     authText = "Check your email for a 6-digit, one-time code";
 }
+if (!loggedIn && g_sentCode && !g_authFailText.empty())
+{
+    authColor = ImVec4(0.89f, 0.20f, 0.24f, 1.0f);
+    authText = g_authFailText.c_str();
+}
 if (busy)
 {
     authColor = ImVec4(0.95f, 0.66f, 0.18f, 1.0f);
@@ -124,6 +129,8 @@ if (!loggedIn)
                                          ImGuiInputTextFlags_CharsDecimal |
                                              ImGuiInputTextFlags_EnterReturnsTrue);
     StripNonDigits(g_codeBuf);
+    if (std::strlen(g_codeBuf) < 6)
+        g_authFailText.clear();  // fixing the code: back to "Check your email..."
     DrawFocusedInputDecoration(ImGui::IsItemActive() || ImGui::IsItemFocused());
     ImGui::PopItemWidth();
     ImGui::EndDisabled();
@@ -150,19 +157,31 @@ if (!loggedIn)
     }
     else
     {
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 1.00f, 1.00f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.56f, 1.00f, 1.00f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.00f, 0.40f, 0.86f, 1.00f));
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
+        // Grey and disabled until the code has 6 digits, then blue: the server rejects a
+        // shorter one, and a faded blue didn't show the difference (#1062).
+        const bool canValidate = std::strlen(g_codeBuf) == 6 && !busy;
+        const bool validating = busy && g_authJob == AuthJob::Validate;
+        ImGui::BeginDisabled(!canValidate);
+        if (canValidate)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 1.00f, 1.00f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.56f, 1.00f, 1.00f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.00f, 0.40f, 0.86f, 1.00f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
+        }
         if (g_boldUiFont) ImGui::PushFont(g_boldUiFont);
-        const bool validateClicked = ImGui::Button("Validate", ImVec2(actionButtonWidth, actionButtonHeight));
-        if ((validateClicked || codeEnter) && !busy)
+        const bool validateClicked =
+            ImGui::Button(validating ? "Verifying...###validate" : "Validate###validate",
+                          ImVec2(actionButtonWidth, actionButtonHeight));
+        if (g_boldUiFont) ImGui::PopFont();
+        if (canValidate)
+            ImGui::PopStyleColor(4);
+        ImGui::EndDisabled();
+        if ((validateClicked || codeEnter) && canValidate)
         {
             StripNonDigits(g_codeBuf);
             StartAuthRequest(AuthJob::Validate, std::string(g_codeBuf));
         }
-        if (g_boldUiFont) ImGui::PopFont();
-        ImGui::PopStyleColor(4);
     }
 
     // The status line, then Start again under it at the right.
@@ -187,6 +206,7 @@ if (!loggedIn)
     {
         g_sentCode = false;
         g_codeBuf[0] = '\0';
+        g_authFailText.clear();
     }
     ImGui::EndDisabled();
 

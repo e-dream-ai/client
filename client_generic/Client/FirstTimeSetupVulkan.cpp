@@ -811,17 +811,18 @@ static void DrawWizard()
         ImGui::PopItemWidth();
         StripNonDigits(g_codeBuf, sizeof g_codeBuf);
 
-        // Verify: beside the field, centered on it. The label changes while verifying;
-        // the "###" id keeps it the same button.
+        // Verify: beside the field, centered on it. Grey and disabled until 6 digits are in,
+        // then the accent (default) button, like "Send code". The label changes while
+        // verifying; the "###" id keeps it the same button.
         ImGui::SetCursorPos(ImVec2(rowX + otpInputW + S(kCodeRowGap),
                                    rowY + (otpInputH - S(36.f)) * 0.5f));
         if (!canVerify) ImGui::BeginDisabled();
         if (g_fontButton) ImGui::PushFont(g_fontButton);
-        PushAccentButtonColors();
+        if (canVerify) PushAccentButtonColors();
         const bool verifyClicked =
             ImGui::Button(busy ? "Verifying...###verify" : "Verify code###verify",
                           ImVec2(S(kCodeVerifyW), S(36.f)));
-        PopAccentButtonColors();
+        if (canVerify) PopAccentButtonColors();
         if (g_fontButton) ImGui::PopFont();
         if (!canVerify) ImGui::EndDisabled();
 
