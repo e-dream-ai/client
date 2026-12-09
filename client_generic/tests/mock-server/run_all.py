@@ -116,7 +116,12 @@ def main():
         m = re.findall(r"(\d+) of (\d+) checks passed", text)
         checks = f"{m[-1][0]}/{m[-1][1]} checks" if m else "no summary"
         status = "PASS" if code == 0 else f"FAIL (exit {code})"
-        print(f"{status:16s} {checks:16s} {secs:5.0f} s")
+        # The test's averages from the heartbeat (client#1067), from its last Performance: line.
+        perf = re.findall(r"^Performance: .*$", text, re.M)
+        cpu = re.search(r"\bcpu (\d+%)", perf[-1]) if perf else None
+        gpu = re.search(r"\bgpu ([\d.]+ ms)", perf[-1]) if perf else None
+        perf_note = "".join([f"   cpu {cpu[1]}" if cpu else "", f", gpu {gpu[1]}" if gpu else ""])
+        print(f"{status:16s} {checks:16s} {secs:5.0f} s{perf_note}")
         if code != 0:
             for line in text.splitlines():
                 if line.lstrip().startswith("FAIL") or line.startswith("Run folder"):
