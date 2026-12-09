@@ -20,6 +20,9 @@
 #include <atomic>
 #include <memory>
 
+// Opens the first-run wizard while signed out (client.h; ESWindow registers the Mac side).
+extern void ESShowFirstTimeSetup();
+
 #include "MagicLinkAuthAlertsApple.inl"
 #include "KeysHelpApple.inl"
 
@@ -688,8 +691,8 @@ static NSString* StoredContentFolder()
     }
     else
     {
-        // The wizard is the one place to sign in: Sign in restarts the app, which opens it.
-        // The screensaver can't restart the app, so it only says to open it.
+        // The wizard is the one place to sign in: Sign in closes the settings and opens it.
+        // The screensaver has no wizard, so it only says to open the app.
         loginStatusImage.image = self->redImage;
         loginTestStatusText.stringValue = failMessage;
         m_loginWasSuccessful = NO;
@@ -1031,9 +1034,10 @@ static NSString* StoredContentFolder()
 }
 
 // The account button: Sign out once signed in, Sign in otherwise (the xib still calls it
-// validateLogin:). Sign out asks first, then restarts the app, which opens the wizard to sign
-// in again; Sign in restarts it straight away (#1063). The screensaver can't restart the app:
-// it only signs out.
+// validateLogin:). Sign out asks first, signs out (which closes the socket), then closes the
+// settings and opens the wizard to sign in again; Sign in opens the wizard straight away. No
+// restart: the wizard can sign in to any account in place. The screensaver has no wizard: it
+// only signs out.
 - (IBAction)validateLogin:(id)__unused sender
 {
     if (m_authBusy)
@@ -1042,8 +1046,7 @@ static NSString* StoredContentFolder()
     if (!EDreamClient::IsLoggedIn())
     {
 #ifndef SCREEN_SAVER
-        g_Log->Info("Restarting to sign in");
-        [self relaunch];
+        [self closeAndOpenWizard];
 #endif
         return;
     }
@@ -1052,11 +1055,11 @@ static NSString* StoredContentFolder()
     alert.messageText = @"Sign out?";
 #ifdef SCREEN_SAVER
     alert.informativeText = @"Open infinidream to sign in again.";
-    [alert addButtonWithTitle:@"Sign Out"];
 #else
-    alert.informativeText = @"infinidream will restart, and then you can sign in.";
-    [alert addButtonWithTitle:@"Sign Out and Restart"];
+    alert.informativeText = @"You'll need a code from your email to sign in again. The "
+                             "settings will close and the sign-in window will open.";
 #endif
+    [alert addButtonWithTitle:@"Sign Out"];
     [alert addButtonWithTitle:@"Cancel"];
     m_confirming = YES;
     [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
@@ -1066,15 +1069,28 @@ static NSString* StoredContentFolder()
         [self runAuthRequest:^{
             EDreamClient::SignOut();
         } then:^{
+            g_Log->Info("Signed out");
 #ifndef SCREEN_SAVER
-            g_Log->Info("Signed out; restarting to sign in");
-            [self relaunch];
+            [self closeAndOpenWizard];
 #else
             [self updateAuthUI];
 #endif
         }];
     }];
 }
+
+#ifndef SCREEN_SAVER
+// Closes the settings, then opens the wizard over the same window, as at startup when signed
+// out. On the next turn of the run loop, once the settings sheet has gone.
+- (void)closeAndOpenWizard
+{
+    g_Log->Info("Closing the settings to sign in");
+    [NSApp endSheet:self.window returnCode:m_loginWasSuccessful];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        ESShowFirstTimeSetup();
+    });
+}
+#endif
 
 - (IBAction)goToHelpPage:(id)__unused sender
 {

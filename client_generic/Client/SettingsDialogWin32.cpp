@@ -161,7 +161,7 @@ char g_statusBuf[256] = {};
 std::string g_versionText;
 
 // Sign out runs on a thread of its own, so the dialog keeps drawing while the request is
-// out; then the app restarts, to sign in from the wizard (RestartToSignIn).
+// out; then the wizard opens to sign in again (OpenWizardToSignIn).
 std::atomic<bool> g_authBusy{false};
 std::atomic<bool> g_authDone{false};
 
@@ -518,13 +518,13 @@ static void StartSignOut()
     }).detach();
 }
 
-// Once a frame: once the sign-out is done, restarts.
+// Once a frame: once the sign-out is done, opens the wizard.
 static void FinishSignOut()
 {
     if (!g_authDone.exchange(false, std::memory_order_acq_rel))
         return;
     g_authBusy.store(false, std::memory_order_release);
-    RestartToSignIn();
+    OpenWizardToSignIn();
 }
 
 static void DrawAccountTab()

@@ -688,22 +688,11 @@ void EDreamClient::DeinitializeClient()
         io_context->stop();
     }
 
-    // Send goodbye message
-    SendGoodbye();
-
-    // WARNING, enabling this causes socket.io to crash. There's a workaround but
-    // it's messy, see here
-    // https://github.com/socketio/socket.io-client-cpp/issues/404
-    // IF we fix this, we can reenable connection closing and enable account switwching
-    // Close the WebSocket connection
-    //s_SIOClient.close();
-  
-    /*
-    s_SIOClient.set_open_listener(nullptr);
-    s_SIOClient.set_close_listener(nullptr);
-    s_SIOClient.set_fail_listener(nullptr);
-    s_SIOClient.set_reconnecting_listener(nullptr);
-    s_SIOClient.set_reconnect_listener(nullptr);*/
+    // Say goodbye and close the socket, as quitting does. Sign-out comes here: an open socket
+    // would stay signed in as the old account, and the next sign-in would reuse it
+    // (ConnectRemoteControlSocket skips connecting while one is open). Our own Socket.IO
+    // client (sio/) can close and connect again; the upstream one this used to be crashed.
+    SendGoodbyeAndDisconnect();
 }
 
 // Appends the appropriate auth header to a request.

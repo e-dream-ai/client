@@ -8,7 +8,7 @@
 //   std::filesystem::path PathFromText(const char* utf8);
 //   std::string PathText(const std::filesystem::path& path);   // UTF-8
 //   void QuitToRestart();   // closes the app once the restart is arranged
-//   void StartSignOut();    // signs out off the UI thread; then calls RestartToSignIn()
+//   void StartSignOut();    // signs out off the UI thread; then calls OpenWizardToSignIn()
 // and, after including this, SaveSettings() and CloseDialog(bool save). It includes
 // ContentFolderChange.h at the top of the file, outside any namespace: this is included
 // inside the dialog's anonymous namespace.
@@ -115,9 +115,9 @@ enum class Asking
     None,
     Question,    // g_question, with its buttons
     Moving,      // progress, Cancel
-    SignOut,     // "Sign out?": Sign Out and Restart, Cancel
+    SignOut,     // "Sign out?": Sign Out, Cancel
     SigningOut,  // no buttons: the sign-out request is out
-    Restarting,  // no buttons: the app is quitting
+    Restarting,  // no buttons: the app is quitting to use a new content folder
 };
 
 static Asking g_asking = Asking::None;
@@ -165,32 +165,26 @@ static void SaveAndRestart()
 
 // MARK: Signing out
 
-// Sign out restarts the app, which then opens the first-run wizard to sign in again: the
-// wizard is the one place to sign in, so the settings have no sign-in form of their own.
+// The wizard is the one place to sign in, so the settings have no sign-in form of their own:
+// Sign out asks, signs out (which closes the socket), then opens the wizard; Sign in opens it
+// straight away. No restart: the wizard signs in to any account in place.
 static void StartSignOut();
 
 static void AskToSignOut()
 {
     g_asking = Asking::SignOut;
     g_question = {CFC::Ask::None, "Sign out?",
-                  {{"infinidream will restart, and then you can sign in.", {}}}};
+                  {{"You'll need a code from your email to sign in again. The settings will "
+                    "close and the sign-in window will open.", {}}}};
 }
 
-// Restarts, so the wizard opens to sign in: while signed out, it opens at startup. If the
-// restart can't be arranged, asks the user to quit and open the app again.
-static void RestartToSignIn()
+// Closes the settings and opens the first-run wizard, as at startup when signed out.
+static void OpenWizardToSignIn()
 {
-    g_Log->Info("Restarting to sign in");
-    if (!CFC::ScheduleRelaunch())
-    {
-        AskUser({CFC::Ask::MoveError, "Restart infinidream",
-                 {{"Quit infinidream and open it again to sign in.", {}}}});
-        return;
-    }
-    g_asking = Asking::Restarting;
-    g_question = {CFC::Ask::None, "Restarting",
-                  {{"infinidream is restarting so you can sign in.", {}}}};
-    QuitToRestart();
+    g_Log->Info("Closing the settings to sign in");
+    AskNothing();
+    CloseDialog(false);
+    ESShowFirstTimeSetup();
 }
 
 // A new content folder takes effect on a restart, after its dreams are moved there or not,
@@ -349,7 +343,7 @@ static constexpr std::initializer_list<const char*> kOkButton = {"OK"};
 static constexpr std::initializer_list<const char*> kSwitchButtons = {"Switch and Restart", "Cancel"};
 static constexpr std::initializer_list<const char*> kMoveButtons = {"Move", "Use As Is", "Cancel"};
 static constexpr std::initializer_list<const char*> kMovingButtons = {"Cancel"};
-static constexpr std::initializer_list<const char*> kSignOutButtons = {"Sign Out and Restart", "Cancel"};
+static constexpr std::initializer_list<const char*> kSignOutButtons = {"Sign Out", "Cancel"};
 
 static std::initializer_list<const char*> CurrentAskButtons()
 {

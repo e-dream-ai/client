@@ -1,6 +1,6 @@
 // Account tab: mirrors SettingsDialogWin32.TabAccount.inl. Signed in: the status line and
-// Sign out, which asks first and then restarts the app (AskToSignOut). Signed out: the
-// status line, Sign in, which restarts the app so the wizard opens to sign in, and the
+// Sign out, which asks first, then closes the settings and opens the wizard (AskToSignOut).
+// Signed out: the status line, Sign in, which opens the wizard (OpenWizardToSignIn), and the
 // signup link. The wizard is the one place to sign in.
 
 const bool busy = g_authBusy.load(std::memory_order_acquire);
@@ -75,7 +75,7 @@ else
                                 ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
     ImGui::BeginDisabled(AskingSomething());
     if (ImGui::Button("Sign in...", ImVec2(actionButtonWidth, actionButtonHeight)) || returnPressed)
-        RestartToSignIn();
+        OpenWizardToSignIn();
     ImGui::EndDisabled();
     if (g_boldUiFont) ImGui::PopFont();
     ImGui::PopStyleColor(4);
