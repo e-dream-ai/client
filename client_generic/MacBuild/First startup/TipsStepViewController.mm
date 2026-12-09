@@ -27,7 +27,8 @@ static const char* const kSkipTipsSetting = "settings.app.skip_wizard_tips";
     [self addSkipTipsCheckbox];
 }
 
-// "Don't show this again" at the lower right, level with Dream on!: once checked, later
+// "Don't show this again" at the lower left, level with Dream on!, which moves from the
+// middle (as in the xib) to the lower right: once checked, later
 // sign-ins (after Sign out or Sign in in the settings, which restart the app) end the setup
 // after the code (StartupWindowController -showTipsStep). Made here, not in the xib.
 - (void)addSkipTipsCheckbox {
@@ -43,9 +44,15 @@ static const char* const kSkipTipsSetting = "settings.app.skip_wizard_tips";
                                                                            : NSControlStateValueOff;
     checkbox.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:checkbox];
-    [checkbox.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16].active = YES;
+    [checkbox.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16].active = YES;
     if (dreamOn)
+    {
         [checkbox.centerYAnchor constraintEqualToAnchor:dreamOn.centerYAnchor].active = YES;
+        for (NSLayoutConstraint* constraint in self.view.constraints)
+            if (constraint.firstItem == dreamOn && constraint.firstAttribute == NSLayoutAttributeCenterX)
+                constraint.active = NO;
+        [dreamOn.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16].active = YES;
+    }
     else
         [checkbox.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-14].active = YES;
 }

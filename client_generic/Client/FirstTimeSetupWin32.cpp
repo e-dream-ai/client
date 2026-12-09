@@ -1404,10 +1404,11 @@ static void DrawWizard()
         panelDl->AddRectFilled(ImVec2(panelPos.x + rightX, panelPos.y + lineY),
                                ImVec2(panelPos.x + rightX + colW, panelPos.y + lineY + 1.f), sepU32);
 
-        // Dream on!: the default (accent) button; Return triggers it. Closes the wizard.
+        // Dream on!: the default (accent) button, at the lower right; Return triggers it.
+        // Closes the wizard.
         PushButtonFont();
         const float dreamW = FitBtnW("Dream on!", kThanksDreamOnMinW);
-        ImGui::SetCursorPos(ImVec2((panelW - dreamW) * 0.5f, columnH + S(kThanksDreamOnGap)));
+        ImGui::SetCursorPos(ImVec2(panelW - dreamW - S(kThanksOuterPad), columnH + S(kThanksDreamOnGap)));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
         PushAccentButtonColors();
         const bool dreamOn = ImGui::Button("Dream on!", ImVec2(dreamW, S(kThanksTipsBtnH)));
@@ -1420,14 +1421,12 @@ static void DrawWizard()
             g_pendingImGuiShutdown.store(true, std::memory_order_release);
         }
 
-        // Don't show this again, at the lower right: later sign-ins (after Sign out or Sign
+        // Don't show this again, at the lower left: later sign-ins (after Sign out or Sign
         // in in the settings, which restart the app) close the wizard after the code.
         {
             const char* label = "Don't show this again";
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(3.f), S(3.f)));
-            const float boxW = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
-                               ImGui::CalcTextSize(label).x;
-            ImGui::SetCursorPos(ImVec2(panelW - boxW - S(kThanksOuterPad),
+            ImGui::SetCursorPos(ImVec2(S(kThanksOuterPad),
                                        columnH + S(kThanksDreamOnGap) +
                                            (S(kThanksTipsBtnH) - ImGui::GetFrameHeight()) * 0.5f));
             if (ImGui::Checkbox(label, &g_skipTips))
