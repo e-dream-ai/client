@@ -118,6 +118,15 @@ class CDisplayVulkan : public CDisplayOutput
     int  m_proposedHeight  = 0;
     bool m_bAspectByHeight = false;
     void snapToPreservedAspect(int& width, int& height);
+    // Wayland: the logical size the window had before it went fullscreen, to go back to
+    // (code review L10); 0 if it started fullscreen.
+    uint32_t m_windowedWidth  = 0;
+    uint32_t m_windowedHeight = 0;
+    void rememberWindowedSize();
+    void restoreWindowedSize();
+    // Wayland without libdecor: we asked to enter or leave fullscreen, and no configure has
+    // come since. One that disagrees then is from before the request (code review L9).
+    bool m_bFullscreenRequestPending = false;
     int32_t toBufferPx(wl_fixed_t logical) const;
 #ifdef HAVE_LIBDECOR
     struct libdecor*      m_pLibdecorContext = nullptr;
