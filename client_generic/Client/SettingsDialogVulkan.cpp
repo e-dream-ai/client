@@ -25,7 +25,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
+#include <strings.h>
+#include <thread>
 #include <string_view>
 
 #include <imgui.h>
@@ -127,6 +130,31 @@ bool g_hasPreviousLoginEmail     = false;
 bool g_sentCode                  = false;
 char g_statusBuf[256]            = {};
 char g_errorPopupMessage[512]    = {};
+// Open the "##auth_error" popup at the next frame: set where a request's result is taken
+// up, outside any child window, so the popup opens in the window that draws it (code review
+// L5: OpenPopup inside the Account tab's child never matched BeginPopupModal outside it).
+bool g_openAuthPopup             = false;
+// The popup tells of an account change: its OK quits (code review L7).
+bool g_authPopupQuits            = false;
+bool g_authPopupShowing          = false; // as of this frame
+
+// Sign-in and sign-out requests run on a thread of their own, as on Windows, so the window
+// keeps drawing and answering the compositor while one is out, which can take 30 s
+// (code review L6). The Account tab's controls, and closing the dialog, are off meanwhile.
+enum class AuthJob
+{
+    None,
+    SendCode,
+    Validate,
+    SignOut
+};
+std::atomic<bool> g_authBusy{false};
+std::atomic<bool> g_authDone{false};
+AuthJob g_authJob = AuthJob::None; // set on the render thread before the request starts
+std::mutex g_authMutex;
+EDreamClient::SendCodeResult g_authSendResult{false, 0, std::string()};
+EDreamClient::ValidateCodeResult g_authValidateResult{
+    false, EDreamClient::ValidationFailureReason::None, 0, std::string()};
 std::string g_versionText;
 
 bool   g_preserveAR     = false;
@@ -263,6 +291,100 @@ static const char* GetClipboardText(void*)
 // (last frame's want). See DrawSettingsDialog.
 static float g_tabWantsExtraHeight = 0.f;
 static float g_tabExtraHeight = 0.f;
+
+static void ShowAuthPopup(const char* message, bool quits = false)
+{
+    std::strncpy(g_errorPopupMessage, message, sizeof g_errorPopupMessage - 1);
+    g_errorPopupMessage[sizeof g_errorPopupMessage - 1] = '\0';
+    g_openAuthPopup = true;
+    g_authPopupQuits = quits;
+}
+
+// Starts a sign-in or sign-out request on a thread of its own; FinishAuthRequest takes up
+// its result on the render thread.
+static void StartAuthRequest(AuthJob job, std::string code = std::string())
+{
+    if (g_authBusy.exchange(true, std::memory_order_acq_rel))
+        return;
+    g_authJob = job;
+    std::thread([job, code = std::move(code)]() {
+        if (job == AuthJob::SendCode)
+        {
+            EDreamClient::SendCodeResult result = EDreamClient::SendCode();
+            std::lock_guard<std::mutex> lock(g_authMutex);
+            g_authSendResult = std::move(result);
+        }
+        else if (job == AuthJob::Validate)
+        {
+            EDreamClient::ValidateCodeResult result = EDreamClient::ValidateCodeDetailed(code);
+            std::lock_guard<std::mutex> lock(g_authMutex);
+            g_authValidateResult = std::move(result);
+        }
+        else
+        {
+            EDreamClient::SignOut();
+        }
+        g_authDone.store(true, std::memory_order_release);
+    }).detach();
+}
+
+// Once a frame, whether or not the dialog is showing: the result of the request
+// StartAuthRequest started, if it has come back.
+static void FinishAuthRequest()
+{
+    if (!g_authDone.exchange(false, std::memory_order_acq_rel))
+        return;
+    const AuthJob job = g_authJob;
+    g_authJob = AuthJob::None;
+    EDreamClient::SendCodeResult sendResult{false, 0, std::string()};
+    EDreamClient::ValidateCodeResult validateResult{
+        false, EDreamClient::ValidationFailureReason::None, 0, std::string()};
+    {
+        std::lock_guard<std::mutex> lock(g_authMutex);
+        sendResult = g_authSendResult;
+        validateResult = g_authValidateResult;
+    }
+    g_authBusy.store(false, std::memory_order_release);
+
+    if (job == AuthJob::SendCode)
+    {
+        g_sentCode = sendResult.success;
+        if (!sendResult.success)
+            ShowAuthPopup(sendResult.message.empty() ? "Failed to send verification code."
+                                                     : sendResult.message.c_str());
+    }
+    else if (job == AuthJob::Validate)
+    {
+        if (validateResult.success)
+        {
+            // Case doesn't matter in an email address (code review W20, M12).
+            const bool accountChanged =
+                g_hasPreviousLoginEmail &&
+                strcasecmp(g_previousLoginEmailBuf, g_nicknameBuf) != 0;
+            EDreamClient::DidSignIn();
+            g_sentCode = false;
+            g_codeBuf[0] = '\0';
+            if (accountChanged)
+            {
+                // It used to std::exit(0) here, mid-frame, with no word to the user, running
+                // static destructors under live network and decoder threads (code review L7).
+                g_Log->Info("Signed in to a different account: quitting");
+                if (g_visible.load(std::memory_order_acquire))
+                    ShowAuthPopup("You signed in to a different account. infinidream will now "
+                                  "quit; open it again to use it.",
+                                  true);
+                else
+                    ESRequestQuit();
+            }
+        }
+        else
+        {
+            ShowAuthPopup(validateResult.message.empty()
+                              ? "Validation failed. Please request a new code and sign in again."
+                              : validateResult.message.c_str());
+        }
+    }
+}
 
 static void DrawAccountTab()
 {
@@ -423,6 +545,9 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
 
             // Cancel closes without saving; OK saves, or just closes when nothing changed
             // (#603).
+            // Not while a sign-in request is out: its result is taken up here.
+            const bool authBusy = g_authBusy.load(std::memory_order_acquire);
+            ImGui::BeginDisabled(authBusy);
             ImGui::SetCursorPos(ImVec2(cancelX, buttonY));
             if (ImGui::Button("Cancel", ImVec2(closeButtonWidth, closeButtonHeight)))
                 CloseDialog(false);
@@ -451,6 +576,7 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
                 if (g_boldUiFont) ImGui::PopFont();
                 ImGui::PopStyleColor(4);
             }
+            ImGui::EndDisabled();
 
             // Help button: InvisibleButton + manual draw for pixel-perfect "?" centering.
             ImGui::SetCursorPos(ImVec2(originX, rowCenterY - (helpButtonSize * 0.5f)));
@@ -487,13 +613,42 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
             ImGui::PopFont();
         }
         ImGui::EndChild();
+
+        // A sign-in error, or an account change. Opened and drawn here, in the dialog's own
+        // window whatever tab is showing, so OpenPopup and BeginPopupModal agree on its id.
+        if (g_openAuthPopup)
+        {
+            ImGui::OpenPopup("##auth_error");
+            g_openAuthPopup = false;
+        }
+        g_authPopupShowing = ImGui::BeginPopupModal(
+            "##auth_error", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar);
+        if (g_authPopupShowing)
+        {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + S(420.f));
+            ImGui::TextUnformatted(g_errorPopupMessage);
+            ImGui::PopTextWrapPos();
+            ImGui::Spacing();
+            if (ImGui::Button(g_authPopupQuits ? "Quit" : "OK", ImVec2(S(80.f), 0.f)) ||
+                ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
+                (!g_authPopupQuits && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
+            {
+                ImGui::CloseCurrentPopup();
+                if (g_authPopupQuits)
+                    ESRequestQuit();
+            }
+            ImGui::EndPopup();
+        }
     }
     ImGui::End();
     ImGui::PopStyleColor(13);
     ImGui::PopStyleVar(4);
 
-    // While a question is up, its own buttons take Escape and Return.
-    if (!AskingSomething())
+    // While a question is up, its own buttons take Escape and Return; while a sign-in
+    // request is out, or its message is showing, the dialog stays open.
+    if (!AskingSomething() && !g_authBusy.load(std::memory_order_acquire) &&
+        !g_authPopupShowing)
     {
         // Escape cancels, closing without saving (#603).
         if (ImGui::IsKeyPressed(ImGuiKey_Escape))
@@ -547,8 +702,9 @@ void SettingsDialogVulkan_Toggle()
 {
     if (g_visible.load(std::memory_order_acquire))
     {
-        // Not in the middle of a move or a question; otherwise like Cancel.
-        if (!AskingSomething())
+        // Not in the middle of a move, a question or a sign-in request; otherwise like
+        // Cancel.
+        if (!AskingSomething() && !g_authBusy.load(std::memory_order_acquire))
             CloseDialog(false);
     }
     else
@@ -557,6 +713,8 @@ void SettingsDialogVulkan_Toggle()
 
 void SettingsDialogVulkan_DrawIfNeeded()
 {
+    FinishAuthRequest();
+
     if (g_showRequested.load(std::memory_order_acquire))
     {
         g_showRequested.store(false, std::memory_order_release);

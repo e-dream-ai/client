@@ -32,6 +32,8 @@ static void LoadSettingsForShow()
 
     g_statusBuf[0] = '\0';
     g_errorPopupMessage[0] = '\0';
+    g_openAuthPopup = false;
+    g_authPopupQuits = false;
     AskNothing();
     LoadContentFolderField();
     RememberSavedValues();
