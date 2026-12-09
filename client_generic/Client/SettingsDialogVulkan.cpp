@@ -40,11 +40,13 @@ namespace {
 
 #ifdef STAGE
 constexpr const char* kUrlCreateAccount = "https://stage.infinidream.ai/account";
+constexpr const char* kUrlMyAccount     = "https://stage.infinidream.ai/my-profile";
 constexpr const char* kUrlHelp          = "https://stage.infinidream.ai/help";
 constexpr const char* kUrlWebRemote     = "https://stage.infinidream.ai/rc";
 constexpr const char* kUrlPlaylists     = "https://stage.infinidream.ai/playlists";
 #else
 constexpr const char* kUrlCreateAccount = "https://alpha.infinidream.ai/account";
+constexpr const char* kUrlMyAccount     = "https://alpha.infinidream.ai/my-profile";
 constexpr const char* kUrlHelp          = "https://alpha.infinidream.ai/help";
 constexpr const char* kUrlWebRemote     = "https://alpha.infinidream.ai/rc";
 constexpr const char* kUrlPlaylists     = "https://alpha.infinidream.ai/playlists";
