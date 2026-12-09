@@ -57,6 +57,8 @@ TESTS = [
     ("format_string", []),
     ("media_link", []),
     ("server_bounce", []),
+    # Linux only: the Mac takes its home folder from the password database already.
+    ("home_unset", [], ("linux",)),
     # Windows only: it starts the client as Windows starts a screensaver, and presses keys.
     ("saver_keys", [], ("win32",)),
 ]

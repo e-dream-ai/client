@@ -301,7 +301,10 @@ class Run:
                  window_screenshots=False,
                  max_gap=MAX_HEARTBEAT_GAP, max_stuck=MAX_STUCK_SECONDS, content_settings=None,
                  player_settings=None, seed_content=None, shared_dir=None, data_dir=None,
-                 session=None, client_args=()):
+                 session=None, client_args=(), client_env=None):
+        # Changes to the client's environment: a name with a value sets it, one with None
+        # removes it, such as HOME (code review L12).
+        self.client_env = dict(client_env or {})
         # Extra command-line arguments for the client, such as /s (Windows screensaver mode).
         self.client_args = tuple(client_args)
         # Signs in with this session instead of the API key, for a server run with
@@ -476,6 +479,11 @@ class Run:
                 if path.exists():
                     # Quoted, because a Windows path has a colon, which separates options.
                     env[variable] = env.get(variable, "") + f":suppressions='{path}'"
+        for variable, value in self.client_env.items():
+            if value is None:
+                env.pop(variable, None)
+            else:
+                env[variable] = value
         if before_client:
             before_client()
         watcher = None

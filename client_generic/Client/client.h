@@ -16,6 +16,9 @@
 #else
 #include <unistd.h>  // for _exit()
 #endif
+#ifdef __linux__
+#include <pwd.h>     // getpwuid(), for HomeFolder()
+#endif
 
 #include "Exception.h"
 #include "Log.h"
@@ -88,6 +91,20 @@ inline bool IsSafeWebUrl(std::string_view _url)
     }
     return true;
 }
+
+#ifdef __linux__
+// The user's home folder: $HOME, or the password database's entry when HOME isn't set,
+// as under a systemd unit or `env -i` (code review L12). std::string(getenv("HOME"))
+// crashed then, before the log was open.
+inline std::string HomeFolder()
+{
+    if (const char* home = getenv("HOME"); home && *home)
+        return home;
+    if (const passwd* pw = getpwuid(getuid()); pw && pw->pw_dir)
+        return pw->pw_dir;
+    return "/tmp";
+}
+#endif
 
 // Flag to cancel the shutdown watchdog when restarting (e.g., after wizard)
 inline std::atomic<bool> s_shutdownCancelled{false};
@@ -411,7 +428,7 @@ class CElectricSheep
         m_AppData = "./.e-dream/";
         m_WorkingDir = "./";
 #else
-        m_AppData = std::string(getenv("HOME")) + "/.e-dream/";
+        m_AppData = HomeFolder() + "/.e-dream/";
         m_WorkingDir = SHAREDIR;
 #endif
 #ifdef DO_THREAD_UPDATE
