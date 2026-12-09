@@ -302,6 +302,19 @@ std::string PlatformUtils_ReadClipboard()
     return s_clipboardReader ? s_clipboardReader() : std::string();
 }
 
+static std::function<void(const std::string&)> s_clipboardWriter;
+
+void PlatformUtils_SetClipboardWriter(std::function<void(const std::string&)> writer)
+{
+    s_clipboardWriter = std::move(writer);
+}
+
+void PlatformUtils_WriteClipboard(const std::string& text)
+{
+    if (s_clipboardWriter)
+        s_clipboardWriter(text);
+}
+
 // ---------------------------------------------------------------------------
 // Thread name
 // ---------------------------------------------------------------------------

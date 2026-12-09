@@ -58,6 +58,19 @@ class CDisplayVulkan : public CDisplayOutput
     Atom      m_wmDeleteWindow = 0;
     Atom      m_netWmState     = 0;
     Atom      m_netWmFullscreen= 0;
+    // CLIPBOARD selection: atoms, the text we own, and the last key press's time,
+    // which XSetSelectionOwner takes (ICCCM: not CurrentTime).
+    Atom      m_atomClipboard  = 0;
+    Atom      m_atomUtf8String = 0;
+    Atom      m_atomTargets    = 0;
+    Atom      m_atomText       = 0;
+    Atom      m_atomPasteProp  = 0;
+    Time      m_lastX11KeyTime = CurrentTime;
+    std::string m_x11ClipboardText;
+    void        initX11Clipboard();
+    std::string readX11Clipboard();
+    void        writeX11Clipboard(const std::string& text);
+    void        answerX11SelectionRequest(const XSelectionRequestEvent& request);
 
 #ifdef HAVE_WAYLAND
     // -----------------------------------------------------------------------
@@ -77,6 +90,9 @@ class CDisplayVulkan : public CDisplayOutput
     struct wl_data_device_manager* m_pDataDeviceManager = nullptr;
     struct wl_data_device* m_pDataDevice    = nullptr;
     struct wl_data_offer* m_pSelectionOffer = nullptr; // current clipboard contents
+    struct wl_data_source* m_pDataSource    = nullptr; // our copied text, while we own it
+    std::string           m_wlClipboardText;            // what m_pDataSource offers
+    uint32_t              m_lastKeySerial   = 0;        // set_selection needs an input serial
     struct zxdg_decoration_manager_v1*   m_pDecorationManager = nullptr;
     struct zxdg_toplevel_decoration_v1*  m_pToplevelDecoration = nullptr;
 #ifdef HAVE_WP_FRACTIONAL_SCALE
@@ -160,6 +176,9 @@ class CDisplayVulkan : public CDisplayOutput
     void destroyWayland();
     void createDataDevice();
     std::string readClipboardText();
+    void writeClipboardText(const std::string& text);
+    static void onDataSourceSend(void*, wl_data_source*, const char*, int32_t);
+    static void onDataSourceCancelled(void*, wl_data_source*);
     void updateWaylandCursor();
 #ifdef HAVE_LIBDECOR
     enum libdecor_resize_edge getWaylandResizeEdge(int32_t x, int32_t y) const;

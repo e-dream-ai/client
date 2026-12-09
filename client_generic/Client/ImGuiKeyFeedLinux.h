@@ -58,7 +58,7 @@ inline void ImGuiFeedLinuxKey(uint32_t keysym, bool pressed, bool ctrl, bool shi
     }
 
     // Shift+Insert is the classic alternate paste shortcut. Route it through
-    // ImGui's Ctrl+V paste path so GetClipboardTextFn is called.
+    // ImGui's Ctrl+V paste path, which reads the system clipboard.
     if (shift && imkey == ImGuiKey_Insert)
     {
         io.AddKeyEvent(ImGuiMod_Shift, false);

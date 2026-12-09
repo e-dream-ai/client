@@ -1006,46 +1006,6 @@ static void DrawWizard()
     ImGui::PopStyleVar();   // host padding
 }
 
-// --- Clipboard (used by ImGui for Ctrl+V paste) ------------------------------
-
-static const char* GetClipboardText(void*)
-{
-    static std::string s_clipboardBuf;
-    s_clipboardBuf.clear();
-
-    // Native Wayland clipboard first; the tools below are often not installed.
-    s_clipboardBuf = PlatformUtils_ReadClipboard();
-    while (!s_clipboardBuf.empty() && (s_clipboardBuf.back() == '\n' || s_clipboardBuf.back() == '\r'))
-        s_clipboardBuf.pop_back();
-    if (!s_clipboardBuf.empty())
-        return s_clipboardBuf.c_str();
-
-    // Try wl-paste first (native Wayland), then fall back to X11 tools.
-    static const char* const kCmds[] = {
-        "wl-paste --no-newline 2>/dev/null",
-        "xclip -selection clipboard -o 2>/dev/null",
-        "xsel --clipboard --output 2>/dev/null",
-        nullptr,
-    };
-
-    for (int i = 0; kCmds[i]; ++i)
-    {
-        FILE* fp = popen(kCmds[i], "r");
-        if (!fp) continue;
-
-        char buf[256];
-        while (fgets(buf, sizeof buf, fp))
-            s_clipboardBuf += buf;
-
-        pclose(fp);
-
-        if (!s_clipboardBuf.empty())
-            return s_clipboardBuf.c_str();
-    }
-
-    return s_clipboardBuf.c_str();
-}
-
 // --- Callback registered with EDreamClient -----------------------------------
 
 static void OnFirstTimeSetupRequested()
@@ -1115,8 +1075,6 @@ void FirstTimeSetupVulkan_DrawIfNeeded()
         // Enable keyboard navigation for text fields.
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
-        // Wire up clipboard so Ctrl+V paste works via wl-paste / xclip / xsel.
-        ImGui::GetIO().GetClipboardTextFn = GetClipboardText;
     }
 
     // Whether or not the wizard is showing: a code that is validated after Skip still signs
