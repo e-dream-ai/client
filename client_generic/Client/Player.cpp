@@ -2241,6 +2241,11 @@ void CPlayer::UpdateTransition(double currentTime)
     if (nextClipBuffering) {
         const double held = std::clamp(transitionProgress, 0.0, 1.0);
         m_transitionStartTime = currentTime - held * m_transitionDuration;
+        // The outgoing clip's FadeOut() deadline was set when the fade started. Hold
+        // it too, or it passes while the incoming clip buffers, and the outgoing one
+        // is marked finished and freezes mid-clip with frames still queued.
+        if (m_currentClip && !m_currentClip->HasFinished())
+            m_currentClip->EndNoSoonerThan(m_transitionStartTime + m_transitionDuration);
         return;
     }
 

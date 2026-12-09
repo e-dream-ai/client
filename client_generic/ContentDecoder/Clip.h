@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -191,6 +192,9 @@ public:
         return {m_FadeInSeconds, m_FadeOutSeconds};
     }
     void FadeOut(double _currentTimelineTime);
+    // Moves the end later, never earlier: a crossfade held while its incoming clip
+    // buffers keeps the outgoing one playing until the fade can end.
+    void EndNoSoonerThan(double _endTime) { m_EndTime = std::max(m_EndTime, _endTime); }
     double GetEndTime() const { return m_EndTime; }
     void SetFlags(eClipFlags _flags) { m_ClipFlags = _flags; }
     eClipFlags GetFlags() const { return m_ClipFlags; }
