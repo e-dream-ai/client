@@ -102,7 +102,6 @@
 - (IBAction)openBrowsePlaylist:(id)sender;
 - (IBAction)openSyphonSite:(id)sender;
 - (IBAction)chooseContentFolder:(id)sender;
-- (IBAction)restartLogin:(id)sender;
 - (IBAction)validateLogin:(id)sender;
 - (IBAction)installAndUpdateScreensaver:(id)sender;
 - (IBAction)keepScreensaverEnabled:(id)sender;
@@ -114,6 +113,5 @@
 - (void)saveSettings;
 
 - (void)dealloc;
-- (void)showRestartMessageAndRelaunch;
 
 @end

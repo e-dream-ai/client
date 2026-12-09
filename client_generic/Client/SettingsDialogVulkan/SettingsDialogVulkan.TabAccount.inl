@@ -1,7 +1,7 @@
-// Account tab — mirrors SettingsDialogWin32.TabAccount.inl.
-// Linux: uses ImGui modal popup instead of MessageBox for auth errors, drawn by
-// DrawSettingsDialog. Requests run on a thread of their own (StartAuthRequest); the controls
-// are off until they come back.
+// Account tab: mirrors SettingsDialogWin32.TabAccount.inl. Signed in: the status line and
+// Sign out, which asks first and then restarts the app (AskToSignOut). Signed out: the
+// status line, Sign in, which restarts the app so the wizard opens to sign in, and the
+// signup link. The wizard is the one place to sign in.
 
 const bool busy = g_authBusy.load(std::memory_order_acquire);
 const bool loggedIn = EDreamClient::IsLoggedIn();
@@ -10,215 +10,86 @@ const float actionButtonHeight = S(36.f);
 const float sidePadding = S(60.f);
 
 ImVec4 authColor = ImVec4(0.89f, 0.20f, 0.24f, 1.0f);
-const char* authText = "Please sign in.";
-if (loggedIn)
-{
-    authColor = ImVec4(0.18f, 0.72f, 0.29f, 1.0f);
-    authText = "Signed in";
-}
-else if (g_sentCode)
-{
-    authColor = ImVec4(0.95f, 0.66f, 0.18f, 1.0f);
-    authText = "Check your email for a 6-digit, one-time code";
-}
-if (!loggedIn && g_sentCode && !g_authFailText.empty())
-{
-    authColor = ImVec4(0.89f, 0.20f, 0.24f, 1.0f);
-    authText = g_authFailText.c_str();
-}
+std::string authText = "Not signed in.";
 if (busy)
 {
     authColor = ImVec4(0.95f, 0.66f, 0.18f, 1.0f);
-    authText = g_authJob == AuthJob::SendCode   ? "Sending code..."
-             : g_authJob == AuthJob::Validate   ? "Checking code..."
-                                                : "Signing out...";
+    authText = "Signing out...";
+}
+else if (loggedIn)
+{
+    authColor = ImVec4(0.18f, 0.72f, 0.29f, 1.0f);
+    authText = std::string("Signed in as ") + g_nicknameBuf;
 }
 
 const float availW = ImGui::GetContentRegionAvail().x;
 const float availH = ImGui::GetContentRegionAvail().y;
 const float safePanelWidth = (availW < S(300.f)) ? S(300.f) : availW;
 
-const float formHeight = loggedIn ? S(100.f) : S(240.f);
+const float formHeight = (loggedIn || busy) ? S(100.f) : S(160.f);
 const float topPad = (availH - formHeight) * 0.5f;
 if (topPad > 0.f)
     ImGui::Dummy(ImVec2(0.f, topPad));
 
 ImGui::BeginChild("account_centered_body", ImVec2(safePanelWidth, formHeight), false,
                   ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
-ImGui::BeginDisabled(busy);
 
-if (loggedIn)
+// Single row: [dot status]  ...  [Sign out] or [Sign in...]
+// The text baseline is vertically centred within the button height.
+const float dotRadius  = S(10.f);
+const float lineHeight = ImGui::GetTextLineHeight();
+const float rowY       = ImGui::GetCursorPosY() + S(4.f); // small top guard
+const float textY      = rowY + (actionButtonHeight - lineHeight) * 0.5f;
+
+ImGui::SetCursorPos(ImVec2(sidePadding, textY));
 {
-    // Single row: [● Signed in as …]  ···  [Sign out]
-    // The text baseline is vertically centred within the button height.
-    const float dotRadius  = S(10.f);
-    const float lineHeight = ImGui::GetTextLineHeight();
-    const float rowY       = ImGui::GetCursorPosY() + S(4.f); // small top guard
-    const float textY      = rowY + (actionButtonHeight - lineHeight) * 0.5f;
-
-    // Green circle + "Signed in as" text
-    ImGui::SetCursorPos(ImVec2(sidePadding, textY));
-    {
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        const ImVec2 dotCenter(ImGui::GetCursorScreenPos().x + dotRadius,
-                               ImGui::GetCursorScreenPos().y + lineHeight * 0.5f);
-        drawList->AddCircleFilled(dotCenter, dotRadius,
-                                  ImGui::ColorConvertFloat4ToU32(authColor), 24);
-        ImGui::Dummy(ImVec2(dotRadius * 2.f, lineHeight));
-        ImGui::SameLine(0.f, S(8.f));
-        const std::string signedInText =
-            busy ? std::string(authText) : std::string("Signed in as ") + g_nicknameBuf;
-        ImGui::TextUnformatted(signedInText.c_str());
-    }
-
-    // Sign out button: right-aligned on the same row
-    const float signOutX = safePanelWidth - sidePadding - actionButtonWidth;
-    ImGui::SetCursorPos(ImVec2(signOutX, rowY));
-    // Plain button: once signed in, Close in the footer is the default (blue, Return).
-    if (ImGui::Button("Sign out", ImVec2(actionButtonWidth, actionButtonHeight)))
-    {
-        std::strncpy(g_previousLoginEmailBuf, g_nicknameBuf, sizeof g_previousLoginEmailBuf - 1);
-        g_previousLoginEmailBuf[sizeof g_previousLoginEmailBuf - 1] = '\0';
-        g_hasPreviousLoginEmail = true;
-        g_sentCode = false;
-        g_codeBuf[0] = '\0';
-        StartAuthRequest(AuthJob::SignOut);
-    }
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImVec2 dotCenter(ImGui::GetCursorScreenPos().x + dotRadius,
+                           ImGui::GetCursorScreenPos().y + lineHeight * 0.5f);
+    drawList->AddCircleFilled(dotCenter, dotRadius, ImGui::ColorConvertFloat4ToU32(authColor), 24);
+    ImGui::Dummy(ImVec2(dotRadius * 2.f, lineHeight));
+    ImGui::SameLine(0.f, S(8.f));
+    ImGui::TextUnformatted(authText.c_str());
 }
 
-bool emailEnter = false;
-bool codeEnter = false;
-if (!loggedIn)
+const float actionX = safePanelWidth - sidePadding - actionButtonWidth;
+ImGui::SetCursorPos(ImVec2(actionX, rowY));
+if (loggedIn || busy)
 {
-    ImGui::Spacing();
-    const float contentW = safePanelWidth - sidePadding * 2.f;
-    const float fieldGap = S(10.f);
-    const float emailLabelW = ImGui::CalcTextSize("Email:").x;
-    const float codeLabelW = ImGui::CalcTextSize("Code:").x;
-    const float labelW = (emailLabelW > codeLabelW) ? emailLabelW : codeLabelW;
-    const float emailInputW = contentW - labelW - fieldGap;
-    const float codeInputW = S(96.f);
-    const float leftX = sidePadding;
-
-    ImGui::SetCursorPosX(leftX);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Email:");
-    ImGui::BeginDisabled(g_sentCode);
-    ImGui::SameLine(0.f, fieldGap);
-    ImGui::PushItemWidth(emailInputW);
-    emailEnter = InputTextWithPlaceholder("##email", "eg: john@smith.com", g_nicknameBuf,
-                                          sizeof g_nicknameBuf, ImGuiInputTextFlags_EnterReturnsTrue);
-    DrawFocusedInputDecoration(ImGui::IsItemActive() || ImGui::IsItemFocused());
-    ImGui::PopItemWidth();
+    // Plain button: once signed in, Close in the footer is the default (blue, Return).
+    ImGui::BeginDisabled(busy || AskingSomething());
+    if (ImGui::Button("Sign out", ImVec2(actionButtonWidth, actionButtonHeight)))
+        AskToSignOut();
     ImGui::EndDisabled();
-
-    // Code, with Send Code / Validate at the right of the row, just under the email
-    // field, as on Windows.
-    // The button is taller than the field it is centred on: move the row down by what
-    // it sticks up, and a little more, to keep it clear of the email field.
-    const float codeRowY = ImGui::GetCursorPosY() + S(6.f) +
-                           (std::max)(0.f, (actionButtonHeight - ImGui::GetFrameHeight()) * 0.5f);
-    ImGui::SetCursorPosY(codeRowY);
-    ImGui::SetCursorPosX(leftX);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Code:");
-    ImGui::BeginDisabled(!g_sentCode);
-    ImGui::SameLine(0.f, fieldGap);
-    ImGui::PushItemWidth(codeInputW);
-    codeEnter = InputTextWithPlaceholder("##code", "", g_codeBuf, sizeof g_codeBuf,
-                                         ImGuiInputTextFlags_CharsDecimal |
-                                             ImGuiInputTextFlags_EnterReturnsTrue);
-    StripNonDigits(g_codeBuf);
-    if (std::strlen(g_codeBuf) < 6)
-        g_authFailText.clear();  // fixing the code: back to "Check your email..."
-    DrawFocusedInputDecoration(ImGui::IsItemActive() || ImGui::IsItemFocused());
-    ImGui::PopItemWidth();
+}
+else
+{
+    // Sign in, the default button (blue, Return) while signed out.
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 1.00f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.56f, 1.00f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.00f, 0.40f, 0.86f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
+    if (g_boldUiFont) ImGui::PushFont(g_boldUiFont);
+    const bool returnPressed = !AskingSomething() && !ImGui::GetIO().WantTextInput &&
+                               (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                                ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+    ImGui::BeginDisabled(AskingSomething());
+    if (ImGui::Button("Sign in...", ImVec2(actionButtonWidth, actionButtonHeight)) || returnPressed)
+        RestartToSignIn();
     ImGui::EndDisabled();
+    if (g_boldUiFont) ImGui::PopFont();
+    ImGui::PopStyleColor(4);
 
-    const float actionX = safePanelWidth - sidePadding - actionButtonWidth;
-    ImGui::SetCursorPos(ImVec2(actionX, codeRowY + (ImGui::GetFrameHeight() - actionButtonHeight) * 0.5f));
-    if (!g_sentCode)
-    {
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 1.00f, 1.00f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.56f, 1.00f, 1.00f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.00f, 0.40f, 0.86f, 1.00f));
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
-        if (g_boldUiFont) ImGui::PushFont(g_boldUiFont);
-        const bool sendClicked = ImGui::Button("Send Code", ImVec2(actionButtonWidth, actionButtonHeight));
-        if ((sendClicked || emailEnter) && !busy)
-        {
-            TrimWhitespaceInPlace(g_nicknameBuf);
-            g_Settings()->Set("settings.generator.nickname", std::string(g_nicknameBuf));
-            g_Settings()->Storage()->Commit();
-            StartAuthRequest(AuthJob::SendCode);
-        }
-        if (g_boldUiFont) ImGui::PopFont();
-        ImGui::PopStyleColor(4);
-    }
-    else
-    {
-        // Grey and disabled until the code has 6 digits, then blue: the server rejects a
-        // shorter one, and a faded blue didn't show the difference (#1062).
-        const bool canValidate = std::strlen(g_codeBuf) == 6 && !busy;
-        const bool validating = busy && g_authJob == AuthJob::Validate;
-        ImGui::BeginDisabled(!canValidate);
-        if (canValidate)
-        {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 1.00f, 1.00f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.56f, 1.00f, 1.00f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.00f, 0.40f, 0.86f, 1.00f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
-        }
-        if (g_boldUiFont) ImGui::PushFont(g_boldUiFont);
-        const bool validateClicked =
-            ImGui::Button(validating ? "Verifying...###validate" : "Validate###validate",
-                          ImVec2(actionButtonWidth, actionButtonHeight));
-        if (g_boldUiFont) ImGui::PopFont();
-        if (canValidate)
-            ImGui::PopStyleColor(4);
-        ImGui::EndDisabled();
-        if ((validateClicked || codeEnter) && canValidate)
-        {
-            StripNonDigits(g_codeBuf);
-            StartAuthRequest(AuthJob::Validate, std::string(g_codeBuf));
-        }
-    }
-
-    // The status line, then Start again under it at the right.
-    ImGui::SetCursorPosY(codeRowY + (std::max)(ImGui::GetFrameHeight(), actionButtonHeight) +
-                         ImGui::GetStyle().ItemSpacing.y);
-    ImGui::SetCursorPosX(leftX);
-    {
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        const float dotRadius = S(10.f);
-        const float lineHeight = ImGui::GetTextLineHeight();
-        const ImVec2 dotCenter(ImGui::GetCursorScreenPos().x + dotRadius,
-                               ImGui::GetCursorScreenPos().y + lineHeight * 0.5f);
-        drawList->AddCircleFilled(dotCenter, dotRadius, ImGui::ColorConvertFloat4ToU32(authColor), 24);
-        ImGui::Dummy(ImVec2(dotRadius * 2.f, lineHeight));
-        ImGui::SameLine(0.f, 8.f);
-    }
-    ImGui::TextUnformatted(authText);
-
-    ImGui::SetCursorPosX(actionX);
-    ImGui::BeginDisabled(!g_sentCode);
-    if (ImGui::Button("Start again", ImVec2(actionButtonWidth, actionButtonHeight)))
-    {
-        g_sentCode = false;
-        g_codeBuf[0] = '\0';
-        g_authFailText.clear();
-    }
-    ImGui::EndDisabled();
-
-    ImGui::SetCursorPosX(sidePadding);
+    // The signup link, across the bottom.
+    ImGui::SetCursorPos(ImVec2(sidePadding, formHeight - actionButtonHeight - S(2.f)));
     ImGui::PushStyleColor(ImGuiCol_Button, Palette().secondaryButton);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Palette().secondaryButtonHovered);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, Palette().secondaryButtonActive);
     ImGui::PushStyleColor(ImGuiCol_Text, Palette().text);
-    if (ImGui::Button("Need an account? Create one", ImVec2(contentW, actionButtonHeight)))
+    if (ImGui::Button("Need an account? Create one",
+                      ImVec2(safePanelWidth - sidePadding * 2.f, actionButtonHeight)))
         PlatformUtils::OpenURLExternally(kUrlCreateAccount);
     ImGui::PopStyleColor(4);
 }
 
-ImGui::EndDisabled();
 ImGui::EndChild();

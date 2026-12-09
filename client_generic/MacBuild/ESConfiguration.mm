@@ -33,10 +33,7 @@ static CFC::Move g_contentMove;
 @interface ESConfiguration () <NSTextFieldDelegate>
 {
     id m_escapeMonitor;
-    // Just signed out, and nothing typed since: OK is the blue button, since a sign-out
-    // can't be cancelled. Typing an email hands Return back to Send code.
-    BOOL m_justSignedOut;
-    BOOL m_authBusy; // a sign-in or sign-out request is running off the main thread
+    BOOL m_authBusy; // the sign-out request is running off the main thread
     id m_textChangeObserver;
     NSArray* m_savedValues;  // the settings as loaded or saved: OK is on when they differ
     void (^m_cancelMove)(void);  // the Cancel button of a content folder move
@@ -432,7 +429,14 @@ static NSString* StoredContentFolder()
         });
     }];
 #else
-    // Open the app again once this copy has quit and let go of its instance lock.
+    [self relaunch];
+#endif
+}
+
+#ifndef SCREEN_SAVER
+// Opens the app again once this copy has quit and let go of its instance lock, then quits.
+- (void)relaunch
+{
     NSString* appPath = NSBundle.mainBundle.bundlePath;
     NSString* pid = [NSString stringWithFormat:@"%d", NSProcessInfo.processInfo.processIdentifier];
     NSTask* task = [[NSTask alloc] init];
@@ -448,8 +452,8 @@ static NSString* StoredContentFolder()
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSApp terminate:nil];
     });
-#endif
 }
+#endif
 
 // Closes without saving. The dialog reloads the saved settings when it opens again.
 - (IBAction)cancel:(id)__unused sender
@@ -648,11 +652,21 @@ static NSString* StoredContentFolder()
 
 - (void)updateAuthUI
 {
-    [self updateAuthUI:@"Please sign in."];
+#ifdef SCREEN_SAVER
+    [self updateAuthUI:@"Not signed in. Open infinidream to sign in."];
+#else
+    [self updateAuthUI:@"Not signed in."];
+#endif
 }
 
 - (void)updateAuthUI:(NSString*)failMessage
 {
+    // The sign-in form's controls, still in SettingsDialog.xib, are never shown: the wizard
+    // is the one place to sign in.
+    for (NSView* view in @[ retryLoginButton, emailLabel, digitCodeLabel, emailTextField,
+                            digitCodeTextField ])
+        view.hidden = YES;
+
     // Hidden, the heading still holds its place, so the box under it doesn't move.
     signInHeading.hidden = EDreamClient::IsLoggedIn();
     // Send code and Verify sit on the Code row; Sign out, with that row gone, at the bottom right.
@@ -667,76 +681,37 @@ static NSString* StoredContentFolder()
         signInButton.title = @"Sign out";
         [signInButton setEnabled:true];
 
-        [retryLoginButton setHidden:true];
+        [signInButton setHidden:NO];
         [createAccountButton setHidden:YES];
         [tabView setHidden:NO];
-
-        [emailLabel setHidden:YES];
-        [digitCodeLabel setHidden:YES];
-
-        [emailTextField setHidden:YES];
-        [digitCodeTextField setHidden:YES];
-
         [signInButton.superview setNeedsLayout:true];
     }
     else
     {
-        if (!m_sentCode) {
-            loginStatusImage.image = self->redImage;
-            loginTestStatusText.stringValue = failMessage;
-            m_loginWasSuccessful = NO;
-            
-            signInButton.title = @"Send code";
-            [signInButton setEnabled:true];
-
-            [retryLoginButton setHidden:false];
-            [retryLoginButton setEnabled:false];
-            [createAccountButton setHidden:false];
-
-            [tabView setHidden:YES];
-
-            [emailLabel setHidden:NO];
-            [digitCodeLabel setHidden:NO];
-
-            [emailTextField setHidden:NO];
-            [emailTextField setEnabled:YES];
-            [digitCodeTextField setHidden:NO];
-            [digitCodeTextField setEnabled:NO];
-            
-            //[signInButton.superview setNeedsLayout:true];
-        } else {
-            loginStatusImage.image = self->yellowImage;
-            loginTestStatusText.stringValue = @"Check your email for a 6-digit, one-time code";
-            m_loginWasSuccessful = NO;
-            
-            signInButton.title = @"Validate";
-            // Only allow validating once a full 6-digit code is entered
-            [signInButton setEnabled:(digitCodeTextField.stringValue.length == 6)];
-
-            [retryLoginButton setHidden:false];
-            [retryLoginButton setEnabled:true];
-            [createAccountButton setHidden:false];
-
-            [tabView setHidden:YES];
-
-            [emailLabel setHidden:NO];
-            [digitCodeLabel setHidden:NO];
-
-            [emailTextField setHidden:NO];
-            [emailTextField setEnabled:NO];
-            [digitCodeTextField setHidden:NO];
-            [digitCodeTextField setEnabled:YES];
-        }
+        // The wizard is the one place to sign in: Sign in restarts the app, which opens it.
+        // The screensaver can't restart the app, so it only says to open it.
+        loginStatusImage.image = self->redImage;
+        loginTestStatusText.stringValue = failMessage;
+        m_loginWasSuccessful = NO;
+        signInButton.title = @"Sign in\u2026";
+#ifdef SCREEN_SAVER
+        [signInButton setHidden:YES];
+#else
+        [signInButton setHidden:NO];
+        [signInButton setEnabled:YES];
+#endif
+        [createAccountButton setHidden:NO];
+        [tabView setHidden:YES];
     }
 
     [self updateDefaultButton];
 }
 
-// Return goes to the default (blue) button: OK once signed in or just signed out,
-// otherwise Send code / Validate. Escape cancels via the monitor in awakeFromNib.
+// Return goes to the default (blue) button: OK once signed in, otherwise Sign in. Escape
+// cancels via the monitor in awakeFromNib.
 - (void)updateDefaultButton
 {
-    BOOL okIsDefault = EDreamClient::IsLoggedIn() || m_justSignedOut;
+    BOOL okIsDefault = EDreamClient::IsLoggedIn();
     okButton.keyEquivalent = okIsDefault ? @"\r" : @"";
     signInButton.keyEquivalent = okIsDefault ? @"" : @"\r";
 }
@@ -1033,15 +1008,6 @@ static NSString* StoredContentFolder()
     [self updateOKButton];
 }
 
-- (IBAction)restartLogin:(id)__unused sender
-{
-    // Restart validation
-    m_loginWasSuccessful = false;
-    m_sentCode = false;
-    digitCodeTextField.stringValue = @"";
-    [self updateAuthUI];
-}
-
 // MARK: Validate login
 
 // Runs a sign-in or sign-out request off the main thread, then `done` back on it. On the
@@ -1064,96 +1030,50 @@ static NSString* StoredContentFolder()
     });
 }
 
+// The account button: Sign out once signed in, Sign in otherwise (the xib still calls it
+// validateLogin:). Sign out asks first, then restarts the app, which opens the wizard to sign
+// in again; Sign in restarts it straight away (#1063). The screensaver can't restart the app:
+// it only signs out.
 - (IBAction)validateLogin:(id)__unused sender
 {
     if (m_authBusy)
         return;
 
-    if (EDreamClient::IsLoggedIn())
+    if (!EDreamClient::IsLoggedIn())
     {
-        // Store the current email before signing out
-        m_previousLoginEmail = [emailTextField.stringValue copy];
+#ifndef SCREEN_SAVER
+        g_Log->Info("Restarting to sign in");
+        [self relaunch];
+#endif
+        return;
+    }
 
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = @"Sign out?";
+#ifdef SCREEN_SAVER
+    alert.informativeText = @"Open infinidream to sign in again.";
+    [alert addButtonWithTitle:@"Sign Out"];
+#else
+    alert.informativeText = @"infinidream will restart, and then you can sign in.";
+    [alert addButtonWithTitle:@"Sign Out and Restart"];
+#endif
+    [alert addButtonWithTitle:@"Cancel"];
+    m_confirming = YES;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        self->m_confirming = NO;
+        if (response != NSAlertFirstButtonReturn)
+            return;
         [self runAuthRequest:^{
             EDreamClient::SignOut();
         } then:^{
-            self->m_sentCode = false;
-            self->digitCodeTextField.stringValue = @"";
-            self->m_justSignedOut = !EDreamClient::IsLoggedIn();
+#ifndef SCREEN_SAVER
+            g_Log->Info("Signed out; restarting to sign in");
+            [self relaunch];
+#else
             [self updateAuthUI];
+#endif
         }];
-    }
-    else
-    {
-        if (!m_sentCode) {
-            // Also trim the email address just in case here, AppKit is unpredictible
-             NSString *trimmedEmail = [emailTextField.stringValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
- 
-
-            // Save email
-            ESScreensaver_SetStringSetting("settings.generator.nickname",
-                                           trimmedEmail.UTF8String);
-            
-            // Make sure we save that locally
-            m_origNickname = trimmedEmail;
-            
-            // Update the text field with the trimmed value for consistency
-            emailTextField.stringValue = trimmedEmail;
-
-            // Ask for the code to be sent
-            m_justSignedOut = NO;
-            auto result = std::make_shared<EDreamClient::SendCodeResult>();
-            [self runAuthRequest:^{
-                *result = EDreamClient::SendCode();
-            } then:^{
-                if (result->success) {
-                    self->m_sentCode = true;
-                    [self updateAuthUI];
-                } else {
-                    self->m_sentCode = false;
-                    self->loginStatusImage.image = self->redImage;
-                    MagicLink_ShowSendFailureAlert(self.window, *result);
-                    // Back to the email field, enabled, for another try.
-                    [self updateAuthUI];
-                }
-            }];
-        } else {
-            if (digitCodeTextField.stringValue.length != 6) {
-                return;
-            }
-
-            // Try validating code
-            const std::string code = digitCodeTextField.stringValue.UTF8String;
-            auto validateResult = std::make_shared<EDreamClient::ValidateCodeResult>();
-            [self runAuthRequest:^{
-                *validateResult = EDreamClient::ValidateCodeDetailed(code);
-            } then:^{
-                if (validateResult->success) {
-                    // Login successful
-                    self->m_sentCode = false;
-                    self->m_loginWasSuccessful = true;
-
-                    // Check if the email has changed from the previous login. Email
-                    // addresses aren't case-sensitive (code review M12).
-                    if (self->m_previousLoginEmail &&
-                        [self->m_previousLoginEmail caseInsensitiveCompare:
-                                                        self->emailTextField.stringValue] !=
-                            NSOrderedSame) {
-                        [self showRestartMessageAndRelaunch];
-                    }
-
-                    EDreamClient::DidSignIn(); // Let client know we signed in
-
-                    [self updateAuthUI];
-                } else {
-                    // Code validation failed
-                    self->m_loginWasSuccessful = false;
-                    MagicLink_ShowValidateFailureAlert(self.window, *validateResult);
-                    [self updateAuthUI];
-                }
-            }];
-        }
-    }
+    }];
 }
 
 - (IBAction)goToHelpPage:(id)__unused sender
@@ -1185,45 +1105,6 @@ static NSString* StoredContentFolder()
 #endif
 }
 
-#pragma mark - NSTextFieldDelegate
-
-- (void)controlTextDidChange:(NSNotification *)notification
-{
-    if (notification.object == emailTextField) {
-        if (m_justSignedOut) {
-            m_justSignedOut = NO;
-            [self updateDefaultButton];
-        }
-        return;
-    }
-    if (notification.object != digitCodeTextField) {
-        return;
-    }
-
-    NSString *text = digitCodeTextField.stringValue;
-
-    // Remove non-digits
-    NSString *numbersOnly = [text stringByReplacingOccurrencesOfString:@"[^0-9]"
-                                                            withString:@""
-                                                               options:NSRegularExpressionSearch
-                                                                 range:NSMakeRange(0, text.length)];
-
-    // Limit to 6 digits
-    if (numbersOnly.length > 6) {
-        numbersOnly = [numbersOnly substringToIndex:6];
-    }
-
-    // Update field if changed
-    if (![text isEqualToString:numbersOnly]) {
-        digitCodeTextField.stringValue = numbersOnly;
-    }
-
-    // Only allow validating once a full 6-digit code is entered
-    if (m_sentCode && !EDreamClient::IsLoggedIn()) {
-        [signInButton setEnabled:(numbersOnly.length == 6)];
-    }
-}
-
 - (void)dealloc
 {
     if (m_escapeMonitor)
@@ -1232,28 +1113,6 @@ static NSString* StoredContentFolder()
         [NSNotificationCenter.defaultCenter removeObserver:m_textChangeObserver];
     [emailTextField setDelegate:nil];
     [digitCodeTextField setDelegate:nil];
-}
-
-- (void)showRestartMessageAndRelaunch
-{
-    NSAlert *alert = [[NSAlert alloc] init];
-    [alert setMessageText:@"Account Change Detected"];
-    [alert setInformativeText:@"infinidream will now exit. Please restart the application to take your new settings into account."];
-    [alert addButtonWithTitle:@"OK"];
-    
-    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse returnCode) {
-        if (returnCode == NSAlertFirstButtonReturn) {
-            // Defer exit to the next run loop so the sheet can fully dismiss (avoids hang).
-            dispatch_async(dispatch_get_main_queue(), ^{
-#ifndef SCREEN_SAVER
-                // The settings sheet is still open, so terminate: would refuse. Stop the
-                // engine's threads before exit() runs static destructors (#918).
-                [ESScreensaverView shutDownEngineBeforeExit];
-#endif
-                exit(0);
-            });
-        }
-    }];
 }
 
 @end

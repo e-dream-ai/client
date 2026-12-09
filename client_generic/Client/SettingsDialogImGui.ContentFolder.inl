@@ -8,6 +8,7 @@
 //   std::filesystem::path PathFromText(const char* utf8);
 //   std::string PathText(const std::filesystem::path& path);   // UTF-8
 //   void QuitToRestart();   // closes the app once the restart is arranged
+//   void StartSignOut();    // signs out off the UI thread; then calls RestartToSignIn()
 // and, after including this, SaveSettings() and CloseDialog(bool save). It includes
 // ContentFolderChange.h at the top of the file, outside any namespace: this is included
 // inside the dialog's anonymous namespace.
@@ -114,6 +115,8 @@ enum class Asking
     None,
     Question,    // g_question, with its buttons
     Moving,      // progress, Cancel
+    SignOut,     // "Sign out?": Sign Out and Restart, Cancel
+    SigningOut,  // no buttons: the sign-out request is out
     Restarting,  // no buttons: the app is quitting
 };
 
@@ -157,6 +160,36 @@ static void SaveAndRestart()
     g_asking = Asking::Restarting;
     g_question = {CFC::Ask::None, "Restarting",
                   {{"infinidream is restarting to use the new folder.", {}}}};
+    QuitToRestart();
+}
+
+// MARK: Signing out
+
+// Sign out restarts the app, which then opens the first-run wizard to sign in again: the
+// wizard is the one place to sign in, so the settings have no sign-in form of their own.
+static void StartSignOut();
+
+static void AskToSignOut()
+{
+    g_asking = Asking::SignOut;
+    g_question = {CFC::Ask::None, "Sign out?",
+                  {{"infinidream will restart, and then you can sign in.", {}}}};
+}
+
+// Restarts, so the wizard opens to sign in: while signed out, it opens at startup. If the
+// restart can't be arranged, asks the user to quit and open the app again.
+static void RestartToSignIn()
+{
+    g_Log->Info("Restarting to sign in");
+    if (!CFC::ScheduleRelaunch())
+    {
+        AskUser({CFC::Ask::MoveError, "Restart infinidream",
+                 {{"Quit infinidream and open it again to sign in.", {}}}});
+        return;
+    }
+    g_asking = Asking::Restarting;
+    g_question = {CFC::Ask::None, "Restarting",
+                  {{"infinidream is restarting so you can sign in.", {}}}};
     QuitToRestart();
 }
 
@@ -316,11 +349,14 @@ static constexpr std::initializer_list<const char*> kOkButton = {"OK"};
 static constexpr std::initializer_list<const char*> kSwitchButtons = {"Switch and Restart", "Cancel"};
 static constexpr std::initializer_list<const char*> kMoveButtons = {"Move", "Use As Is", "Cancel"};
 static constexpr std::initializer_list<const char*> kMovingButtons = {"Cancel"};
+static constexpr std::initializer_list<const char*> kSignOutButtons = {"Sign Out and Restart", "Cancel"};
 
 static std::initializer_list<const char*> CurrentAskButtons()
 {
     if (g_asking == Asking::Moving)
         return kMovingButtons;
+    if (g_asking == Asking::SignOut)
+        return kSignOutButtons;
     if (g_asking != Asking::Question)
         return {};
     switch (g_question.ask)
@@ -483,6 +519,17 @@ static void DrawAskPopup(float viewportW)
                 FinishContentMove();
             break;
         }
+        case Asking::SignOut:
+            if (const int pressed = AskButtons(kSignOutButtons); pressed == 0)
+            {
+                g_asking = Asking::SigningOut;
+                g_question = {CFC::Ask::None, "Signing out", {{"Signing out...", {}}}};
+                StartSignOut();
+            }
+            else if (pressed == 1)
+                AskNothing();
+            break;
+        case Asking::SigningOut:
         case Asking::Restarting:
         case Asking::None:
             break;
