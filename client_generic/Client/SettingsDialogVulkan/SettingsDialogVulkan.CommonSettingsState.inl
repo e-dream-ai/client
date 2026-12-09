@@ -13,6 +13,7 @@ static void LoadSettingsForShow()
     CopySettingToBuf("settings.generator.nickname", std::string(), g_nicknameBuf, sizeof g_nicknameBuf);
     g_codeBuf[0] = '\0';
     g_sentCode = false;
+    g_authFailText.clear();
     g_previousLoginEmailBuf[0] = '\0';
     g_hasPreviousLoginEmail = false;
     g_versionText = PlatformUtils::GetVersionLine();

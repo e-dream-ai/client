@@ -161,11 +161,15 @@ else
     }
     else
     {
+        // Grey until the code has 6 digits, then the accent button: a faded accent didn't
+        // show the difference (#1062).
         const bool canValidate = std::strlen(g_codeBuf) == 6 && !busy;
         ImGui::BeginDisabled(!canValidate);
-        pushAccent();
+        if (canValidate)
+            pushAccent();
         const bool validateClicked = ImGui::Button("Validate", ImVec2(actionButtonWidth, actionButtonHeight));
-        popAccent();
+        if (canValidate)
+            popAccent();
         ImGui::EndDisabled();
         if ((validateClicked || codeEnter) && canValidate)
         {

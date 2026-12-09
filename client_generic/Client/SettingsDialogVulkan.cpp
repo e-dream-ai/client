@@ -129,6 +129,9 @@ char g_codeBuf[32]               = {};
 char g_previousLoginEmailBuf[256] = {};
 bool g_hasPreviousLoginEmail     = false;
 bool g_sentCode                  = false;
+// Why the last code didn't sign in, for the red status line under the code (the popup has
+// gone by then). Cleared by a new code, Start again, or editing the code.
+std::string g_authFailText;
 char g_statusBuf[256]            = {};
 char g_errorPopupMessage[512]    = {};
 // Open the "##auth_error" popup at the next frame: set where a request's result is taken
@@ -283,6 +286,7 @@ static void FinishAuthRequest()
     }
     g_authBusy.store(false, std::memory_order_release);
 
+    g_authFailText.clear();
     if (job == AuthJob::SendCode)
     {
         g_sentCode = sendResult.success;
@@ -319,6 +323,12 @@ static void FinishAuthRequest()
             ShowAuthPopup(validateResult.message.empty()
                               ? "Validation failed. Please request a new code and sign in again."
                               : validateResult.message.c_str());
+            // Short, as the wizard's line under its code: the popup carried the details.
+            g_authFailText =
+                validateResult.httpCode >= 400 && validateResult.httpCode < 500
+                    ? "Invalid code. Check for typos, or Start again for a new one."
+                : validateResult.httpCode >= 500 ? "Server error. Try again later."
+                                                 : "Can't reach the server. Try again shortly.";
         }
     }
 }
