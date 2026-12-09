@@ -343,7 +343,14 @@ bool CRendererVulkan::createSwapchain(VkSurfaceKHR surface,
 {
     // Surface capabilities
     VkSurfaceCapabilitiesKHR caps;
-    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_physicalDevice, surface, &caps);
+    const VkResult capsResult =
+        vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_physicalDevice, surface, &caps);
+    if (capsResult != VK_SUCCESS)
+    {
+        g_Log->Error("CRendererVulkan: can't read the surface's capabilities (VkResult %d)",
+                     static_cast<int>(capsResult));
+        return false;
+    }
 
     // Choose format: an 8-bit _UNORM format in the sRGB color space. Like Mac
     // (Metal BGRA8Unorm) and Windows (DX11 R8G8B8A8_UNORM), pixel values are
@@ -356,6 +363,13 @@ bool CRendererVulkan::createSwapchain(VkSurfaceKHR surface,
     std::vector<VkSurfaceFormatKHR> formats(fmtCount);
     vkGetPhysicalDeviceSurfaceFormatsKHR(m_physicalDevice, surface, &fmtCount, formats.data());
 
+    // No formats at all would make formats[0] read past the end (code review L19).
+    formats.resize(fmtCount);
+    if (formats.empty())
+    {
+        g_Log->Error("CRendererVulkan: the surface offers no formats");
+        return false;
+    }
     VkSurfaceFormatKHR chosenFmt = formats[0];
     bool foundUnorm = false;
     for (VkFormat want : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM})
@@ -410,7 +424,22 @@ bool CRendererVulkan::createSwapchain(VkSurfaceKHR surface,
     else if (!m_screenshotDir.empty())
         g_Log->Warning("CRendererVulkan: can't take test screenshots of this swapchain");
     sci.preTransform     = caps.currentTransform;
-    sci.compositeAlpha   = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    // Opaque, if the surface supports it, as nearly all do; otherwise the first mode it does
+    // (code review L19: opaque was used unchecked, which is invalid where it isn't offered).
+    sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    if (!(caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR))
+    {
+        for (VkCompositeAlphaFlagBitsKHR mode : {VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+                                                 VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+                                                 VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR})
+            if (caps.supportedCompositeAlpha & mode)
+            {
+                sci.compositeAlpha = mode;
+                break;
+            }
+        g_Log->Warning("CRendererVulkan: the surface doesn't support opaque composite alpha; "
+                       "using 0x%x", static_cast<unsigned>(sci.compositeAlpha));
+    }
     sci.presentMode      = presentMode;
     sci.clipped          = VK_TRUE;
 
