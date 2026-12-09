@@ -88,6 +88,18 @@ bool CTextureFlatDX11::Upload(const uint8_t* _data, CImageFormat _format,
                               uint32_t _bytesPerRow, bool _mipMapped,
                               uint32_t _mipMapLevel)
 {
+    // The textures are made for RGBA8, and every image the client uploads is ours and RGBA8.
+    // Any other format is refused: an RGB8 image (a PNG without alpha) went into an RGBA8
+    // texture with 3-byte pixels and drew as garbage, and a grey one drew red
+    // (code review W17; Linux, L18).
+    if (_format.getFormatEnum() != eImage_RGBA8)
+    {
+        g_Log->Error("CTextureFlatDX11: refusing a %ux%u %s image: only RGBA8 (a PNG with "
+                     "an alpha channel, 8 bits per channel) can be drawn",
+                     _width, _height, _format.GetDescription().c_str());
+        return false;
+    }
+
     try
     {
         // Create new texture only if needed

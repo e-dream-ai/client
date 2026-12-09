@@ -76,8 +76,9 @@ bool CTextureFlatMetal::Upload(spCImage _spImage)
     uint32_t mipMapLevel = 0;
     while ((pSrc = _spImage->GetData(mipMapLevel)) != NULL)
     {
-        Upload(pSrc, format, width, height, bytesPerRow, mipMapped,
-               mipMapLevel);
+        if (!Upload(pSrc, format, width, height, bytesPerRow, mipMapped,
+                    mipMapLevel))
+            return false;
         mipMapLevel++;
     }
     return true;
@@ -88,6 +89,18 @@ bool CTextureFlatMetal::Upload(const uint8_t* _data, CImageFormat _format,
                                uint32_t _bytesPerRow, bool _mipMapped,
                                uint32_t _mipMapLevel)
 {
+    // The textures are made for RGBA8, and every image the client uploads is ours and RGBA8.
+    // Any other format is refused: an RGB8 image (a PNG without alpha) went into an RGBA8
+    // texture with 3-byte pixels and drew as garbage, reading past the end of its last row,
+    // and a grey one drew red (code review M16; Linux, L18).
+    if (_format.getFormatEnum() != eImage_RGBA8)
+    {
+        g_Log->Error("CTextureFlatMetal: refusing a %ux%u %s image: only RGBA8 (a PNG with "
+                     "an alpha channel, 8 bits per channel) can be drawn",
+                     _width, _height, _format.GetDescription().c_str());
+        return false;
+    }
+
     TextureFlatMetalContext* textureContext =
         (__bridge TextureFlatMetalContext*)m_pTextureContext;
 
