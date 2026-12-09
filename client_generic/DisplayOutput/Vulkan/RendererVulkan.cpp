@@ -17,6 +17,7 @@
 #include "SettingsDialogVulkan.h"
 
 #include <algorithm>
+#include <thread>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -73,6 +74,9 @@ CRendererVulkan::~CRendererVulkan()
     // Font objects are ImGui-managed; just release the shared_ptr refs.
     m_fontPool.clear();
 
+    // The device is idle: everything retired can go, before the pools it came from.
+    destroyRetired(true);
+
     // White texture
     if (m_whiteDescSet  != VK_NULL_HANDLE) { /* freed with pool */ }
     if (m_whiteView     != VK_NULL_HANDLE) vkDestroyImageView(m_device, m_whiteView, nullptr);
@@ -121,6 +125,39 @@ CRendererVulkan::~CRendererVulkan()
     // Null the handle so any CTextureFlatVulkan dtor that still holds a raw
     // renderer pointer sees VK_NULL_HANDLE and skips destroy calls safely.
     m_device = VK_NULL_HANDLE;
+}
+
+void CRendererVulkan::Retire(std::function<void(VkDevice)> destroy)
+{
+    // Counting the frame being recorded, if one is: it may have drawn with them already.
+    std::lock_guard<std::mutex> lock(m_retiredMutex);
+    m_retired.push_back({m_framesSubmitted.load(std::memory_order_acquire) + 1, std::move(destroy)});
+}
+
+// With all false, destroys what no frame in flight can use: called after BeginFrame has waited
+// on this slot's fence, by when every frame but the last MAX_FRAMES_IN_FLIGHT - 1 submitted has
+// finished, and everything submitted before them on the queue. Objects retired when `submitted`
+// frames had been submitted, or would be, are free once frame `submitted` - 1 has finished.
+void CRendererVulkan::destroyRetired(bool all)
+{
+    std::vector<RetiredObjects> ready;
+    {
+        std::lock_guard<std::mutex> lock(m_retiredMutex);
+        if (m_retired.empty())
+            return;
+        const uint64_t submitted = m_framesSubmitted.load(std::memory_order_acquire);
+        auto keep = m_retired.begin();
+        for (auto& r : m_retired)
+        {
+            if (all || r.submitted + MAX_FRAMES_IN_FLIGHT - 1 <= submitted)
+                ready.push_back(std::move(r));
+            else
+                *keep++ = std::move(r);
+        }
+        m_retired.erase(keep, m_retired.end());
+    }
+    for (auto& r : ready)
+        r.destroy(m_device);
 }
 
 void CRendererVulkan::WaitForIdle()
@@ -176,8 +213,11 @@ void CRendererVulkan::EndSingleTimeCommands(VkCommandBuffer cmd)
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers    = &cmd;
 
-    vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
-    vkQueueWaitIdle(m_graphicsQueue);
+    const VkResult result = vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
+    if (result != VK_SUCCESS)
+        stopDrawing("vkQueueSubmit (one-time commands)", result);
+    else
+        vkQueueWaitIdle(m_graphicsQueue);
     vkFreeCommandBuffers(m_device, m_commandPool, 1, &cmd);
 }
 
@@ -1389,9 +1429,24 @@ void CRendererVulkan::recreateSwapchain()
 
 // BeginFrame
 // ---------------------------------------------------------------------------
+void CRendererVulkan::stopDrawing(const char* what, VkResult result)
+{
+    if (!m_drawingStopped)
+        g_Log->Error("CRendererVulkan: %s failed (VkResult %d): no more frames will be drawn; "
+                     "restart infinidream", what, static_cast<int>(result));
+    m_drawingStopped = true;
+}
+
 bool CRendererVulkan::BeginFrame()
 {
     if (m_inFrame) return true;
+
+    // The window still handles its events, so it can be closed, without spinning.
+    if (m_drawingStopped)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        return false;
+    }
 
     // Skip frames while the window has no drawable area (minimized on some WMs).
     if (m_spDisplay->Width() == 0 || m_spDisplay->Height() == 0)
@@ -1418,8 +1473,14 @@ bool CRendererVulkan::BeginFrame()
     }
 
     // Wait for previous frame in this slot
-    vkWaitForFences(m_device, 1, &m_inFlightFence[m_currentFrame],
-                    VK_TRUE, UINT64_MAX);
+    const VkResult waitResult = vkWaitForFences(m_device, 1, &m_inFlightFence[m_currentFrame],
+                                                VK_TRUE, UINT64_MAX);
+    if (waitResult != VK_SUCCESS)
+    {
+        stopDrawing("vkWaitForFences", waitResult);
+        return false;
+    }
+    destroyRetired(false);
     if (m_screenshotPending == m_currentFrame)
         saveScreenshot();
 
@@ -1432,6 +1493,17 @@ bool CRendererVulkan::BeginFrame()
     {
         recreateSwapchain();
         return false;  // Skip this frame
+    }
+    // Any other error: no image was acquired, so its index is stale. The fence isn't reset
+    // yet, so the next frame can try again; a lost device or surface won't come back.
+    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
+    {
+        if (result == VK_ERROR_DEVICE_LOST || result == VK_ERROR_SURFACE_LOST_KHR)
+            stopDrawing("vkAcquireNextImageKHR", result);
+        else
+            g_Log->Warning("CRendererVulkan: vkAcquireNextImageKHR failed (VkResult %d); "
+                           "skipping the frame", static_cast<int>(result));
+        return false;
     }
     // VK_SUBOPTIMAL_KHR: the image was acquired successfully and can be presented —
     // do not recreate here. On some drivers (e.g. Intel Arc on X11) this is returned
@@ -1550,7 +1622,16 @@ bool CRendererVulkan::EndFrame(bool /*drawn*/)
     si.signalSemaphoreCount = 1;
     VkSemaphore& renderFinished = m_renderFinished[m_currentImageIndex];
     si.pSignalSemaphores    = &renderFinished;
-    vkQueueSubmit(m_graphicsQueue, 1, &si, m_inFlightFence[m_currentFrame]);
+    const VkResult submitResult = vkQueueSubmit(m_graphicsQueue, 1, &si, m_inFlightFence[m_currentFrame]);
+    if (submitResult != VK_SUCCESS)
+    {
+        // The fence was reset in BeginFrame and nothing will signal it now, and the
+        // acquired image's semaphore was never waited on, so this slot can't be used again.
+        stopDrawing("vkQueueSubmit", submitResult);
+        m_inFrame = false;
+        return false;
+    }
+    m_framesSubmitted.fetch_add(1, std::memory_order_acq_rel);
 
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1;
@@ -1561,6 +1642,8 @@ bool CRendererVulkan::EndFrame(bool /*drawn*/)
     VkResult presentResult = vkQueuePresentKHR(m_presentQueue, &pi);
     if (presentResult == VK_ERROR_OUT_OF_DATE_KHR)
         recreateSwapchain();
+    else if (presentResult == VK_ERROR_DEVICE_LOST || presentResult == VK_ERROR_SURFACE_LOST_KHR)
+        stopDrawing("vkQueuePresentKHR", presentResult);
     // VK_SUBOPTIMAL_KHR at present time is benign — the frame was displayed. Recreating
     // here would cause an infinite loop on drivers that permanently return SUBOPTIMAL
     // (e.g. Intel Arc on X11).
