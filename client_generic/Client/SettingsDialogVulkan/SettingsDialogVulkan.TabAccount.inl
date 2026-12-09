@@ -1,6 +1,9 @@
 // Account tab — mirrors SettingsDialogWin32.TabAccount.inl.
-// Linux: uses ImGui modal popup instead of MessageBox for auth errors.
+// Linux: uses ImGui modal popup instead of MessageBox for auth errors, drawn by
+// DrawSettingsDialog. Requests run on a thread of their own (StartAuthRequest); the controls
+// are off until they come back.
 
+const bool busy = g_authBusy.load(std::memory_order_acquire);
 const bool loggedIn = EDreamClient::IsLoggedIn();
 const float actionButtonWidth = S(110.f);
 const float actionButtonHeight = S(36.f);
@@ -18,6 +21,13 @@ else if (g_sentCode)
     authColor = ImVec4(0.95f, 0.66f, 0.18f, 1.0f);
     authText = "Check your email for a 6-digit, one-time code";
 }
+if (busy)
+{
+    authColor = ImVec4(0.95f, 0.66f, 0.18f, 1.0f);
+    authText = g_authJob == AuthJob::SendCode   ? "Sending code..."
+             : g_authJob == AuthJob::Validate   ? "Checking code..."
+                                                : "Signing out...";
+}
 
 const float availW = ImGui::GetContentRegionAvail().x;
 const float availH = ImGui::GetContentRegionAvail().y;
@@ -30,6 +40,7 @@ if (topPad > 0.f)
 
 ImGui::BeginChild("account_centered_body", ImVec2(safePanelWidth, formHeight), false,
                   ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
+ImGui::BeginDisabled(busy);
 
 if (loggedIn)
 {
@@ -50,7 +61,8 @@ if (loggedIn)
                                   ImGui::ColorConvertFloat4ToU32(authColor), 24);
         ImGui::Dummy(ImVec2(dotRadius * 2.f, lineHeight));
         ImGui::SameLine(0.f, S(8.f));
-        const std::string signedInText = std::string("Signed in as ") + g_nicknameBuf;
+        const std::string signedInText =
+            busy ? std::string(authText) : std::string("Signed in as ") + g_nicknameBuf;
         ImGui::TextUnformatted(signedInText.c_str());
     }
 
@@ -63,10 +75,9 @@ if (loggedIn)
         std::strncpy(g_previousLoginEmailBuf, g_nicknameBuf, sizeof g_previousLoginEmailBuf - 1);
         g_previousLoginEmailBuf[sizeof g_previousLoginEmailBuf - 1] = '\0';
         g_hasPreviousLoginEmail = true;
-        EDreamClient::SignOut();
         g_sentCode = false;
         g_codeBuf[0] = '\0';
-        std::strncpy(g_statusBuf, "Signed out.", sizeof g_statusBuf - 1);
+        StartAuthRequest(AuthJob::SignOut);
     }
 }
 
@@ -127,30 +138,12 @@ if (!loggedIn)
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
         if (g_boldUiFont) ImGui::PushFont(g_boldUiFont);
         const bool sendClicked = ImGui::Button("Send Code", ImVec2(actionButtonWidth, actionButtonHeight));
-        if (sendClicked || emailEnter)
+        if ((sendClicked || emailEnter) && !busy)
         {
             TrimWhitespaceInPlace(g_nicknameBuf);
             g_Settings()->Set("settings.generator.nickname", std::string(g_nicknameBuf));
             g_Settings()->Storage()->Commit();
-            const EDreamClient::SendCodeResult result = EDreamClient::SendCode();
-            g_sentCode = result.success;
-            if (result.success)
-            {
-                std::strncpy(g_statusBuf,
-                             result.message.empty() ? "Check your email for a 6-digit, one-time code"
-                                                    : result.message.c_str(),
-                             sizeof g_statusBuf - 1);
-                g_statusBuf[sizeof g_statusBuf - 1] = '\0';
-            }
-            else
-            {
-                std::strncpy(g_errorPopupMessage,
-                             result.message.empty() ? "Failed to send verification code."
-                                                    : result.message.c_str(),
-                             sizeof g_errorPopupMessage - 1);
-                g_errorPopupMessage[sizeof g_errorPopupMessage - 1] = '\0';
-                ImGui::OpenPopup("##auth_error");
-            }
+            StartAuthRequest(AuthJob::SendCode);
         }
         if (g_boldUiFont) ImGui::PopFont();
         ImGui::PopStyleColor(4);
@@ -163,32 +156,10 @@ if (!loggedIn)
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
         if (g_boldUiFont) ImGui::PushFont(g_boldUiFont);
         const bool validateClicked = ImGui::Button("Validate", ImVec2(actionButtonWidth, actionButtonHeight));
-        if (validateClicked || codeEnter)
+        if ((validateClicked || codeEnter) && !busy)
         {
             StripNonDigits(g_codeBuf);
-            const EDreamClient::ValidateCodeResult validateResult =
-                EDreamClient::ValidateCodeDetailed(std::string(g_codeBuf));
-            if (validateResult.success)
-            {
-                const bool accountChanged =
-                    g_hasPreviousLoginEmail &&
-                    std::strcmp(g_previousLoginEmailBuf, g_nicknameBuf) != 0;
-                EDreamClient::DidSignIn();
-                g_sentCode = false;
-                std::strncpy(g_statusBuf, "Login successful.", sizeof g_statusBuf - 1);
-                if (accountChanged)
-                    std::exit(0);
-            }
-            else
-            {
-                std::strncpy(g_errorPopupMessage,
-                             validateResult.message.empty()
-                                 ? "Validation failed. Please request a new code and sign in again."
-                                 : validateResult.message.c_str(),
-                             sizeof g_errorPopupMessage - 1);
-                g_errorPopupMessage[sizeof g_errorPopupMessage - 1] = '\0';
-                ImGui::OpenPopup("##auth_error");
-            }
+            StartAuthRequest(AuthJob::Validate, std::string(g_codeBuf));
         }
         if (g_boldUiFont) ImGui::PopFont();
         ImGui::PopStyleColor(4);
@@ -216,7 +187,6 @@ if (!loggedIn)
     {
         g_sentCode = false;
         g_codeBuf[0] = '\0';
-        std::strncpy(g_statusBuf, "Code flow restarted.", sizeof g_statusBuf - 1);
     }
     ImGui::EndDisabled();
 
@@ -230,15 +200,5 @@ if (!loggedIn)
     ImGui::PopStyleColor(4);
 }
 
+ImGui::EndDisabled();
 ImGui::EndChild();
-
-// Auth error popup (replaces Win32 MessageBox).
-if (ImGui::BeginPopupModal("##auth_error", nullptr,
-                            ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar))
-{
-    ImGui::TextWrapped("%s", g_errorPopupMessage);
-    ImGui::Spacing();
-    if (ImGui::Button("OK", ImVec2(S(80.f), 0.f)))
-        ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
-}

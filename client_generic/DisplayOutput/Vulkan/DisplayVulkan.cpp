@@ -177,6 +177,9 @@ void CDisplayVulkan::onLibdecorConfigure(struct libdecor_frame* frame,
 
 void CDisplayVulkan::onLibdecorClose(struct libdecor_frame*, void* data)
 {
+    // Each way the window can close is logged, so a quit nobody asked for can be traced
+    // (code review L11).
+    g_Log->Info("CDisplayVulkan: window closed (libdecor close)");
     static_cast<CDisplayVulkan*>(data)->m_bClosed = true;
 }
 
@@ -614,6 +617,7 @@ void CDisplayVulkan::onPreferredScale(void* data, wp_fractional_scale_v1*, uint3
 
 void CDisplayVulkan::onXdgToplevelClose(void* data, xdg_toplevel*)
 {
+    g_Log->Info("CDisplayVulkan: window closed (xdg_toplevel close)");
     static_cast<CDisplayVulkan*>(data)->m_bClosed = true;
 }
 
@@ -887,8 +891,12 @@ void CDisplayVulkan::onKeyboardKeymap(void* data, wl_keyboard*,
 void CDisplayVulkan::onKeyboardEnter(void*, wl_keyboard*, uint32_t,
                                       wl_surface*, wl_array*) {}
 
-void CDisplayVulkan::onKeyboardLeave(void*, wl_keyboard*, uint32_t,
-                                      wl_surface*) {}
+void CDisplayVulkan::onKeyboardLeave(void* data, wl_keyboard*, uint32_t,
+                                      wl_surface*)
+{
+    // No more key events come until the next enter, the release included.
+    static_cast<CDisplayVulkan*>(data)->m_repeatKey = 0;
+}
 
 void CDisplayVulkan::onKeyboardKey(void* data, wl_keyboard*, uint32_t,
                                     uint32_t /*time*/, uint32_t key, uint32_t state)
@@ -898,16 +906,61 @@ void CDisplayVulkan::onKeyboardKey(void* data, wl_keyboard*, uint32_t,
 
     // Wayland evdev keycodes are offset by 8 from xkb keycodes.
     const xkb_keycode_t keycode = key + 8;
-    const xkb_keysym_t  keysym  = xkb_state_key_get_one_sym(self->m_pXkbState, keycode);
+    const bool pressed = (state == WL_KEYBOARD_KEY_STATE_PRESSED);
+    if (pressed && self->m_repeatRate > 0 && self->m_pXkbKeymap &&
+        xkb_keymap_key_repeats(self->m_pXkbKeymap, keycode))
+    {
+        self->m_repeatKey  = keycode;
+        self->m_nextRepeat = std::chrono::steady_clock::now() +
+                             std::chrono::milliseconds(self->m_repeatDelay);
+    }
+    else if (!pressed && keycode == self->m_repeatKey)
+    {
+        self->m_repeatKey = 0;
+    }
+    self->handleWaylandKey(keycode, pressed);
+}
+
+// Sends the held key again, at the compositor's rate after its delay, as an X server does
+// (code review L2). Called once per checkEvents, so a slow frame sends one repeat, not a burst.
+void CDisplayVulkan::repeatHeldKey()
+{
+    if (m_repeatKey == 0 || m_repeatRate <= 0 || !m_pXkbState)
+        return;
+    const auto now = std::chrono::steady_clock::now();
+    if (now < m_nextRepeat)
+        return;
+    const auto interval = std::chrono::microseconds(1000000 / m_repeatRate);
+    m_nextRepeat += interval;
+    if (m_nextRepeat < now)
+        m_nextRepeat = now + interval;
+    handleWaylandKey(m_repeatKey, true);
+}
+
+void CDisplayVulkan::handleWaylandKey(uint32_t keycode, bool pressed)
+{
+    // The overlays get the keysym with Shift, Caps Lock and the layout applied, for typing.
+    const xkb_keysym_t  keysym  = xkb_state_key_get_one_sym(m_pXkbState, keycode);
+    // The bindings go by the key's base keysym (level 0 of the first layout), as on X11,
+    // where they use syms[0]: with Caps Lock or Shift on, the typed keysym of F is
+    // XKB_KEY_F, which matched no binding (code review L1).
+    xkb_keysym_t bindingSym = XKB_KEY_NoSymbol;
+    {
+        const xkb_keysym_t* syms = nullptr;
+        if (m_pXkbKeymap &&
+            xkb_keymap_key_get_syms_by_level(m_pXkbKeymap, keycode, 0, 0, &syms) > 0)
+            bindingSym = syms[0];
+        if (bindingSym == XKB_KEY_NoSymbol)
+            bindingSym = keysym;
+    }
 
     auto spEvent         = std::make_shared<CKeyEvent>();
-    spEvent->m_bPressed  = (state == WL_KEYBOARD_KEY_STATE_PRESSED);
-    spEvent->m_bCtrl     = self->m_pXkbState &&
-                           xkb_state_mod_name_is_active(self->m_pXkbState,
+    spEvent->m_bPressed  = pressed;
+    spEvent->m_bCtrl     = xkb_state_mod_name_is_active(m_pXkbState,
                                                         XKB_MOD_NAME_CTRL,
                                                         XKB_STATE_MODS_EFFECTIVE) > 0;
 
-    switch (keysym)
+    switch (bindingSym)
     {
     case XKB_KEY_F1:     spEvent->m_Code = CKeyEvent::KEY_F1;    break;
     case XKB_KEY_F2:     spEvent->m_Code = CKeyEvent::KEY_F2;    break;
@@ -951,17 +1004,17 @@ void CDisplayVulkan::onKeyboardKey(void* data, wl_keyboard*, uint32_t,
 
     // Feed into ImGui overlays while they're visible; consume the event if accepted.
     // xkb_state_key_get_utf8 gives the typed text for the active layout.
-    const bool shift = xkb_state_mod_name_is_active(self->m_pXkbState, XKB_MOD_NAME_SHIFT,
+    const bool shift = xkb_state_mod_name_is_active(m_pXkbState, XKB_MOD_NAME_SHIFT,
                                                     XKB_STATE_MODS_EFFECTIVE) > 0;
     char utf8[8] = {};
     if (spEvent->m_bPressed)
-        xkb_state_key_get_utf8(self->m_pXkbState, keycode, utf8, sizeof utf8);
+        xkb_state_key_get_utf8(m_pXkbState, keycode, utf8, sizeof utf8);
     if (FirstTimeSetupVulkan_FeedKey(keysym, spEvent->m_bPressed, spEvent->m_bCtrl, shift, utf8))
         return;
     if (SettingsDialogVulkan_FeedKey(keysym, spEvent->m_bPressed, spEvent->m_bCtrl, shift, utf8))
         return;
 
-    self->m_EventQueue.push(std::static_pointer_cast<CEvent>(spEvent));
+    m_EventQueue.push(std::static_pointer_cast<CEvent>(spEvent));
 }
 
 void CDisplayVulkan::onKeyboardModifiers(void* data, wl_keyboard*, uint32_t,
@@ -977,7 +1030,16 @@ void CDisplayVulkan::onKeyboardModifiers(void* data, wl_keyboard*, uint32_t,
                               0, 0, group);
 }
 
-void CDisplayVulkan::onKeyboardRepeatInfo(void*, wl_keyboard*, int32_t, int32_t) {}
+// Rate in keys a second (0 turns repeat off) and delay in ms, sent once the keyboard is
+// bound and again when the user changes them.
+void CDisplayVulkan::onKeyboardRepeatInfo(void* data, wl_keyboard*, int32_t rate, int32_t delay)
+{
+    auto* self = static_cast<CDisplayVulkan*>(data);
+    self->m_repeatRate  = std::max(0, rate);
+    self->m_repeatDelay = std::max(0, delay);
+    if (self->m_repeatRate == 0)
+        self->m_repeatKey = 0;
+}
 
 void CDisplayVulkan::onPointerEnter(void* data, wl_pointer*, uint32_t serial,
                                     wl_surface* surface, wl_fixed_t surface_x, wl_fixed_t surface_y)
@@ -1854,6 +1916,7 @@ void CDisplayVulkan::checkEvents()
         else
             wl_display_cancel_read(m_pWlDisplay);
         wl_display_dispatch_pending(m_pWlDisplay);
+        repeatHeldKey();
         return;
     }
 #endif
@@ -1876,6 +1939,7 @@ void CDisplayVulkan::checkEvents()
         {
             if (static_cast<Atom>(xEvent.xclient.data.l[0]) == m_wmDeleteWindow)
             {
+                g_Log->Info("CDisplayVulkan: window closed (X11 WM_DELETE_WINDOW)");
                 m_bClosed = true;
                 return;
             }

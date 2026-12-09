@@ -52,7 +52,7 @@ ImGui::PushTextWrapPos(bodyInset + leftColW);
 ImGui::TextWrapped("Dreams are stored on your local disk so they can be played many times without redownloading.");
 ImGui::PopTextWrapPos();
 
-const double usedCacheGb = Cache::CacheManager::getInstance().getCacheSize();
+const double usedCacheGb = CacheSizeGb();
 char usageText[96];
 std::snprintf(usageText, sizeof usageText, "It is currently using %.2f GB.", usedCacheGb);
 

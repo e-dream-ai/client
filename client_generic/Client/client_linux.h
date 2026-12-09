@@ -95,9 +95,9 @@ class CElectricSheep_Linux : public CElectricSheep
 
         // Stage keeps its own folder so prod and stage state don't collide.
 #ifdef STAGE
-        m_AppData = std::string(getenv("HOME")) + "/.config/infinidream-stage/";
+        m_AppData = HomeFolder() + "/.config/infinidream-stage/";
 #else
-        m_AppData = std::string(getenv("HOME")) + "/.config/infinidream/";
+        m_AppData = HomeFolder() + "/.config/infinidream/";
 #endif
         ApplyDataDirOverride();
         m_WorkingDir = PlatformUtils::GetWorkingDir();
@@ -190,6 +190,7 @@ class CElectricSheep_Linux : public CElectricSheep
         case DisplayOutput::CKeyEvent::KEY_Q:
             if (spKey->m_bCtrl)
             {
+                g_Log->Info("Ctrl+Q: closing the window");
                 if (auto spDisp = g_Player().Display())
                     spDisp->Close();
                 return true;
@@ -197,9 +198,11 @@ class CElectricSheep_Linux : public CElectricSheep
             CElectricSheep::HandleOneEvent(spEvent);
             return true;
 
-        // F: toggle fullscreen
+        // Control-F toggles fullscreen, as on Windows. Plain F does nothing.
         case DisplayOutput::CKeyEvent::KEY_F:
         {
+            if (!spKey->m_bCtrl)
+                return true;
             auto spDisp = std::dynamic_pointer_cast<DisplayOutput::CDisplayVulkan>(
                 g_Player().Display());
             if (spDisp) spDisp->ToggleFullscreen();

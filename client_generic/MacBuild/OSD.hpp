@@ -597,9 +597,11 @@ public:
                     m_spFpsText->SetEnabled(false);
                 }
                 // Blend and shader already set from background draw
-                spRenderer->SetTexture(m_spSymbolBrightnessTexture, 0);
-                spRenderer->Apply();
-                spRenderer->DrawQuad(m_SymbolCRect, tint, m_spSymbolBrightnessTexture->GetRect());
+                if (m_spSymbolBrightnessTexture != NULL) {
+                    spRenderer->SetTexture(m_spSymbolBrightnessTexture, 0);
+                    spRenderer->Apply();
+                    spRenderer->DrawQuad(m_SymbolCRect, tint, m_spSymbolBrightnessTexture->GetRect());
+                }
             }
             
             // Setup & Draw dots (batched to minimize Apply() calls)
@@ -671,14 +673,16 @@ public:
                 m_spFpsText->SetEnabled(false);
             }
             
-            // Setup & Draw background
+            // Setup & Draw background. Without its image (a missing or refused file), the
+            // symbol below is drawn alone.
             spRenderer->Reset(DisplayOutput::eTexture | DisplayOutput::eShader);
-            spRenderer->SetTexture(m_spBgSqTexture, 0);
             spRenderer->SetBlend("alphablend");
             spRenderer->SetShader(NULL);
-            spRenderer->Apply();
-
-            spRenderer->DrawQuad(m_BgSqCRect, tint, m_spBgSqTexture->GetRect());
+            if (m_spBgSqTexture != NULL) {
+                spRenderer->SetTexture(m_spBgSqTexture, 0);
+                spRenderer->Apply();
+                spRenderer->DrawQuad(m_BgSqCRect, tint, m_spBgSqTexture->GetRect());
+            }
             
             // Setup & Draw symbol (blend and shader already set from background)
             DisplayOutput::spCTextureFlat symbolTexture;

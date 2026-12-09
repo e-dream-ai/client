@@ -2,6 +2,7 @@
 
 #include "AboutDialogWin32.h"
 #include "FirstTimeSetupWin32.h"
+#include "Log.h"
 #include "PlatformUtils.h"
 #include "Player.h"
 #include "Settings.h"
@@ -236,7 +237,8 @@ static void LoadAboutLogo(ID3D11Device* device)
     std::string dir = AssetBaseDir();
     if (!dir.empty() && dir.back() != '\\' && dir.back() != '/')
         dir.push_back('\\');
-    TryLoadTextureFromPngUtf8(device, dir + "logo.png", &g_srvAboutLogo, &g_aboutLogoW, &g_aboutLogoH);
+    if (!TryLoadTextureFromPngUtf8(device, dir + "logo.png", &g_srvAboutLogo, &g_aboutLogoW, &g_aboutLogoH))
+        g_Log->Error("AboutDialog: could not load %slogo.png", dir.c_str());
 }
 
 static std::string AboutPanelVersionString()

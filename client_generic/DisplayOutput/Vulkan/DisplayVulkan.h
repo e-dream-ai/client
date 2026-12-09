@@ -27,6 +27,7 @@
 #endif
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -111,6 +112,14 @@ class CDisplayVulkan : public CDisplayOutput
     struct xkb_context*   m_pXkbContext   = nullptr;
     struct xkb_keymap*    m_pXkbKeymap    = nullptr;
     struct xkb_state*     m_pXkbState     = nullptr;
+    // Key repeat, which a Wayland client does itself (code review L2): the compositor's
+    // rate (keys a second, 0 = off) and delay (ms), and the key held, 0 for none.
+    int32_t               m_repeatRate    = 25;
+    int32_t               m_repeatDelay   = 600;
+    uint32_t              m_repeatKey     = 0;
+    std::chrono::steady_clock::time_point m_nextRepeat;
+    void handleWaylandKey(uint32_t keycode, bool pressed);
+    void repeatHeldKey();
     struct wl_cursor_theme* m_pCursorTheme = nullptr;
     struct wl_cursor*     m_pArrowCursor  = nullptr;
 #ifdef HAVE_LIBDECOR

@@ -17,12 +17,14 @@
 #include "SettingsDialogVulkan.h"
 
 #include <algorithm>
+#include <thread>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -46,6 +48,7 @@ CRendererVulkan::~CRendererVulkan()
 {
     if (m_device == VK_NULL_HANDLE) return;
     vkDeviceWaitIdle(m_device);
+    destroyScreenshotBuffer();
 
     // CRenderer's base destructor runs after this derived destructor. Release
     // its bound Vulkan objects now, while the device and command pool they use
@@ -70,6 +73,9 @@ CRendererVulkan::~CRendererVulkan()
 
     // Font objects are ImGui-managed; just release the shared_ptr refs.
     m_fontPool.clear();
+
+    // The device is idle: everything retired can go, before the pools it came from.
+    destroyRetired(true);
 
     // White texture
     if (m_whiteDescSet  != VK_NULL_HANDLE) { /* freed with pool */ }
@@ -119,6 +125,39 @@ CRendererVulkan::~CRendererVulkan()
     // Null the handle so any CTextureFlatVulkan dtor that still holds a raw
     // renderer pointer sees VK_NULL_HANDLE and skips destroy calls safely.
     m_device = VK_NULL_HANDLE;
+}
+
+void CRendererVulkan::Retire(std::function<void(VkDevice)> destroy)
+{
+    // Counting the frame being recorded, if one is: it may have drawn with them already.
+    std::lock_guard<std::mutex> lock(m_retiredMutex);
+    m_retired.push_back({m_framesSubmitted.load(std::memory_order_acquire) + 1, std::move(destroy)});
+}
+
+// With all false, destroys what no frame in flight can use: called after BeginFrame has waited
+// on this slot's fence, by when every frame but the last MAX_FRAMES_IN_FLIGHT - 1 submitted has
+// finished, and everything submitted before them on the queue. Objects retired when `submitted`
+// frames had been submitted, or would be, are free once frame `submitted` - 1 has finished.
+void CRendererVulkan::destroyRetired(bool all)
+{
+    std::vector<RetiredObjects> ready;
+    {
+        std::lock_guard<std::mutex> lock(m_retiredMutex);
+        if (m_retired.empty())
+            return;
+        const uint64_t submitted = m_framesSubmitted.load(std::memory_order_acquire);
+        auto keep = m_retired.begin();
+        for (auto& r : m_retired)
+        {
+            if (all || r.submitted + MAX_FRAMES_IN_FLIGHT - 1 <= submitted)
+                ready.push_back(std::move(r));
+            else
+                *keep++ = std::move(r);
+        }
+        m_retired.erase(keep, m_retired.end());
+    }
+    for (auto& r : ready)
+        r.destroy(m_device);
 }
 
 void CRendererVulkan::WaitForIdle()
@@ -174,8 +213,11 @@ void CRendererVulkan::EndSingleTimeCommands(VkCommandBuffer cmd)
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers    = &cmd;
 
-    vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
-    vkQueueWaitIdle(m_graphicsQueue);
+    const VkResult result = vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
+    if (result != VK_SUCCESS)
+        stopDrawing("vkQueueSubmit (one-time commands)", result);
+    else
+        vkQueueWaitIdle(m_graphicsQueue);
     vkFreeCommandBuffers(m_device, m_commandPool, 1, &cmd);
 }
 
@@ -359,6 +401,14 @@ bool CRendererVulkan::createSwapchain(VkSurfaceKHR surface,
     sci.imageExtent      = m_swapExtent;
     sci.imageArrayLayers = 1;
     sci.imageUsage       = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    m_screenshotUsable = !m_screenshotDir.empty() &&
+                         (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
+                         (chosenFmt.format == VK_FORMAT_B8G8R8A8_UNORM ||
+                          chosenFmt.format == VK_FORMAT_R8G8B8A8_UNORM);
+    if (m_screenshotUsable)
+        sci.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    else if (!m_screenshotDir.empty())
+        g_Log->Warning("CRendererVulkan: can't take test screenshots of this swapchain");
     sci.preTransform     = caps.currentTransform;
     sci.compositeAlpha   = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     sci.presentMode      = presentMode;
@@ -1205,6 +1255,11 @@ bool CRendererVulkan::Initialize(spCDisplayOutput _spDisplay)
 
     if (!pickPhysicalDevice(instance, surface))     return false;
     if (!createLogicalDevice())                      return false;
+    if (const char* dir = getenv("INFINIDREAM_TEST_SCREENSHOT_DIR"); dir && *dir)
+    {
+        m_screenshotDir = dir;
+        g_Log->Info("CRendererVulkan: test screenshots go to %s", dir);
+    }
     if (!createSwapchain(surface, w, h))             return false;
     if (!createRenderPass())                         return false;
     if (!createFramebuffers())                       return false;
@@ -1374,9 +1429,24 @@ void CRendererVulkan::recreateSwapchain()
 
 // BeginFrame
 // ---------------------------------------------------------------------------
+void CRendererVulkan::stopDrawing(const char* what, VkResult result)
+{
+    if (!m_drawingStopped)
+        g_Log->Error("CRendererVulkan: %s failed (VkResult %d): no more frames will be drawn; "
+                     "restart infinidream", what, static_cast<int>(result));
+    m_drawingStopped = true;
+}
+
 bool CRendererVulkan::BeginFrame()
 {
     if (m_inFrame) return true;
+
+    // The window still handles its events, so it can be closed, without spinning.
+    if (m_drawingStopped)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        return false;
+    }
 
     // Skip frames while the window has no drawable area (minimized on some WMs).
     if (m_spDisplay->Width() == 0 || m_spDisplay->Height() == 0)
@@ -1403,8 +1473,16 @@ bool CRendererVulkan::BeginFrame()
     }
 
     // Wait for previous frame in this slot
-    vkWaitForFences(m_device, 1, &m_inFlightFence[m_currentFrame],
-                    VK_TRUE, UINT64_MAX);
+    const VkResult waitResult = vkWaitForFences(m_device, 1, &m_inFlightFence[m_currentFrame],
+                                                VK_TRUE, UINT64_MAX);
+    if (waitResult != VK_SUCCESS)
+    {
+        stopDrawing("vkWaitForFences", waitResult);
+        return false;
+    }
+    destroyRetired(false);
+    if (m_screenshotPending == m_currentFrame)
+        saveScreenshot();
 
     VkResult result = vkAcquireNextImageKHR(
         m_device, m_swapchain, UINT64_MAX,
@@ -1415,6 +1493,17 @@ bool CRendererVulkan::BeginFrame()
     {
         recreateSwapchain();
         return false;  // Skip this frame
+    }
+    // Any other error: no image was acquired, so its index is stale. The fence isn't reset
+    // yet, so the next frame can try again; a lost device or surface won't come back.
+    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
+    {
+        if (result == VK_ERROR_DEVICE_LOST || result == VK_ERROR_SURFACE_LOST_KHR)
+            stopDrawing("vkAcquireNextImageKHR", result);
+        else
+            g_Log->Warning("CRendererVulkan: vkAcquireNextImageKHR failed (VkResult %d); "
+                           "skipping the frame", static_cast<int>(result));
+        return false;
     }
     // VK_SUBOPTIMAL_KHR: the image was acquired successfully and can be presented —
     // do not recreate here. On some drivers (e.g. Intel Arc on X11) this is returned
@@ -1511,6 +1600,7 @@ bool CRendererVulkan::EndFrame(bool /*drawn*/)
     }
 
     vkCmdEndRenderPass(cmd);
+    recordScreenshot(cmd);
 
     // GPU frame-time: write end timestamp outside the render pass.
     if (m_timestampPool != VK_NULL_HANDLE)
@@ -1532,7 +1622,16 @@ bool CRendererVulkan::EndFrame(bool /*drawn*/)
     si.signalSemaphoreCount = 1;
     VkSemaphore& renderFinished = m_renderFinished[m_currentImageIndex];
     si.pSignalSemaphores    = &renderFinished;
-    vkQueueSubmit(m_graphicsQueue, 1, &si, m_inFlightFence[m_currentFrame]);
+    const VkResult submitResult = vkQueueSubmit(m_graphicsQueue, 1, &si, m_inFlightFence[m_currentFrame]);
+    if (submitResult != VK_SUCCESS)
+    {
+        // The fence was reset in BeginFrame and nothing will signal it now, and the
+        // acquired image's semaphore was never waited on, so this slot can't be used again.
+        stopDrawing("vkQueueSubmit", submitResult);
+        m_inFrame = false;
+        return false;
+    }
+    m_framesSubmitted.fetch_add(1, std::memory_order_acq_rel);
 
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1;
@@ -1543,6 +1642,8 @@ bool CRendererVulkan::EndFrame(bool /*drawn*/)
     VkResult presentResult = vkQueuePresentKHR(m_presentQueue, &pi);
     if (presentResult == VK_ERROR_OUT_OF_DATE_KHR)
         recreateSwapchain();
+    else if (presentResult == VK_ERROR_DEVICE_LOST || presentResult == VK_ERROR_SURFACE_LOST_KHR)
+        stopDrawing("vkQueuePresentKHR", presentResult);
     // VK_SUBOPTIMAL_KHR at present time is benign — the frame was displayed. Recreating
     // here would cause an infinite loop on drivers that permanently return SUBOPTIMAL
     // (e.g. Intel Arc on X11).
@@ -1550,6 +1651,140 @@ bool CRendererVulkan::EndFrame(bool /*drawn*/)
     m_currentFrame = (m_currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
     m_inFrame      = false;
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// Test screenshots (INFINIDREAM_TEST_SCREENSHOT_DIR)
+// ---------------------------------------------------------------------------
+// Copies the frame being presented into a host-visible buffer, about once a second, after the
+// render pass has left the image in PRESENT_SRC layout. BeginFrame writes the file once the
+// frame's fence says the copy is done.
+void CRendererVulkan::recordScreenshot(VkCommandBuffer cmd)
+{
+    if (!m_screenshotUsable || m_screenshotPending >= 0 ||
+        std::chrono::steady_clock::now() < m_nextScreenshot)
+        return;
+
+    const VkDeviceSize size = VkDeviceSize(m_swapExtent.width) * m_swapExtent.height * 4;
+    if (size == 0)
+        return;
+    if (size > m_screenshotSize)
+    {
+        destroyScreenshotBuffer();
+        VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        bci.size        = size;
+        bci.usage       = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        if (vkCreateBuffer(m_device, &bci, nullptr, &m_screenshotBuffer) != VK_SUCCESS)
+        {
+            m_screenshotUsable = false;
+            return;
+        }
+        VkMemoryRequirements req;
+        vkGetBufferMemoryRequirements(m_device, m_screenshotBuffer, &req);
+        VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        mai.allocationSize  = req.size;
+        mai.memoryTypeIndex = FindMemType(req.memoryTypeBits,
+                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                          VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        if (vkAllocateMemory(m_device, &mai, nullptr, &m_screenshotMemory) != VK_SUCCESS ||
+            vkBindBufferMemory(m_device, m_screenshotBuffer, m_screenshotMemory, 0) != VK_SUCCESS ||
+            vkMapMemory(m_device, m_screenshotMemory, 0, size, 0, &m_screenshotMapped) != VK_SUCCESS)
+        {
+            g_Log->Warning("CRendererVulkan: no memory for test screenshots");
+            destroyScreenshotBuffer();
+            m_screenshotUsable = false;
+            return;
+        }
+        m_screenshotSize = size;
+    }
+
+    VkImage image = m_swapImages[m_currentImageIndex];
+    VkImageMemoryBarrier toCopy{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    toCopy.srcAccessMask       = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    toCopy.dstAccessMask       = VK_ACCESS_TRANSFER_READ_BIT;
+    toCopy.oldLayout           = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    toCopy.newLayout           = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    toCopy.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toCopy.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toCopy.image               = image;
+    toCopy.subresourceRange    = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toCopy);
+
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent      = {m_swapExtent.width, m_swapExtent.height, 1};
+    vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           m_screenshotBuffer, 1, &region);
+
+    VkImageMemoryBarrier toPresent = toCopy;
+    toPresent.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    toPresent.dstAccessMask = 0;
+    toPresent.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    toPresent.newLayout     = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    VkBufferMemoryBarrier toHost{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+    toHost.srcAccessMask       = VK_ACCESS_TRANSFER_WRITE_BIT;
+    toHost.dstAccessMask       = VK_ACCESS_HOST_READ_BIT;
+    toHost.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toHost.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toHost.buffer              = m_screenshotBuffer;
+    toHost.size                = VK_WHOLE_SIZE;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT | VK_PIPELINE_STAGE_HOST_BIT, 0,
+                         0, nullptr, 1, &toHost, 1, &toPresent);
+
+    m_screenshotPending = m_currentFrame;
+    m_screenshotExtent  = m_swapExtent;
+    m_screenshotFormat  = m_swapFormat;
+    m_screenshotTime    = std::chrono::duration<double>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    m_nextScreenshot    = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+}
+
+// The copy is done: hand the pixels to a thread that writes them as a binary PPM, under a
+// temporary name renamed into place, so the test never reads half a file.
+void CRendererVulkan::saveScreenshot()
+{
+    m_screenshotPending = -1;
+    const uint32_t w = m_screenshotExtent.width, h = m_screenshotExtent.height;
+    const bool bgra = m_screenshotFormat == VK_FORMAT_B8G8R8A8_UNORM;
+    std::vector<uint8_t> rgb(size_t(w) * h * 3);
+    const uint8_t* src = static_cast<const uint8_t*>(m_screenshotMapped);
+    for (size_t i = 0, n = size_t(w) * h; i < n; ++i, src += 4)
+    {
+        rgb[i * 3 + 0] = bgra ? src[2] : src[0];
+        rgb[i * 3 + 1] = src[1];
+        rgb[i * 3 + 2] = bgra ? src[0] : src[2];
+    }
+    char name[64];
+    snprintf(name, sizeof name, "/%.3f.ppm", m_screenshotTime);
+    std::thread([path = m_screenshotDir + name, rgb = std::move(rgb), w, h]() {
+        const std::string tmp = path + ".tmp";
+        if (FILE* f = fopen(tmp.c_str(), "wb"))
+        {
+            fprintf(f, "P6\n%u %u\n255\n", w, h);
+            const bool ok = fwrite(rgb.data(), 1, rgb.size(), f) == rgb.size();
+            if (fclose(f) == 0 && ok)
+                rename(tmp.c_str(), path.c_str());
+            else
+                remove(tmp.c_str());
+        }
+    }).detach();
+}
+
+void CRendererVulkan::destroyScreenshotBuffer()
+{
+    if (m_screenshotMapped)
+        vkUnmapMemory(m_device, m_screenshotMemory);
+    if (m_screenshotBuffer != VK_NULL_HANDLE)
+        vkDestroyBuffer(m_device, m_screenshotBuffer, nullptr);
+    if (m_screenshotMemory != VK_NULL_HANDLE)
+        vkFreeMemory(m_device, m_screenshotMemory, nullptr);
+    m_screenshotMapped = nullptr;
+    m_screenshotBuffer = VK_NULL_HANDLE;
+    m_screenshotMemory = VK_NULL_HANDLE;
+    m_screenshotSize   = 0;
 }
 
 // ---------------------------------------------------------------------------

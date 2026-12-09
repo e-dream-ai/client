@@ -276,6 +276,17 @@ bool CImage::Load(const std::string& _fileName)
     if (m_nMipMaps == 0)
         m_nMipMaps = 1;
 
+    // Every image the client loads is ours, and the renderers draw RGBA8 only. Refused here,
+    // where the file's name is known; uploading another format drew garbage or read past
+    // the end of the image (code review L18, M16, W17).
+    if (!m_Format.is(eImage_RGBA8))
+    {
+        g_Log->Error("CImage::Load: %s is %s, not RGBA8: only PNGs with an alpha channel, "
+                     "8 bits per channel, can be drawn",
+                     _fileName.c_str(), m_Format.GetDescription().c_str());
+        return (false);
+    }
+
     //	Done!
     /*g_Log->Info("CImage::Load( %s ): (%d x %d, %d MipMaps)",
                 (const char*)_fileName.c_str(), m_Width, m_Height, m_nMipMaps);*/

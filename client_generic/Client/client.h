@@ -16,6 +16,9 @@
 #else
 #include <unistd.h>  // for _exit()
 #endif
+#ifdef __linux__
+#include <pwd.h>     // getpwuid(), for HomeFolder()
+#endif
 
 #include "Exception.h"
 #include "Log.h"
@@ -88,6 +91,20 @@ inline bool IsSafeWebUrl(std::string_view _url)
     }
     return true;
 }
+
+#ifdef __linux__
+// The user's home folder: $HOME, or the password database's entry when HOME isn't set,
+// as under a systemd unit or `env -i` (code review L12). std::string(getenv("HOME"))
+// crashed then, before the log was open.
+inline std::string HomeFolder()
+{
+    if (const char* home = getenv("HOME"); home && *home)
+        return home;
+    if (const passwd* pw = getpwuid(getuid()); pw && pw->pw_dir)
+        return pw->pw_dir;
+    return "/tmp";
+}
+#endif
 
 // Flag to cancel the shutdown watchdog when restarting (e.g., after wizard)
 inline std::atomic<bool> s_shutdownCancelled{false};
@@ -206,6 +223,12 @@ class CElectricSheep
     bool m_ServerWasDown = false;     // True if server has been down since startup (for green recovery)
     bool m_ServerFirstConnected = false;     // True after first successful websocket connection
     bool m_ServerInitialIndicatorShown = false;  // True after showing initial connection failure indicator
+    // A drop shows Net or Server only once it has lasted this long, so a quick bounce, such
+    // as a server deploy, shows nothing (#1050).
+    static constexpr double kNetIndicatorDelay = 10.0;
+    static constexpr double kServerIndicatorDelay = 60.0;
+    double m_NetDownSince = 0.0;      // When the network went down (0 = up, or not timing)
+    double m_ServerDownSince = 0.0;   // When the websocket dropped after a connection (0 = up)
     bool m_PrevSignedOut = false;                // Previous IsSignedOut(), for the Sign in timer and the Server grace period
     double m_SignInIndicatorEndTime = 0.0;       // When to hide the Sign in indicator (0 = hidden)
 
@@ -270,6 +293,19 @@ class CElectricSheep
     bool m_SeamlessPlayback;
     bool m_bPaused;
     bool m_bFullScreen;
+    // Hiding the idle cursor in fullscreen (Startup). Mouse moves may come from another
+    // thread than the timer (Linux), hence the atomics.
+    static constexpr int64_t kCursorIdleMs = 5000;
+    static int64_t SteadyNowMs()
+    {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    }
+    std::atomic<int64_t> m_LastMouseMoveMs{0};
+    std::atomic<bool> m_HideCursorArmed{false};  // the timer is pending
+    std::atomic<bool> m_CursorHidden{false};     // this code hid it
+    spCDelayedDispatch m_HideCursorDispatch;
     Base::CTimer m_Timer;
     Base::CTimer m_F1F4Timer;
     // Track per-frame wall time to derive smooth in-frame timecode without relying on clip elapsed time.
@@ -392,7 +428,7 @@ class CElectricSheep
         m_AppData = "./.e-dream/";
         m_WorkingDir = "./";
 #else
-        m_AppData = std::string(getenv("HOME")) + "/.e-dream/";
+        m_AppData = HomeFolder() + "/.e-dream/";
         m_WorkingDir = SHAREDIR;
 #endif
 #ifdef DO_THREAD_UPDATE
@@ -472,11 +508,7 @@ class CElectricSheep
             {BK("L") ": Skip 10 seconds forward", BK("Right") ": Next dream"},
             {BK("R") ": Repeat current dream", BK("H") ": Shuffle mode"},
             {BK("C") ": Show credit", BK("B") ": Report this dream"},
-#ifdef LINUX_GNU
-            {BK("V") ": Open web source", BK("F") ": Toggle full screen"},
-#else
             {BK("V") ": Open web source", BK(FULLSCREEN_MODIFIER_KEY "-F") ": Toggle full screen"},
-#endif
             {BK("F1") ": Help (this page)", BK("F2") ": Status overlay"},
         };
         std::string keysLeft, keysRight;
@@ -1039,10 +1071,26 @@ class CElectricSheep
         // call static method to fill sheep counts
         //ContentDownloader::Shepherd::GetFlockSizeMBsRecount(0);
         //ContentDownloader::Shepherd::GetFlockSizeMBsRecount(1);
-        spCDelayedDispatch hideCursorDispatch =
-            std::make_shared<CDelayedDispatch>(
-                [&, this]() -> void
+        // Fullscreen hides the cursor after kCursorIdleMs without a mouse move. A move only
+        // notes its time, and shows the cursor if it's hidden. One timer, armed while the
+        // cursor shows, checks that time when it fires and waits out the rest if the mouse
+        // moved since. Re-arming a timer on every move cost a GCD block (Mac) or a thread
+        // (Linux) per event, and mice report up to 1000 a second (review M11).
+        // The timer is made once: a restart mustn't free it while its dispatch is pending.
+        if (!m_HideCursorDispatch)
+        {
+            m_HideCursorDispatch = std::make_shared<CDelayedDispatch>(
+                [this]() -> void
                 {
+                    const int64_t idleMs = SteadyNowMs() - m_LastMouseMoveMs.load();
+                    if (idleMs < kCursorIdleMs)
+                    {
+                        // DispatchAfter counts whole seconds: round up.
+                        m_HideCursorDispatch->DispatchAfter(
+                            static_cast<uint64_t>((kCursorIdleMs - idleMs + 999) / 1000));
+                        return;
+                    }
+                    m_HideCursorArmed.store(false);
                     const auto spD = g_Player().Display();
                     // Win32: m_bFullScreen is only updated on fullscreen toggle, not when the
                     // app launches already fullscreen — use the display too. Mac: Metal display
@@ -1050,15 +1098,23 @@ class CElectricSheep
                     const bool fullscreenNow =
                         (spD && spD->IsFullscreen()) || m_bFullScreen;
                     if (fullscreenNow)
+                    {
+                        m_CursorHidden.store(true);
                         PlatformUtils::SetCursorHidden(true);
+                    }
                 });
-        hideCursorDispatch->DispatchAfter(5);
+        }
+        m_LastMouseMoveMs.store(SteadyNowMs());
+        if (!m_HideCursorArmed.exchange(true))
+            m_HideCursorDispatch->DispatchAfter(kCursorIdleMs / 1000);
         PlatformUtils::SetOnMouseMovedCallback(
-            [=](int, int) -> void
+            [this](int, int) -> void
             {
-                PlatformUtils::SetCursorHidden(false);
-                hideCursorDispatch->Cancel();
-                hideCursorDispatch->DispatchAfter(5);
+                m_LastMouseMoveMs.store(SteadyNowMs());
+                if (m_CursorHidden.exchange(false))
+                    PlatformUtils::SetCursorHidden(false);
+                if (!m_HideCursorArmed.exchange(true))
+                    m_HideCursorDispatch->DispatchAfter(kCursorIdleMs / 1000);
             });
 
         //	And we're off.
@@ -1157,6 +1213,15 @@ class CElectricSheep
     }
 
     void SetIsFullScreen(bool _bFullScreen) { m_bFullScreen = _bFullScreen; }
+
+    // Starts the idle cursor's 5 s from now, as a mouse move would. For a change to
+    // fullscreen, so the cursor hides 5 s later even if the mouse isn't touched.
+    void RestartCursorIdleTimer()
+    {
+        m_LastMouseMoveMs.store(SteadyNowMs());
+        if (m_HideCursorDispatch && !m_HideCursorArmed.exchange(true))
+            m_HideCursorDispatch->DispatchAfter(kCursorIdleMs / 1000);
+    }
 
     bool Run()
     {
@@ -1767,26 +1832,44 @@ class CElectricSheep
                     !m_ServerFirstConnected && !wsConnected && internetConnected &&
                     (m_Timer.Time() < m_ServerIndicatorGraceEndTime);
 
-                // Handle Net transitions
+                // Handle Net transitions. A drop shows red only once it has lasted
+                // kNetIndicatorDelay, then for 30 s; green on recovery only if red showed (#1050).
+                const double nowIndicators = m_Timer.Time();
                 if (netWentDown) {
-                    m_NetworkWasDown = true;
-                    ShowNetworkIndicator(30.0, false);
+                    m_NetDownSince = nowIndicators;
                 } else if (netWentUp) {
+                    if (m_NetDownSince > 0.0)
+                        g_Log->Info("Network back after %.1f s%s", nowIndicators - m_NetDownSince,
+                                    m_NetworkWasDown ? "" : ": too short for the Network indicator");
+                    m_NetDownSince = 0.0;
                     if (m_NetworkWasDown) {
                         ShowNetworkIndicator(5.0, true);  // Green recovery
                         m_NetworkWasDown = false;
                     }
+                } else if (m_NetDownSince > 0.0 && !m_NetworkWasDown &&
+                           nowIndicators - m_NetDownSince >= kNetIndicatorDelay) {
+                    g_Log->Info("Network indicator shown: the network has been down for %.0f s",
+                                nowIndicators - m_NetDownSince);
+                    m_NetworkWasDown = true;
+                    ShowNetworkIndicator(30.0, false);
                 }
                 
-                // Handle Server transitions
+                // Handle Server transitions, the same way with kServerIndicatorDelay.
                 if (signedOut) {
                     // Signing out closes the websocket: not a server problem.
                     HideServerIndicator();
                     m_ServerWasDown = false;
+                    m_ServerDownSince = 0.0;
                 } else if (serverWentDown) {
-                    m_ServerWasDown = true;
-                    ShowServerIndicator(30.0);
+                    // Before the first connection, the grace period below covers it.
+                    if (m_ServerFirstConnected)
+                        m_ServerDownSince = nowIndicators;
                 } else if (serverWentUp) {
+                    if (m_ServerDownSince > 0.0)
+                        g_Log->Info("Server connection back after %.1f s%s",
+                                    nowIndicators - m_ServerDownSince,
+                                    m_ServerWasDown ? "" : ": too short for the Server indicator");
+                    m_ServerDownSince = 0.0;
                     // Only show green recovery if this is NOT the first connection
                     if (m_ServerFirstConnected && m_ServerWasDown) {
                         ShowServerIndicator(5.0);  // Brief show on recovery
@@ -1796,6 +1879,12 @@ class CElectricSheep
                     }
                     m_ServerWasDown = false;
                     m_ServerFirstConnected = true;  // Mark that we've connected at least once
+                } else if (m_ServerDownSince > 0.0 && !m_ServerWasDown &&
+                           nowIndicators - m_ServerDownSince >= kServerIndicatorDelay) {
+                    g_Log->Info("Server indicator shown: the server connection has been down for %.0f s",
+                                nowIndicators - m_ServerDownSince);
+                    m_ServerWasDown = true;
+                    ShowServerIndicator(30.0);
                 } else if (!m_ServerFirstConnected && !wsConnected && !m_ServerInitialIndicatorShown &&
                            !inInitialConnectWindow) {
                     // No connection by the end of the grace period - show indicator once
@@ -1868,10 +1957,10 @@ class CElectricSheep
                 
                 // Calculate dynamic spacing based on which indicators will be shown AFTER each one
                 // Order (left to right): Disk -> Busy -> Net -> Server -> Update
-                // Each indicator width (including dot and space): Disk=12, Already open=26, Net=10, Server=17, Sign in=16, Update=16
+                // Each indicator width (including dot and space): Disk=12, Already open=26, Network=19, Server=17, Sign in=16, Update=16
                 const int WIDTH_DISK = 12;     // "● Disk"
                 const int WIDTH_BUSY = 26;    // "● Already open"
-                const int WIDTH_NET = 10;     // "● Net"
+                const int WIDTH_NET = 19;     // "● Network" (18.4 spaces in Lato)
                 const int WIDTH_SERVER = signInLabel ? 16 : 17;  // "● Sign in" or "● Server"
                 const int WIDTH_UPDATE = 16;  // "● Update"
                 const int GAP = 2;           // gap between indicators
@@ -1928,7 +2017,7 @@ class CElectricSheep
                                 (internetConnected ? Base::Math::CVector4(0, 1, 0, 1) : Base::Math::CVector4(1, 0, 0, 1));
                             
                             ((Hud::CStringStat*)spNetIndicator->Get("net-indicator-net"))
-                                ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Net" +
+                                ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Network" +
                                     std::string(spacesForNetIndicator, ' '));
                             spNetIndicator->SetColor("net-indicator-net", netColor);
                         }
@@ -2011,7 +2100,7 @@ class CElectricSheep
                     // Net and Server indicators - only show in credits overlay when there's a problem (red)
                     if (showNet) {
                         ((Hud::CStringStat*)spStats->Get("credits-net"))
-                            ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Net" +
+                            ->SetSample(std::string(HudIndicatorBulletUtf8()) + " Network" +
                                     std::string(spacesForNetIndicator, ' '));
                         spStats->SetColor("credits-net", Base::Math::CVector4(1, 0, 0, 1));  // Red
                     } else {
@@ -2686,6 +2775,7 @@ class CElectricSheep
                     return ExecuteCommand(CLIENT_COMMAND_BRIGHTNESS_DOWN);
                 case DisplayOutput::CKeyEvent::KEY_F:
                     g_Player().Display()->ToggleFullscreen();
+                    RestartCursorIdleTimer();
                     return true;
                 //    All other keys needs to be ignored, they are handled somewhere
                 // else...
