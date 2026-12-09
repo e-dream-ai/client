@@ -174,8 +174,8 @@ static void AskToSignOut()
 {
     g_asking = Asking::SignOut;
     g_question = {CFC::Ask::None, "Sign out?",
-                  {{"You'll need a code from your email to sign in again. The settings will "
-                    "close and the sign-in window will open.", {}}}};
+                  {{"You'll need an account and a 6-digit code from your email to sign in "
+                    "again. The settings will close and the sign-in window will open.", {}}}};
 }
 
 // Closes the settings and opens the first-run wizard, as at startup when signed out.

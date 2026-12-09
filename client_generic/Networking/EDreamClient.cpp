@@ -37,6 +37,10 @@
 #include "client.h"
 
 static sio::client s_SIOClient;
+// Set by SignOut(), cleared by the next ConnectRemoteControlSocket() (called after a
+// sign-in). While set, the socket must not come back: the sio client's own reconnect is
+// stopped, and a connection that opens anyway is closed and logged as a warning.
+static std::atomic<bool> s_SocketBlockedBySignOut(false);
 
 namespace json = boost::json;
 using namespace ContentDownloader;
@@ -506,6 +510,12 @@ bool EDreamClient::IsWebSocketConnected()
 
 static void OnWebSocketConnected()
 {
+    if (s_SocketBlockedBySignOut.load())
+    {
+        g_Log->Warning("WebSocket connected while signed out, closing it");
+        s_SIOClient.close();  // Not sync_close(): this runs on the sio strand.
+        return;
+    }
     g_Log->Info("WebSocket connected successfully.");
 
     // Bind callbacks only after connection is established
@@ -531,8 +541,15 @@ static void OnWebSocketFail()
 
 static void OnWebSocketReconnecting()
 {
-    g_Log->Info("WebSocket reconnecting...");
     EDreamClient::UnbindWebSocketCallbacks();
+    if (s_SocketBlockedBySignOut.load())
+    {
+        // close() stops retries at once, so the reconnect being scheduled never runs.
+        g_Log->Warning("WebSocket tried to reconnect while signed out, stopped it");
+        s_SIOClient.close();  // Not sync_close(): this runs on the sio strand.
+        return;
+    }
+    g_Log->Info("WebSocket reconnecting...");
 }
 
 static void OnWebSocketReconnect(unsigned _num, unsigned _delay)
@@ -1203,6 +1220,10 @@ void EDreamClient::DidSignIn()
     s_SIOClient.clear_con_listeners();
     SetWebSocketListeners();
 
+    if (s_SIOClient.opened())
+        g_Log->Warning("Sign-in: reusing a websocket opened before sign-in");
+    else
+        g_Log->Info("Sign-in: opening a new websocket connection");
     EDreamClient::ConnectRemoteControlSocket();
 
     if (needLateOnlineBootstrap)
@@ -1228,7 +1249,12 @@ void EDreamClient::SignOut()
 
     // Say goodbye and close the socket before logging out: logout makes the server drop
     // it, after which the goodbye can't be sent and the client would reconnect.
+    s_SocketBlockedBySignOut.store(true);
     SendGoodbyeAndDisconnect();
+    if (s_SIOClient.opened())
+        g_Log->Warning("Sign out: websocket still open after closing it");
+    else
+        g_Log->Info("Sign out: websocket closed, reconnects blocked until sign-in");
 
     Network::spCFileDownloader spDownload = std::make_shared<Network::CFileDownloader>("Sign out Sealed Session");
     spDownload->SetTimeouts(Network::kQuickTimeouts);
@@ -3098,6 +3124,8 @@ void EDreamClient::ConnectRemoteControlSocket()
     std::lock_guard<std::mutex> lock(fWebSocketMutex);
     
     g_Log->Info("Performing remote control connect.");
+    // Only called once signed in, so a sign-out's block ends here.
+    s_SocketBlockedBySignOut.store(false);
 
     // io_context is created lazily (EnsureIOContext) and never in busy /
     // multiple-instances mode. Callers create it first today; don't crash if

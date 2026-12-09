@@ -1181,8 +1181,9 @@ static NSString* StoredContentFolder()
 #ifdef SCREEN_SAVER
     alert.informativeText = @"Open infinidream to sign in again.";
 #else
-    alert.informativeText = @"You'll need a code from your email to sign in again. The "
-                             "settings will close and the sign-in window will open.";
+    alert.informativeText = @"You'll need an account and a 6-digit code from your email to "
+                             "sign in again. The settings will close and the sign-in window "
+                             "will open.";
 #endif
     [alert addButtonWithTitle:@"Sign Out"];
     [alert addButtonWithTitle:@"Cancel"];
