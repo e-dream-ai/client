@@ -1341,7 +1341,20 @@ bool CRendererVulkan::Initialize(spCDisplayOutput _spDisplay)
         vkGetPhysicalDeviceProperties(m_physicalDevice, &devProps);
         m_timestampPeriodNs = devProps.limits.timestampPeriod;
 
-        if (m_timestampPeriodNs > 0.0f)
+        // A queue family with no valid timestamp bits can't write timestamps at all, and with
+        // fewer than 64 the counter wraps (code review L21).
+        uint32_t validBits = 0;
+        {
+            uint32_t qCount = 0;
+            vkGetPhysicalDeviceQueueFamilyProperties(m_physicalDevice, &qCount, nullptr);
+            std::vector<VkQueueFamilyProperties> qProps(qCount);
+            vkGetPhysicalDeviceQueueFamilyProperties(m_physicalDevice, &qCount, qProps.data());
+            if (m_graphicsFamily < qCount)
+                validBits = qProps[m_graphicsFamily].timestampValidBits;
+        }
+        m_timestampMask = validBits >= 64 ? ~0ull : ((1ull << validBits) - 1);
+
+        if (m_timestampPeriodNs > 0.0f && validBits > 0)
         {
             VkQueryPoolCreateInfo qpci{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
             qpci.queryType  = VK_QUERY_TYPE_TIMESTAMP;
@@ -1354,7 +1367,8 @@ bool CRendererVulkan::Initialize(spCDisplayOutput _spDisplay)
         }
         else
         {
-            g_Log->Warning("CRendererVulkan: GPU timestamps not supported by this device");
+            g_Log->Warning("CRendererVulkan: GPU timestamps not supported by this device (period "
+                           "%.3f ns, %u valid bits)", m_timestampPeriodNs, validBits);
         }
     }
 
@@ -1575,7 +1589,10 @@ bool CRendererVulkan::BeginFrame()
                     sizeof(ts), ts, sizeof(uint64_t),
                     VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
             {
-                float ns = static_cast<float>(ts[1] - ts[0]) * m_timestampPeriodNs;
+                // Modulo the valid bits, so a counter that wrapped between the two still
+                // gives the time between them.
+                const uint64_t ticks = (ts[1] - ts[0]) & m_timestampMask;
+                float ns = static_cast<float>(ticks) * m_timestampPeriodNs;
                 m_gpuFrameTimeMs = ns * 1e-6f;
             }
         }

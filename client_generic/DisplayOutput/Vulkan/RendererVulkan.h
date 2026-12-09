@@ -188,6 +188,7 @@ class CRendererVulkan : public CRenderer
     VkQueryPool m_timestampPool    = VK_NULL_HANDLE;
     float       m_gpuFrameTimeMs   = 0.0f;
     float       m_timestampPeriodNs = 0.0f;
+    uint64_t    m_timestampMask     = ~0ull;  // the graphics queue's valid timestamp bits
     bool        m_timestampSlotValid[MAX_FRAMES_IN_FLIGHT]{};
 
     // Test screenshots: with INFINIDREAM_TEST_SCREENSHOT_DIR set, about once a second the
