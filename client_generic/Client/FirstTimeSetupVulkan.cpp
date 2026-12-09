@@ -1010,7 +1010,10 @@ static void DrawWizard()
         // in in the settings, which restart the app) close the wizard after the code.
         {
             const char* label = "Don't show this again";
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(3.f), S(3.f)));
+            // In the page's text font, with a box (font + 2 x padding) near the buttons' height:
+            // the body font's box was small beside them.
+            if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(4.f), S(4.f)));
             ImGui::SetCursorPos(ImVec2(S(kThanksOuterPad),
                                        columnH + S(kThanksDreamOnGap) +
                                            (S(kThanksTipsBtnH) - ImGui::GetFrameHeight()) * 0.5f));
@@ -1020,6 +1023,7 @@ static void DrawWizard()
                 g_Settings()->Storage()->Commit();
             }
             ImGui::PopStyleVar();
+            if (g_fontThanksCopy) ImGui::PopFont();
         }
 
         ImGui::EndChild(); // tipsPanel
