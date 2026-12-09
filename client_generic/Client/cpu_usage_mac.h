@@ -6,31 +6,20 @@
 #include <mach/mach.h>
 #include <mach/mach_host.h>
 #include <mach/processor_info.h>
-#include <CoreFoundation/CoreFoundation.h>
-#include <IOKit/IOKitLib.h>
-
-// IOAccelerator class name for GPU matching
-#ifndef kIOAcceleratorClassName
-#define kIOAcceleratorClassName "IOAccelerator"
-#endif
 
 class ESCpuUsage
 {
     Base::CTimer m_Timer;
     double m_LastCPUCheckTime;
-    double m_LastGPUCheckTime;
 
     double m_LastESTime;
-    int64_t m_LastGPUHardwareWaitTime;
-    int m_LastGpuUsage;
 
     processor_info_array_t m_lastProcessorInfo;
     mach_msg_type_number_t m_lastNumProcessorInfo;
     natural_t m_numProcessors;
 
   public:
-    ESCpuUsage() : m_LastCPUCheckTime(0), m_LastGPUCheckTime(0), 
-                   m_LastGPUHardwareWaitTime(-1), m_LastGpuUsage(-1), m_numProcessors(1)
+    ESCpuUsage() : m_LastCPUCheckTime(0), m_numProcessors(1)
     {
         m_Timer.Reset();
         m_LastCPUCheckTime = m_Timer.Time();
@@ -77,8 +66,8 @@ class ESCpuUsage
         }
     }
 
-    // Get this app's CPU usage and total system CPU usage as percentage of total CPU capacity
-    // Both values are 0-100% of all cores combined
+    // This app's CPU use and all apps', as Activity Monitor shows them: 100% is one core
+    // busy, so 8 cores give 0-800%.
     bool GetAppCpuUsage(int& _appCpu, int& _totalCpu)
     {
         struct rusage r_usage;
@@ -97,12 +86,10 @@ class ESCpuUsage
                 utime += (double)r_usage.ru_stime.tv_sec +
                          (double)r_usage.ru_stime.tv_usec * 1e-6;
 
-                // Calculate CPU usage as percentage of total CPU capacity (all cores)
-                // Divide by number of processors to get 0-100% range
-                _appCpu = int((utime - m_LastESTime) * 100. / period / m_numProcessors);
+                // 100% per busy core; clamped below, once the core count is known.
+                _appCpu = int((utime - m_LastESTime) * 100. / period);
 
                 m_LastESTime = utime;
-                _appCpu = ::Base::Math::Clamped(_appCpu, 0, 100);
             }
 
             // Get total system CPU usage
@@ -147,8 +134,9 @@ class ESCpuUsage
 
                 if (accTotal > 0)
                 {
-                    _totalCpu = static_cast<int>((double)accInUse * 100. / (double)accTotal);
-                    _totalCpu = ::Base::Math::Clamped(_totalCpu, 0, 100);
+                    _totalCpu = static_cast<int>((double)accInUse * 100. * numProcessors /
+                                                 (double)accTotal);
+                    _totalCpu = ::Base::Math::Clamped(_totalCpu, 0, 100 * (int)numProcessors);
                 }
 
                 m_numProcessors = numProcessors;
@@ -163,6 +151,7 @@ class ESCpuUsage
                 m_lastNumProcessorInfo = numProcessorInfo;
             }
 
+            _appCpu = ::Base::Math::Clamped(_appCpu, 0, 100 * (int)m_numProcessors);
             m_LastCPUCheckTime = newtime;
             return true;
         }
@@ -174,103 +163,6 @@ class ESCpuUsage
     int GetNumCores() const
     {
         return (int)m_numProcessors;
-    }
-
-    // Get GPU utilization using IOKit (returns -1 if not available)
-    // Based on SwiftyGPU approach
-    int GetGpuUsage()
-    {
-        double newtime = m_Timer.Time();
-        double period = newtime - m_LastGPUCheckTime;
-        
-        // Only update every 1 second to reduce jitter
-        if (period < 1.0 && m_LastGpuUsage >= 0)
-        {
-            return m_LastGpuUsage;
-        }
-        
-        int gpuUsage = -1;
-        
-        // Match IOAccelerator devices (GPU) using the class name constant
-        CFMutableDictionaryRef matchDict = IOServiceMatching(kIOAcceleratorClassName);
-        if (!matchDict)
-            return m_LastGpuUsage;
-            
-        io_iterator_t iterator;
-        if (IOServiceGetMatchingServices(kIOMasterPortDefault, matchDict, &iterator) != kIOReturnSuccess)
-            return m_LastGpuUsage;
-            
-        io_service_t service;
-        while ((service = IOIteratorNext(iterator)) != IO_OBJECT_NULL)
-        {
-            CFMutableDictionaryRef properties = NULL;
-            if (IORegistryEntryCreateCFProperties(service, &properties, kCFAllocatorDefault, 0) == kIOReturnSuccess)
-            {
-                // Look for PerformanceStatistics dictionary
-                CFDictionaryRef perfStats = (CFDictionaryRef)CFDictionaryGetValue(properties, CFSTR("PerformanceStatistics"));
-                if (perfStats)
-                {
-                    // Try "Device Utilization %" first (Intel integrated GPUs, some discrete)
-                    CFNumberRef utilizationRef = (CFNumberRef)CFDictionaryGetValue(perfStats, CFSTR("Device Utilization %"));
-                    if (utilizationRef && CFGetTypeID(utilizationRef) == CFNumberGetTypeID())
-                    {
-                        int64_t value = 0;
-                        if (CFNumberGetValue(utilizationRef, kCFNumberSInt64Type, &value))
-                        {
-                            gpuUsage = (int)value;
-                        }
-                    }
-                    
-                    // Fallback to hardwareWaitTime (cumulative nanoseconds counter)
-                    // Need to calculate delta between samples
-                    if (gpuUsage < 0)
-                    {
-                        CFNumberRef waitTimeRef = (CFNumberRef)CFDictionaryGetValue(perfStats, CFSTR("hardwareWaitTime"));
-                        if (waitTimeRef && CFGetTypeID(waitTimeRef) == CFNumberGetTypeID())
-                        {
-                            int64_t currentWaitTime = 0;
-                            if (CFNumberGetValue(waitTimeRef, kCFNumberSInt64Type, &currentWaitTime))
-                            {
-                                if (m_LastGPUHardwareWaitTime >= 0 && period > 0)
-                                {
-                                    // Calculate delta in nanoseconds
-                                    int64_t deltaWaitTime = currentWaitTime - m_LastGPUHardwareWaitTime;
-                                    // Convert period to nanoseconds
-                                    int64_t periodNs = (int64_t)(period * 1000000000.0);
-                                    // Calculate percentage: (busy time / total time) * 100
-                                    if (periodNs > 0)
-                                    {
-                                        gpuUsage = (int)((deltaWaitTime * 100) / periodNs);
-                                    }
-                                }
-                                m_LastGPUHardwareWaitTime = currentWaitTime;
-                            }
-                        }
-                    }
-                    
-                    if (gpuUsage >= 0)
-                    {
-                        gpuUsage = ::Base::Math::Clamped(gpuUsage, 0, 100);
-                    }
-                }
-                CFRelease(properties);
-            }
-            IOObjectRelease(service);
-            
-            // Only use the first GPU we find with valid data
-            if (gpuUsage >= 0)
-                break;
-        }
-        
-        IOObjectRelease(iterator);
-        
-        if (gpuUsage >= 0)
-        {
-            m_LastGpuUsage = gpuUsage;
-            m_LastGPUCheckTime = newtime;
-        }
-        
-        return m_LastGpuUsage;
     }
 
     // Legacy method for compatibility - still works but we don't need _total anymore

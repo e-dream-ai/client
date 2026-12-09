@@ -257,7 +257,6 @@ class CElectricSheep
         bool updateAvailable = false;
         int cpuUsageTotal = -1;
         int cpuUsageES = -1;
-        int gpuUsage = -1;
         int numCores = 1;
         float gpuFrameTimeMs = -1.0f;
         size_t cachedDreamCount = 0;
@@ -277,7 +276,6 @@ class CElectricSheep
     double m_LastCPUCheckTime;
     int m_CpuUsageTotal;
     int m_CpuUsageES;
-    int m_GpuUsage;
     int m_HighCpuUsageCounter;
     int m_CpuUsageThreshold;
     // Shown in the transfers block until the background downloader runs
@@ -413,7 +411,6 @@ class CElectricSheep
         PlatformUtils::SetThreadName("Main");
         m_CpuUsageTotal = -1;
         m_CpuUsageES = -1;
-        m_GpuUsage = -1;
         m_CpuUsageThreshold = 50;
         m_HighCpuUsageCounter = 0;
         m_StatsCodeCounter = 0;
@@ -568,19 +565,16 @@ class CElectricSheep
 
         spStats->Add(new Hud::CStringStat("zzacpu", "CPU: ", "measuring..."));
         spStats->Add(new Hud::CStringStat("zzagpu2", "GPU: ", "measuring..."));
+        spStats->Add(new Hud::CStringStat("lateframes", "Late frames: ", "0"));
         spStats->Add(
             new Hud::CStringStat("uptime", "\nClient uptime: ", "...."));
-        spStats->Add(
-            new Hud::CStringStat("decodefps", "Decoding video at ", "? fps"));
-        spStats->Add(
-            new Hud::CStringStat("perceptualfps", "Perceptual speed ", "? fps"));
+        // Decoding rate, perceptual speed and activity level, on one line.
+        spStats->Add(new Hud::CStringStat("decodefps", "Video: ", "? fps"));
 
         spStats->Add(new Hud::CStringStat("currentplaylist", "\nPlaylist: ", "None"));
         spStats->Add(new Hud::CStringStat("playlistposition", "Position: ", "None"));
         spStats->Add(new Hud::CStringStat("playbackmode", "Mode: ", "Normal"));
 
-        spStats->Add(
-            new Hud::CStringStat("activityLevel", "Activity level: ", "1.00"));
         spStats->Add(new Hud::CStringStat("playHead", "", "00m00s/00m00s"));
 
         int32_t displayMode =
@@ -744,11 +738,9 @@ class CElectricSheep
             return;
 
         m_CpuUsage.GetAppCpuUsage(m_CpuUsageES, m_CpuUsageTotal);
-        m_GpuUsage = m_CpuUsage.GetGpuUsage();
 
         m_RuntimeDiagnostics.cpuUsageES = m_CpuUsageES;
         m_RuntimeDiagnostics.cpuUsageTotal = m_CpuUsageTotal;
-        m_RuntimeDiagnostics.gpuUsage = m_GpuUsage;
         m_RuntimeDiagnostics.numCores = m_CpuUsage.GetNumCores();
         m_RuntimeDiagnostics.gpuFrameTimeMs =
             g_Player().Renderer()->GetGPUFrameTimeMs();
@@ -1537,32 +1529,13 @@ class CElectricSheep
     }
 #endif
     
-    void updateNextCheckTimeDisplay() {
+    // "next playlist check in 5 minutes", for the HUD's mode line.
+    std::string nextCheckTimeText() {
         auto timeUntilNextCheck = g_Player().m_playlistManager->getTimeUntilNextCheck();
         int minutes = std::chrono::duration_cast<std::chrono::minutes>(timeUntilNextCheck).count();
-
-        std::stringstream ss;
-        if (minutes == 0) {
-            ss << "Next playlist check in less than a minute"
-            << " | (Playing video " << (g_Player().m_playlistManager->getCurrentPosition() + 1) // +1 for human-readable indexing
-            << "/" << g_Player().m_playlistManager->getPlaylistSize() << ")";
-        } else {
-            ss << "Next playlist check in " << minutes << " minute" << (minutes != 1 ? "s" : "")
-            << " | (Playing video " << (g_Player().m_playlistManager->getCurrentPosition() + 1) // +1 for human-readable indexing
-            << "/" << g_Player().m_playlistManager->getPlaylistSize() << ")";
-        }
-
-        // Update the HUD with this information
-        Hud::spCStatsConsole spStats = std::dynamic_pointer_cast<Hud::CStatsConsole>(m_HudManager->Get("dreamstats"));
-        if (spStats) {
-            auto pNextCheckStat = static_cast<Hud::CStringStat*>(spStats->Get("next_check_time"));
-            if (!pNextCheckStat) {
-                // If the stat doesn't exist, create it
-                pNextCheckStat = new Hud::CStringStat("next_check_time", "", "");
-                spStats->Add(pNextCheckStat);
-            }
-            pNextCheckStat->SetSample(ss.str());
-        }
+        if (minutes == 0)
+            return "next playlist check in less than a minute";
+        return string_format("next playlist check in %d minute%s", minutes, minutes != 1 ? "s" : "");
     }
 
     
@@ -1677,30 +1650,20 @@ class CElectricSheep
                 m_RuntimeDiagnostics.serverStatus = g_NetworkManager->Status();
                 m_RuntimeDiagnostics.downloadStatus =
                     g_ContentDownloader().m_gDownloader.GetDownloadStatus();
-                updateNextCheckTimeDisplay();
                 const double playbackSpeed = g_Player().GetPlaybackSpeed();
-                if (isStreamingCurrent && playbackSpeed < 1.0) {
+                std::string decoding;
+                if (isStreamingCurrent && playbackSpeed < 1.0)
                     // Slowed to match the network (client#770): show the rate
                     // frames actually advance, and say why.
-                    ((Hud::CStringStat*)spStats->Get("decodefps"))
-                        ->SetSample(string_format(
-                            " %.2f fps (streaming, slowed to %.0f%%)",
-                            realFps * playbackSpeed, playbackSpeed * 100.0));
-                }
-                else if (isStreamingCurrent) {
-                    ((Hud::CStringStat*)spStats->Get("decodefps"))
-                        ->SetSample(
-                            string_format(" %.2f fps (streaming)", realFps));
-                }
+                    decoding = string_format("decoding %.2f fps (streaming, slowed to %.0f%%)",
+                                             realFps * playbackSpeed, playbackSpeed * 100.0);
+                else if (isStreamingCurrent)
+                    decoding = string_format("decoding %.2f fps (streaming)", realFps);
                 else
-                {
-                    ((Hud::CStringStat*)spStats->Get("decodefps"))
-                        ->SetSample(string_format(" %.2f fps", realFps));
-                }
-                ((Hud::CStringStat*)spStats->Get("perceptualfps"))
-                    ->SetSample(string_format(" %.2f fps", pFPS));
-                ((Hud::CStringStat*)spStats->Get("activityLevel"))
-                    ->SetSample(string_format(" %.2f", activityLevel));
+                    decoding = string_format("decoding %.2f fps", realFps);
+                ((Hud::CStringStat*)spStats->Get("decodefps"))
+                    ->SetSample(string_format("%s, perceptual %.2f fps, activity %.2f",
+                                              decoding.c_str(), pFPS, activityLevel));
                 ((Hud::CIntCounter*)spStats->Get("displayfps"))->AddSample(1);
 
                 // Update playlist info
@@ -1736,7 +1699,8 @@ class CElectricSheep
 
                 // Update playback mode display
                 ((Hud::CStringStat*)spStats->Get("playbackmode"))
-                    ->SetSample(to_string(mode));
+                    ->SetSample(string_format("%s, %s", to_string(mode),
+                                              nextCheckTimeText().c_str()));
                 }
 
                 // Update OSD
@@ -2188,32 +2152,35 @@ class CElectricSheep
 
                 ((Hud::CStringStat*)spStats->Get("uptime"))
                     ->SetSample(FormatTimeDiff(uptime, true));
-                // Update CPU usage display (percentage of total CPU capacity)
+                // CPU line, as Activity Monitor counts: 100% is one core busy.
                 if (m_RuntimeDiagnostics.cpuUsageES >= 0)
                 {
                     ((Hud::CStringStat*)spStats->Get("zzacpu"))
-                        ->SetSample(string_format("%i%% app, %i%% total (%d cores)", 
-                                                  m_RuntimeDiagnostics.cpuUsageES,
-                                                  m_RuntimeDiagnostics.cpuUsageTotal,
-                                                  m_RuntimeDiagnostics.numCores));
+                        ->SetSample(string_format(
+                            "%i%% this app, %i%% all apps, of %i%% available from %d cores",
+                            m_RuntimeDiagnostics.cpuUsageES,
+                            m_RuntimeDiagnostics.cpuUsageTotal,
+                            100 * m_RuntimeDiagnostics.numCores,
+                            m_RuntimeDiagnostics.numCores));
                     EDreamClient::SetCPUUsage(m_RuntimeDiagnostics.cpuUsageES);
                 }
                 
-                // GPU line: our GPU frame time, then the system's GPU busy % where the
-                // platform reports one (Mac, Windows; not Linux).
+                // GPU line: our GPU time per frame against the frame budget (one refresh
+                // interval). A whole-GPU busy % was shown here once, but it counts other
+                // apps and rises as the GPU clocks down, so it said little about us.
                 {
-                    float gpuMs = m_RuntimeDiagnostics.gpuFrameTimeMs;
-                    std::string sysGpu =
-                        (m_RuntimeDiagnostics.gpuUsage >= 0)
-                            ? string_format(", %i%%", m_RuntimeDiagnostics.gpuUsage)
-                            : "";
-                    if (gpuMs >= 0)
-                        ((Hud::CStringStat*)spStats->Get("zzagpu2"))
-                            ->SetSample(string_format("%.2fms%s",
-                                gpuMs, sysGpu.c_str()));
-                    else
-                        ((Hud::CStringStat*)spStats->Get("zzagpu2"))
-                            ->SetSample("n/a");
+                    const float gpuMs = m_RuntimeDiagnostics.gpuFrameTimeMs;
+                    const double hz = g_Player().GetDisplayFps();
+                    std::string gpu = "n/a";
+                    if (gpuMs >= 0 && hz > 0)
+                        gpu = string_format("%.2f of %.1f ms per frame", gpuMs, 1000.0 / hz);
+                    else if (gpuMs >= 0)
+                        gpu = string_format("%.2f ms per frame", gpuMs);
+                    ((Hud::CStringStat*)spStats->Get("zzagpu2"))->SetSample(gpu);
+                    // Frames that missed a vsync: what a viewer sees as a stutter.
+                    ((Hud::CStringStat*)spStats->Get("lateframes"))
+                        ->SetSample(string_format("%llu since start",
+                            (unsigned long long)g_Player().GetLateFrames()));
                 }
 
                 Cache::CacheManager& cm = Cache::CacheManager::getInstance();
