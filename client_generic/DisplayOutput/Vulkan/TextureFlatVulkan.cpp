@@ -33,50 +33,91 @@ void CTextureFlatVulkan::DestroyVulkanResources()
         vkWaitForFences(dev, 1, &m_copyFence, VK_TRUE, UINT64_MAX);
         m_copyPending = false;
     }
-    if (m_uploadCmdBuffer != VK_NULL_HANDLE)
-    {
-        vkFreeCommandBuffers(dev, m_pRenderer->GetCommandPool(),
-                             1, &m_uploadCmdBuffer);
-        m_uploadCmdBuffer = VK_NULL_HANDLE;
-    }
-    if (m_copyFence != VK_NULL_HANDLE)
-    {
-        vkDestroyFence(dev, m_copyFence, nullptr);
-        m_copyFence = VK_NULL_HANDLE;
-    }
 
-    destroyPlanes();
+    // A frame still in flight may sample the image, so the renderer destroys it all once
+    // those frames are done, on the render thread, which also owns the command and
+    // descriptor pools. The startup logo and the CrossFade texture were freed here at once,
+    // under the GPU (code review L3).
+    struct Objects
+    {
+        VkCommandBuffer cmd;
+        VkFence         fence;
+        VkFramebuffer   framebuffer;
+        VkImage         planeImage[kMaxPlanes];
+        VkDeviceMemory  planeMem[kMaxPlanes];
+        VkImageView     planeView[kMaxPlanes];
+        VkDescriptorSet sets[2];
+        uint32_t        setCount;
+        VkBuffer        staging;
+        VkDeviceMemory  stagingMem;
+        VkImageView     view;
+        VkImage         image;
+        VkDeviceMemory  imageMem;
+    } o{};
+    o.cmd = m_uploadCmdBuffer;
+    o.fence = m_copyFence;
+    o.framebuffer = m_framebuffer;
+    for (int i = 0; i < kMaxPlanes; ++i)
+    {
+        o.planeImage[i] = m_planeImage[i];
+        o.planeMem[i] = m_planeMem[i];
+        o.planeView[i] = m_planeView[i];
+        m_planeImage[i] = VK_NULL_HANDLE;
+        m_planeMem[i] = VK_NULL_HANDLE;
+        m_planeView[i] = VK_NULL_HANDLE;
+    }
+    // Returned to the shared pool; a new texture is created for every clip, so leaking
+    // them would eventually exhaust the pool.
+    if (m_descSet != VK_NULL_HANDLE)      o.sets[o.setCount++] = m_descSet;
+    if (m_planeDescSet != VK_NULL_HANDLE) o.sets[o.setCount++] = m_planeDescSet;
+    o.staging = m_stagingBuffer;
+    o.stagingMem = m_stagingMem;
+    o.view = m_imageView;
+    o.image = m_image;
+    o.imageMem = m_imageMem;
 
-    // Return descriptor sets to the shared pool; a new texture is created for
-    // every clip, so leaking them would eventually exhaust the pool.
-    VkDescriptorSet sets[2];
-    uint32_t setCount = 0;
-    if (m_descSet != VK_NULL_HANDLE)      sets[setCount++] = m_descSet;
-    if (m_planeDescSet != VK_NULL_HANDLE) sets[setCount++] = m_planeDescSet;
-    if (setCount > 0)
-        vkFreeDescriptorSets(dev, m_pRenderer->GetDescriptorPool(), setCount, sets);
-    m_descSet      = VK_NULL_HANDLE;
-    m_planeDescSet = VK_NULL_HANDLE;
+    m_uploadCmdBuffer = VK_NULL_HANDLE;
+    m_copyFence = VK_NULL_HANDLE;
+    m_framebuffer = VK_NULL_HANDLE;
+    m_planeWidth = m_planeHeight = 0;
+    m_descSet = m_planeDescSet = VK_NULL_HANDLE;
+    m_stagingBuffer = VK_NULL_HANDLE;
+    m_stagingMem = VK_NULL_HANDLE;
+    m_imageView = VK_NULL_HANDLE;
+    m_image = VK_NULL_HANDLE;
+    m_imageMem = VK_NULL_HANDLE;
 
-    if (m_stagingBuffer != VK_NULL_HANDLE)
-    {
-        vkDestroyBuffer(dev, m_stagingBuffer, nullptr);
-        vkFreeMemory(dev, m_stagingMem, nullptr);
-        m_stagingBuffer = VK_NULL_HANDLE;
-        m_stagingMem    = VK_NULL_HANDLE;
-    }
-    if (m_imageView != VK_NULL_HANDLE)
-    {
-        vkDestroyImageView(dev, m_imageView, nullptr);
-        m_imageView = VK_NULL_HANDLE;
-    }
-    if (m_image != VK_NULL_HANDLE)
-    {
-        vkDestroyImage(dev, m_image, nullptr);
-        vkFreeMemory(dev, m_imageMem, nullptr);
-        m_image    = VK_NULL_HANDLE;
-        m_imageMem = VK_NULL_HANDLE;
-    }
+    const VkCommandPool commandPool = m_pRenderer->GetCommandPool();
+    const VkDescriptorPool descriptorPool = m_pRenderer->GetDescriptorPool();
+    m_pRenderer->Retire([o, commandPool, descriptorPool](VkDevice dev) {
+        if (o.cmd != VK_NULL_HANDLE)
+            vkFreeCommandBuffers(dev, commandPool, 1, &o.cmd);
+        if (o.fence != VK_NULL_HANDLE)
+            vkDestroyFence(dev, o.fence, nullptr);
+        if (o.framebuffer != VK_NULL_HANDLE)
+            vkDestroyFramebuffer(dev, o.framebuffer, nullptr);
+        for (int i = 0; i < kMaxPlanes; ++i)
+        {
+            if (o.planeView[i] != VK_NULL_HANDLE)
+                vkDestroyImageView(dev, o.planeView[i], nullptr);
+            if (o.planeImage[i] != VK_NULL_HANDLE)
+                vkDestroyImage(dev, o.planeImage[i], nullptr);
+            if (o.planeMem[i] != VK_NULL_HANDLE)
+                vkFreeMemory(dev, o.planeMem[i], nullptr);
+        }
+        if (o.setCount > 0)
+            vkFreeDescriptorSets(dev, descriptorPool, o.setCount, o.sets);
+        if (o.staging != VK_NULL_HANDLE)
+            vkDestroyBuffer(dev, o.staging, nullptr);
+        if (o.stagingMem != VK_NULL_HANDLE)
+            vkFreeMemory(dev, o.stagingMem, nullptr);
+        if (o.view != VK_NULL_HANDLE)
+            vkDestroyImageView(dev, o.view, nullptr);
+        if (o.image != VK_NULL_HANDLE)
+            vkDestroyImage(dev, o.image, nullptr);
+        if (o.imageMem != VK_NULL_HANDLE)
+            vkFreeMemory(dev, o.imageMem, nullptr);
+    });
 }
 
 CTextureFlatVulkan::~CTextureFlatVulkan()
@@ -184,23 +225,31 @@ bool CTextureFlatVulkan::ensureImage(uint32_t w, uint32_t h)
 
     VkDevice dev = m_pRenderer->GetDevice();
 
-    // The framebuffer references the old image view.
-    if (m_framebuffer != VK_NULL_HANDLE)
+    // A new size (a stream that changes resolution): frames in flight may still sample the
+    // old image through the descriptor set, so both are retired, to be destroyed once those
+    // frames are done, and a new set is made. The set used to be rewritten in place while
+    // bound, and the image destroyed at once (code review L15). The framebuffer references
+    // the old image view.
+    if (m_image != VK_NULL_HANDLE || m_descSet != VK_NULL_HANDLE)
     {
-        vkDestroyFramebuffer(dev, m_framebuffer, nullptr);
+        const VkFramebuffer framebuffer = m_framebuffer;
+        const VkImageView view = m_imageView;
+        const VkImage image = m_image;
+        const VkDeviceMemory memory = m_imageMem;
+        const VkDescriptorSet set = m_descSet;
+        const VkDescriptorPool pool = m_pRenderer->GetDescriptorPool();
+        m_pRenderer->Retire([=](VkDevice device) {
+            if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device, framebuffer, nullptr);
+            if (view != VK_NULL_HANDLE)        vkDestroyImageView(device, view, nullptr);
+            if (image != VK_NULL_HANDLE)       vkDestroyImage(device, image, nullptr);
+            if (memory != VK_NULL_HANDLE)      vkFreeMemory(device, memory, nullptr);
+            if (set != VK_NULL_HANDLE)         vkFreeDescriptorSets(device, pool, 1, &set);
+        });
         m_framebuffer = VK_NULL_HANDLE;
-    }
-    if (m_imageView != VK_NULL_HANDLE)
-    {
-        vkDestroyImageView(dev, m_imageView, nullptr);
         m_imageView = VK_NULL_HANDLE;
-    }
-    if (m_image != VK_NULL_HANDLE)
-    {
-        vkDestroyImage(dev, m_image, nullptr);
-        vkFreeMemory(dev, m_imageMem, nullptr);
-        m_image    = VK_NULL_HANDLE;
+        m_image = VK_NULL_HANDLE;
         m_imageMem = VK_NULL_HANDLE;
+        m_descSet = VK_NULL_HANDLE;
     }
     m_imgWidth  = 0;
     m_imgHeight = 0;
@@ -386,28 +435,41 @@ bool CTextureFlatVulkan::uploadToImage(uint32_t w, uint32_t h)
 // ---------------------------------------------------------------------------
 // YUV planes + GPU conversion
 // ---------------------------------------------------------------------------
+// Retires the YUV planes, their descriptor set and the conversion pass's framebuffer: a
+// frame in flight may still use them (code review L15). The next ensurePlanes makes new ones.
 void CTextureFlatVulkan::destroyPlanes()
 {
-    VkDevice dev = m_pRenderer->GetDevice();
-    if (m_framebuffer != VK_NULL_HANDLE)
-    {
-        vkDestroyFramebuffer(dev, m_framebuffer, nullptr);
-        m_framebuffer = VK_NULL_HANDLE;
-    }
+    VkImage images[kMaxPlanes];
+    VkDeviceMemory memories[kMaxPlanes];
+    VkImageView views[kMaxPlanes];
     for (int i = 0; i < kMaxPlanes; ++i)
     {
-        if (m_planeView[i] != VK_NULL_HANDLE)
-            vkDestroyImageView(dev, m_planeView[i], nullptr);
-        if (m_planeImage[i] != VK_NULL_HANDLE)
-            vkDestroyImage(dev, m_planeImage[i], nullptr);
-        if (m_planeMem[i] != VK_NULL_HANDLE)
-            vkFreeMemory(dev, m_planeMem[i], nullptr);
-        m_planeView[i]  = VK_NULL_HANDLE;
+        images[i] = m_planeImage[i];
+        memories[i] = m_planeMem[i];
+        views[i] = m_planeView[i];
         m_planeImage[i] = VK_NULL_HANDLE;
-        m_planeMem[i]   = VK_NULL_HANDLE;
+        m_planeMem[i] = VK_NULL_HANDLE;
+        m_planeView[i] = VK_NULL_HANDLE;
     }
+    const VkFramebuffer framebuffer = m_framebuffer;
+    const VkDescriptorSet set = m_planeDescSet;
+    const VkDescriptorPool pool = m_pRenderer->GetDescriptorPool();
+    m_framebuffer = VK_NULL_HANDLE;
+    m_planeDescSet = VK_NULL_HANDLE;
     m_planeWidth  = 0;
     m_planeHeight = 0;
+    m_pRenderer->Retire([=](VkDevice device) {
+        if (framebuffer != VK_NULL_HANDLE)
+            vkDestroyFramebuffer(device, framebuffer, nullptr);
+        for (int i = 0; i < kMaxPlanes; ++i)
+        {
+            if (views[i] != VK_NULL_HANDLE)    vkDestroyImageView(device, views[i], nullptr);
+            if (images[i] != VK_NULL_HANDLE)   vkDestroyImage(device, images[i], nullptr);
+            if (memories[i] != VK_NULL_HANDLE) vkFreeMemory(device, memories[i], nullptr);
+        }
+        if (set != VK_NULL_HANDLE)
+            vkFreeDescriptorSets(device, pool, 1, &set);
+    });
 }
 
 // (Re-)create the plane images for a w×h 4:2:0 frame, point the plane
