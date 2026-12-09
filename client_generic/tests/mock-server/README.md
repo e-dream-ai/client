@@ -336,6 +336,12 @@ Every test ends with these checks:
   dream buffers counts as buffering: the outgoing dream waits on its last frame under the
   buffering moon, which a burst of `next`s over a slow link can stretch past 5 s. The stacks are sampled (`stacks-hang.txt`).
   A locked screen also stops heartbeats, so it's reported as that instead.
+- **Heartbeat performance figures are sane** (#1067): in every heartbeat, CPU between 0 and
+  100% per core, GPU and frame times under a second (a wrapped GPU timestamp gives a huge
+  one, #1039), and the HUD's time within the frame's. No limits on what playback costs, which
+  depends on the machine: the test prints the averages (`Performance: cpu 12% (all apps 54%,
+  of 400%), cpu_frame 0.54 ms, hud 0.01 ms, gpu 1.50 ms`), and `run_all.py` shows CPU and GPU
+  for each test, to compare runs.
 
 ## Sanitizers
 
@@ -397,7 +403,11 @@ them aren't seen. Heap misuse in our own code still is, since ASan replaces mall
 
 With `INFINIDREAM_HEARTBEAT_SECONDS=1`, the client logs a heartbeat every second with late
 ticks (more than 1.5 display intervals), ticks clamped at 100 ms and the time they lost, and
-for each clip the frames discarded to catch up and the number of rebuffers. To check these
+for each clip the frames discarded to catch up and the number of rebuffers. It also carries
+what playback costs (#1067): `gpu_ms`, the GPU time of the last frame measured; `cpu` and
+`cpu_total`, this app's and all apps' CPU at 100% per busy core, of `cores` × 100 (-1 before
+the first measurement); and `cpu_frame_ms` and `hud_ms`, the client's CPU time per frame and
+the HUD's part of it, averaged since the last heartbeat. To check these
 counters, `INFINIDREAM_TEST_STALL_MS=150` makes the render thread spin for 150 ms every
 `INFINIDREAM_TEST_STALL_EVERY_MS` (default 5000). A stall of 3 s or more trips the hang check.
 

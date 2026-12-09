@@ -121,6 +121,13 @@ class CPlayer : public Base::CSingleton<CPlayer>
     std::atomic<uint64_t> m_LateTicksTotal{0};
     uint32_t m_HeartbeatClampedTicks = 0;
     double m_HeartbeatLostMs = 0.0;
+    // Atomic: the client also measures once at startup, before the render loop runs.
+    std::atomic<int> m_HeartbeatCpuApp{-1};
+    std::atomic<int> m_HeartbeatCpuTotal{-1};
+    std::atomic<int> m_HeartbeatCores{0};
+    double m_HeartbeatFrameMsSum = 0.0;
+    double m_HeartbeatHudMsSum = 0.0;
+    uint32_t m_HeartbeatFrameCosts = 0;
     /// Spins on the render thread, for testing the counters above (client#733).
     void MaybeTestStall();
     void WaitForBackgroundTasks();
@@ -319,6 +326,21 @@ class CPlayer : public Base::CSingleton<CPlayer>
     inline double GetDisplayFps() const { return m_DisplayFps; }
     /// Frames that missed at least one vsync since the player started.
     inline uint64_t GetLateFrames() const { return m_LateTicksTotal.load(); }
+    /// For the heartbeat (client#1067), from the client's render loop: CPU use in % at 100
+    /// per busy core, as the HUD shows it (-1 if not measured yet), and the client's own CPU
+    /// time for one frame, all of it and the HUD's part, which the heartbeat averages.
+    void SetHeartbeatCpu(int appPct, int totalPct, int cores)
+    {
+        m_HeartbeatCpuApp = appPct;
+        m_HeartbeatCpuTotal = totalPct;
+        m_HeartbeatCores = cores;
+    }
+    void AddHeartbeatFrameCost(double frameMs, double hudMs)
+    {
+        m_HeartbeatFrameMsSum += frameMs;
+        m_HeartbeatHudMsSum += hudMs;
+        ++m_HeartbeatFrameCosts;
+    }
     inline void Fullscreen(const bool _bState) { m_bFullscreen = _bState; };
     inline bool Stopped() { return !m_bStarted; };
 

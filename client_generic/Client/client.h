@@ -249,7 +249,6 @@ class CElectricSheep
         double nextSlowUpdateTime = 0.0;
         double nextCacheUpdateTime = 0.0;
         double nextConnectivityUpdateTime = 0.0;
-        double nextPerfLogTime = 0.0;
         bool internetConnected = true;
         bool websocketConnected = false;
         bool diskSpaceLow = false;
@@ -264,10 +263,6 @@ class CElectricSheep
         bool cachePrimed = false;
         std::string serverStatus;
         std::string downloadStatus;
-        uint64_t frameCount = 0;
-        double frameTimeAccum = 0.0;
-        double hudTimeAccum = 0.0;
-        bool perfLoggingEnabled = false;
     };
     RuntimeDiagnostics m_RuntimeDiagnostics;
 
@@ -707,8 +702,6 @@ class CElectricSheep
     void InitializeDiagnostics()
     {
         m_RuntimeDiagnostics = RuntimeDiagnostics{};
-        m_RuntimeDiagnostics.perfLoggingEnabled =
-            getenv("INFINIDREAM_PERF_LOG") != nullptr;
     }
 
     bool IsHudVisible(const char* hudId) const
@@ -744,6 +737,8 @@ class CElectricSheep
         m_RuntimeDiagnostics.numCores = m_CpuUsage.GetNumCores();
         m_RuntimeDiagnostics.gpuFrameTimeMs =
             g_Player().Renderer()->GetGPUFrameTimeMs();
+        g_Player().SetHeartbeatCpu(m_CpuUsageES, m_CpuUsageTotal,
+                                   m_RuntimeDiagnostics.numCores);
         m_RuntimeDiagnostics.nextFastUpdateTime = now + 0.5;
     }
 
@@ -782,42 +777,12 @@ class CElectricSheep
         m_RuntimeDiagnostics.nextCacheUpdateTime = now + 5.0;
     }
 
-    void MaybeLogFramePerf(double now, double frameStartTime, double hudStartTime)
+    // The client's CPU time for this frame, and the HUD's part of it, for the heartbeat's
+    // cpu_frame_ms and hud_ms (client#1067). They replace the Perf: log line.
+    void NoteFrameCost(double now, double frameStartTime, double hudStartTime)
     {
-        m_RuntimeDiagnostics.frameCount++;
-        m_RuntimeDiagnostics.frameTimeAccum += now - frameStartTime;
-        m_RuntimeDiagnostics.hudTimeAccum += now - hudStartTime;
-
-        if (!m_RuntimeDiagnostics.perfLoggingEnabled ||
-            now < m_RuntimeDiagnostics.nextPerfLogTime)
-            return;
-
-        if (m_RuntimeDiagnostics.frameCount > 0)
-        {
-            const double avgFrameMs =
-                (m_RuntimeDiagnostics.frameTimeAccum * 1000.0) /
-                static_cast<double>(m_RuntimeDiagnostics.frameCount);
-            const double avgHudMs =
-                (m_RuntimeDiagnostics.hudTimeAccum * 1000.0) /
-                static_cast<double>(m_RuntimeDiagnostics.frameCount);
-            const double avgFps =
-                (m_RuntimeDiagnostics.frameTimeAccum > 0.0)
-                    ? (static_cast<double>(m_RuntimeDiagnostics.frameCount) /
-                       m_RuntimeDiagnostics.frameTimeAccum)
-                    : 0.0;
-
-            g_Log->Info(
-                "Perf: avg=%.2fms %.2ffps hud=%.2fms cpu=%d%% total=%d%% gpu=%.2fms",
-                avgFrameMs, avgFps, avgHudMs,
-                m_RuntimeDiagnostics.cpuUsageES,
-                m_RuntimeDiagnostics.cpuUsageTotal,
-                m_RuntimeDiagnostics.gpuFrameTimeMs);
-        }
-
-        m_RuntimeDiagnostics.frameCount = 0;
-        m_RuntimeDiagnostics.frameTimeAccum = 0.0;
-        m_RuntimeDiagnostics.hudTimeAccum = 0.0;
-        m_RuntimeDiagnostics.nextPerfLogTime = now + 5.0;
+        g_Player().AddHeartbeatFrameCost((now - frameStartTime) * 1000.0,
+                                         (now - hudStartTime) * 1000.0);
     }
 
     // Called when user performs an action that needs network (like, dislike, report)
@@ -2281,7 +2246,7 @@ class CElectricSheep
                     Base::CStepTimer timer("frame HUD Render");
                     m_HudManager->Render(g_Player().Renderer());
                 }
-                MaybeLogFramePerf(m_Timer.Time(), frameStartTime, hudStartTime);
+                NoteFrameCost(m_Timer.Time(), frameStartTime, hudStartTime);
 
                 //	Update display events.
                 if (auto spDisplay = g_Player().Display())

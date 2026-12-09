@@ -834,6 +834,64 @@ def summarize_crash(report, frames=8):
 RENDER_THREAD_REQUEST = re.compile(r"Network request on the render thread\b.*?\): (\S+)")
 
 
+def check_performance(run):
+    """The heartbeat's performance figures (client#1067): checks only that they're sane, which
+    holds on any machine, and prints their averages, which run_all.py shows per test. CPU is in %
+    at 100 per busy core (-1 before the first measurement); the times are ms per frame (-1 for
+    none). No limits: what playback costs depends on the machine."""
+    beats = [b for b in run.heartbeats() if "cpu" in b]
+    if not beats:
+        return
+
+    def num(beat, key):
+        try:
+            return float(beat.get(key, "-1"))
+        except ValueError:
+            return float("nan")
+
+    problems = []
+    for beat in beats:
+        cores = num(beat, "cores")
+        top = 100 * max(cores, 1) * 1.05 + 5  # sampling noise
+        bad = []
+        if not cores >= 1:
+            bad.append(f"cores={beat.get('cores')}")
+        for key in ("cpu", "cpu_total"):
+            v = num(beat, key)
+            if not (v == -1 or 0 <= v <= top):
+                bad.append(f"{key}={beat.get(key)}")
+        gpu = num(beat, "gpu_ms")
+        if not (gpu == -1 or 0 <= gpu < 1000):  # a timestamp wrap gives a huge one (#1039)
+            bad.append(f"gpu_ms={beat.get('gpu_ms')}")
+        frame, hud = num(beat, "cpu_frame_ms"), num(beat, "hud_ms")
+        for key, v in (("cpu_frame_ms", frame), ("hud_ms", hud)):
+            if not (v == -1 or 0 <= v < 5000):
+                bad.append(f"{key}={beat.get(key)}")
+        if frame >= 0 and hud > frame + 0.05:  # the HUD is part of the frame
+            bad.append(f"hud_ms={beat.get('hud_ms')} > cpu_frame_ms={beat.get('cpu_frame_ms')}")
+        if bad:
+            problems.append(", ".join(bad))
+    check("Heartbeat performance figures are sane", not problems,
+          f"{len(problems)} of {len(beats)} heartbeats: {problems[0]}" if problems else "")
+
+    def mean(key, positive=False):
+        values = [num(b, key) for b in beats]
+        values = [v for v in values if (v > 0 if positive else v >= 0)]
+        return sum(values) / len(values) if values else None
+
+    cores = int(num(beats[-1], "cores"))
+    parts = []
+    if (cpu := mean("cpu")) is not None:
+        total = mean("cpu_total")
+        parts.append(f"cpu {cpu:.0f}%" + (f" (all apps {total:.0f}%" if total is not None else " (")
+                     + f", of {100 * cores}%)")
+    for key, label in (("cpu_frame_ms", "cpu_frame"), ("hud_ms", "hud"), ("gpu_ms", "gpu")):
+        if (v := mean(key, positive=key == "gpu_ms")) is not None:
+            parts.append(f"{label} {v:.2f} ms")
+    if parts:
+        print(f"Performance: {', '.join(parts)}, over {len(beats)} heartbeats", flush=True)
+
+
 def verify_process(run):
     """Crash and hang verdicts. Call after run.stop()."""
     if not run.client:
@@ -872,6 +930,7 @@ def verify_process(run):
           f"{len(urls)}: {', '.join(sorted(set(urls))[:3])}" if urls else "")
     hang = run.watchdog.hang if run.watchdog else None
     check("No hang", hang is None, hang or "")
+    check_performance(run)
     if run.sanitizer:
         output = run.client_output.read_text(encoding="utf-8", errors="replace") \
             if run.client_output.exists() else ""

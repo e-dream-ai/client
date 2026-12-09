@@ -1459,12 +1459,21 @@ void CPlayer::LogHeartbeat(const DisplayOutput::spCRenderer& renderer)
     // the renderer can't measure it. The caller's renderer: Renderer() would take
     // m_displayListMutex under m_UpdateMutex.
     const float gpuMs = renderer ? renderer->GetGPUFrameTimeMs() : -1.0f;
+    // The client's CPU time per frame since the last heartbeat (SetHeartbeatCpu and
+    // AddHeartbeatFrameCost); -1 when it reported none.
+    const double frameMs =
+        m_HeartbeatFrameCosts ? m_HeartbeatFrameMsSum / m_HeartbeatFrameCosts : -1.0;
+    const double hudMs =
+        m_HeartbeatFrameCosts ? m_HeartbeatHudMsSum / m_HeartbeatFrameCosts : -1.0;
 
-    g_Log->Info("Heartbeat ticks=%u tick_ms=%.1f avg_tick_ms=%.1f max_tick_ms=%.1f late_ticks=%u clamped_ticks=%u lost_ms=%.0f display_fps=%.1f gpu_ms=%.2f timeline=%.3f paused=%d "
+    g_Log->Info("Heartbeat ticks=%u tick_ms=%.1f avg_tick_ms=%.1f max_tick_ms=%.1f late_ticks=%u clamped_ticks=%u lost_ms=%.0f display_fps=%.1f gpu_ms=%.2f "
+                "cpu=%d cpu_total=%d cores=%d cpu_frame_ms=%.2f hud_ms=%.2f timeline=%.3f paused=%d "
                 "buffering_pause=%d transitioning=%d pending_seek_crossfade=%d preloading=%d current=%s next=%s",
                 m_HeartbeatTicks, tickMs, m_HeartbeatTicks ? m_HeartbeatSumTickMs / m_HeartbeatTicks : 0.0,
                 m_HeartbeatMaxTickMs, m_HeartbeatLateTicks, m_HeartbeatClampedTicks,
-                m_HeartbeatLostMs, m_DisplayFps, gpuMs, m_TimelineTime, m_bPaused ? 1 : 0,
+                m_HeartbeatLostMs, m_DisplayFps, gpuMs,
+                m_HeartbeatCpuApp.load(), m_HeartbeatCpuTotal.load(), m_HeartbeatCores.load(), frameMs, hudMs,
+                m_TimelineTime, m_bPaused ? 1 : 0,
                 m_PausedForBuffering ? 1 : 0, m_isTransitioning ? 1 : 0, m_pendingSeekCrossfade ? 1 : 0, IsPreloading() ? 1 : 0,
                 describeClip(m_currentClip).c_str(), describeClip(m_nextClip).c_str());
 
@@ -1475,6 +1484,9 @@ void CPlayer::LogHeartbeat(const DisplayOutput::spCRenderer& renderer)
     m_HeartbeatLateTicks = 0;
     m_HeartbeatClampedTicks = 0;
     m_HeartbeatLostMs = 0.0;
+    m_HeartbeatFrameMsSum = 0.0;
+    m_HeartbeatHudMsSum = 0.0;
+    m_HeartbeatFrameCosts = 0;
 }
 
 bool CPlayer::RenderFrame(DisplayOutput::spCRenderer renderer) {
