@@ -1364,7 +1364,7 @@ bool CPlayer::Update(uint32_t displayUnit)
                      m_nextClip->m_FadeInSeconds);
     }*/
     
-    LogHeartbeat();
+    LogHeartbeat(du->spRenderer);
 
     Base::CStepTimer renderTimer("player RenderFrame");
     bool drew = RenderFrame(du->spRenderer);
@@ -1406,7 +1406,7 @@ void CPlayer::UpdateDisplayFps(const DisplayOutput::spCDisplayOutput& display)
     m_DisplayFps = hz > 0.0 ? hz : 60.0;
 }
 
-void CPlayer::LogHeartbeat()
+void CPlayer::LogHeartbeat(const DisplayOutput::spCRenderer& renderer)
 {
     using clock = std::chrono::steady_clock;
     using ms = std::chrono::duration<double, std::milli>;
@@ -1455,11 +1455,16 @@ void CPlayer::LogHeartbeat()
                              clip->GetRebufferCount(), clip->GetPlaybackSpeed());
     };
 
-    g_Log->Info("Heartbeat ticks=%u tick_ms=%.1f avg_tick_ms=%.1f max_tick_ms=%.1f late_ticks=%u clamped_ticks=%u lost_ms=%.0f display_fps=%.1f timeline=%.3f paused=%d "
+    // GPU time of the last frame measured, against the 1000 / display_fps ms budget; -1 if
+    // the renderer can't measure it. The caller's renderer: Renderer() would take
+    // m_displayListMutex under m_UpdateMutex.
+    const float gpuMs = renderer ? renderer->GetGPUFrameTimeMs() : -1.0f;
+
+    g_Log->Info("Heartbeat ticks=%u tick_ms=%.1f avg_tick_ms=%.1f max_tick_ms=%.1f late_ticks=%u clamped_ticks=%u lost_ms=%.0f display_fps=%.1f gpu_ms=%.2f timeline=%.3f paused=%d "
                 "buffering_pause=%d transitioning=%d pending_seek_crossfade=%d preloading=%d current=%s next=%s",
                 m_HeartbeatTicks, tickMs, m_HeartbeatTicks ? m_HeartbeatSumTickMs / m_HeartbeatTicks : 0.0,
                 m_HeartbeatMaxTickMs, m_HeartbeatLateTicks, m_HeartbeatClampedTicks,
-                m_HeartbeatLostMs, m_DisplayFps, m_TimelineTime, m_bPaused ? 1 : 0,
+                m_HeartbeatLostMs, m_DisplayFps, gpuMs, m_TimelineTime, m_bPaused ? 1 : 0,
                 m_PausedForBuffering ? 1 : 0, m_isTransitioning ? 1 : 0, m_pendingSeekCrossfade ? 1 : 0, IsPreloading() ? 1 : 0,
                 describeClip(m_currentClip).c_str(), describeClip(m_nextClip).c_str());
 

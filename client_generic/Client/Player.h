@@ -109,7 +109,7 @@ class CPlayer : public Base::CSingleton<CPlayer>
                               const std::string& streamingPath, bool seamless);
     void ReapBackgroundTasks();
     /// Periodic log line from the render thread: its absence is the hang signal.
-    void LogHeartbeat();
+    void LogHeartbeat(const DisplayOutput::spCRenderer& renderer);
     void UpdateDisplayFps(const DisplayOutput::spCDisplayOutput& display);
     std::chrono::steady_clock::time_point m_HeartbeatLastTick{};
     std::chrono::steady_clock::time_point m_HeartbeatLastLog{};
