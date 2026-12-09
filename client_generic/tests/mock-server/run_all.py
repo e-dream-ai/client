@@ -36,6 +36,7 @@ TESTS = [
     ("slow_link", []),
     ("chaos", []),
     ("navigation_chaos", []),
+    ("shuffle_next", []),
     ("keyframe", []),  # serves the wanderlust-v1 set by default
     ("repro", []),
     ("speed_preload", []),  # serves alpha-v1's Wankel playlist by default
