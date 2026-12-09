@@ -177,6 +177,9 @@ void CDisplayVulkan::onLibdecorConfigure(struct libdecor_frame* frame,
 
 void CDisplayVulkan::onLibdecorClose(struct libdecor_frame*, void* data)
 {
+    // Each way the window can close is logged, so a quit nobody asked for can be traced
+    // (code review L11).
+    g_Log->Info("CDisplayVulkan: window closed (libdecor close)");
     static_cast<CDisplayVulkan*>(data)->m_bClosed = true;
 }
 
@@ -614,6 +617,7 @@ void CDisplayVulkan::onPreferredScale(void* data, wp_fractional_scale_v1*, uint3
 
 void CDisplayVulkan::onXdgToplevelClose(void* data, xdg_toplevel*)
 {
+    g_Log->Info("CDisplayVulkan: window closed (xdg_toplevel close)");
     static_cast<CDisplayVulkan*>(data)->m_bClosed = true;
 }
 
@@ -1935,6 +1939,7 @@ void CDisplayVulkan::checkEvents()
         {
             if (static_cast<Atom>(xEvent.xclient.data.l[0]) == m_wmDeleteWindow)
             {
+                g_Log->Info("CDisplayVulkan: window closed (X11 WM_DELETE_WINDOW)");
                 m_bClosed = true;
                 return;
             }

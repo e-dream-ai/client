@@ -190,6 +190,7 @@ class CElectricSheep_Linux : public CElectricSheep
         case DisplayOutput::CKeyEvent::KEY_Q:
             if (spKey->m_bCtrl)
             {
+                g_Log->Info("Ctrl+Q: closing the window");
                 if (auto spDisp = g_Player().Display())
                     spDisp->Close();
                 return true;
