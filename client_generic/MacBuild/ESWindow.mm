@@ -104,7 +104,16 @@ static void QuitCallback()
         }
     }
 #endif
-    
+
+    // The dialogs show these with AppKit, which leaves a missing or damaged image blank
+    // without a word; say which one here. The OSD's images are checked as they load
+    // (CImage::LoadPNG).
+    for (NSString* name in @[ @"logo", @"play-playlist" ]) {
+        NSImage* image = [[NSBundle bundleForClass:[self class]] imageForResource:name];
+        if (!image || !image.isValid)
+            if (g_Log) g_Log->Error("Dialog image %s.png is missing or damaged", name.UTF8String);
+    }
+
     [self makeFirstResponder:self->mESView];
     [self initWindowProperties];
 }

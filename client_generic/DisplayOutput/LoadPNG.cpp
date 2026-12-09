@@ -3,7 +3,10 @@
 #include "base.h"
 #include "png.h"
 #include <cstdint>
+#include <cerrno>
+#include <csetjmp>
 #include <cstdio>
+#include <cstring>
 
 #ifdef LINUX_GNU
 #include <endian.h>
@@ -37,6 +40,17 @@ static void PNGCBAPI png_read_stdio(png_structp png_ptr, png_bytep data,
     if (check != (size_t)length)
         png_error(png_ptr, "Read Error");
 }
+
+/* Without its own handler and a setjmp, libpng's error on a damaged file calls
+ * abort(): the app quit at launch with only "libpng error: Read Error" on stderr.
+ * This one logs the error with the file's name and jumps back to LoadPNG. */
+static void PNGCBAPI png_error_log(png_structp png_ptr, png_const_charp message)
+{
+    const char* fileName = (const char*)png_get_error_ptr(png_ptr);
+    g_Log->Error("CImage::LoadPNG: %s is damaged: %s", fileName ? fileName : "?",
+                 message);
+    png_longjmp(png_ptr, 1);
+}
 } // namespace
 
 /*
@@ -53,27 +67,29 @@ bool CImage::LoadPNG(const std::string& _fileName)
     int iBitDepth, iColorType;
     double dGamma;
     png_color_16* pBackground;
-    png_byte** ppbRowPointers;
+    // Assigned after the setjmp below and read after a longjmp to it, so volatile.
+    png_byte** volatile ppbRowPointers = NULL;
 
     // open the PNG input file
     if ((file = fopen(_fileName.c_str(), "rb")) == NULL)
     {
+        g_Log->Error("CImage::LoadPNG: can't open %s: %s", _fileName.c_str(),
+                     strerror(errno));
         return (false);
     }
 
     // first check the eight byte PNG signature
-    fread(pbSig, 1, 8, file);
-    if (png_sig_cmp(pbSig, 0, 8) != 0)
+    if (fread(pbSig, 1, 8, file) != 8 || png_sig_cmp(pbSig, 0, 8) != 0)
     {
-        g_Log->Warning("%s doesn't have a valid png signature...",
-                       _fileName.c_str());
+        g_Log->Error("CImage::LoadPNG: %s isn't a PNG", _fileName.c_str());
         fclose(file);
         return (false);
     }
 
     // create the two png(-info) structures
-    if ((png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL,
-                                          (png_error_ptr)NULL,
+    if ((png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING,
+                                          (png_voidp)_fileName.c_str(),
+                                          png_error_log,
                                           (png_error_ptr)NULL)) == NULL)
     {
         fclose(file);
@@ -84,6 +100,16 @@ bool CImage::LoadPNG(const std::string& _fileName)
     {
         png_destroy_read_struct(&png_ptr, NULL, NULL);
         fclose(file);
+        return (false);
+    }
+
+    // A libpng error from here on lands here, logged by png_error_log.
+    if (setjmp(png_jmpbuf(png_ptr)))
+    {
+        delete[] ppbRowPointers;
+        png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
+        fclose(file);
+        m_spData.reset();
         return (false);
     }
 
