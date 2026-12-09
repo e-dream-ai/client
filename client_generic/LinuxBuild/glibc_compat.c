@@ -102,11 +102,14 @@ unsigned long long __isoc23_strtoull(const char *nptr, char **endptr, int base) 
  *
  * Same issue as strtol: __isoc23_fscanf / __isoc23_sscanf are the C23
  * variants that pre-built code on modern Arch may reference.  We delegate
- * to the variadic vfscanf/vsscanf@GLIBC_2.2.5 equivalents.
+ * to the ISO C99 scanners, __isoc99_vfscanf/__isoc99_vsscanf@GLIBC_2.7.
+ * The plain vfscanf/vsscanf@GLIBC_2.2.5 are the GNU-mode ones, where %as,
+ * %aS and %a[ allocate a string instead of reading a float (code review L26).
+ * C23's 0b prefix for %i is still lost: no older version reads it.
  * ========================================================================== */
 
 extern int __real_vfscanf(FILE *, const char *, va_list);
-__asm__(".symver __real_vfscanf,vfscanf@GLIBC_2.2.5");
+__asm__(".symver __real_vfscanf,__isoc99_vfscanf@GLIBC_2.7");
 int __isoc23_fscanf(FILE *stream, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -116,7 +119,7 @@ int __isoc23_fscanf(FILE *stream, const char *fmt, ...) {
 }
 
 extern int __real_vsscanf(const char *, const char *, va_list);
-__asm__(".symver __real_vsscanf,vsscanf@GLIBC_2.2.5");
+__asm__(".symver __real_vsscanf,__isoc99_vsscanf@GLIBC_2.7");
 int __isoc23_sscanf(const char *str, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);

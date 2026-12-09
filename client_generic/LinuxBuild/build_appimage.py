@@ -70,11 +70,15 @@ def run(cmd: list[str], *, check: bool = True, env: Optional[dict] = None,
     return subprocess.run(cmd, check=check, text=True, env=merged, cwd=cwd)
 
 
-def capture(cmd: list[str], *, env: Optional[dict] = None) -> str:
+def capture(cmd: list[str], *, env: Optional[dict] = None, check: bool = False) -> str:
+    """The command's output. With check, a failure stops the build: for a check whose
+    empty output would mean "nothing wrong" (code review L27)."""
     merged = os.environ.copy()
     if env:
         merged.update(env)
     result = subprocess.run(cmd, check=False, capture_output=True, text=True, env=merged)
+    if check and result.returncode != 0:
+        die(f"{' '.join(cmd)} failed ({result.returncode}): {result.stderr.strip()[:500]}")
     return result.stdout.strip()
 
 
@@ -154,6 +158,8 @@ def cache_valid(marker: Path, toolchain_marker: Path, expected_tag: str) -> bool
 # Build constants
 # ---------------------------------------------------------------------------
 ARCH = platform.machine()          # e.g. "x86_64"
+# OpenSSL's Configure target for each machine (code review L28: it was always x86_64).
+OPENSSL_TARGETS = {"x86_64": "linux-x86_64", "aarch64": "linux-aarch64"}
 SCRIPT_DIR = Path(__file__).resolve().parent
 
 # glibc ABI ceiling. Every file in the AppImage must stay at or below it:
@@ -273,7 +279,10 @@ OUTPUT_APPIMAGE: Path
 # Preflight
 # ---------------------------------------------------------------------------
 def preflight() -> None:
-    for cmd in ("cmake", "gcc", "g++", "curl", "make", "perl", "zig"):
+    if ARCH not in OPENSSL_TARGETS:
+        die(f"No OpenSSL target for {ARCH}.")
+    # readelf and ldd make the ABI-ceiling and symbol checks (code review L27).
+    for cmd in ("cmake", "gcc", "g++", "curl", "make", "perl", "zig", "readelf", "ldd"):
         require_cmd(cmd)
 
     if not Path("/dev/fuse").exists():
@@ -295,15 +304,18 @@ def write_zig_wrappers() -> tuple[Path, Path]:
     zig_cc  = TOOLS_DIR / "zig-cc"
     zig_cxx = TOOLS_DIR / "zig-cxx"
 
+    # /usr/include with -idirafter, not -isystem: searched after zig's glibc 2.35 headers, so
+    # it only adds what they lack (Vulkan's), and the host's newer glibc headers can't shadow
+    # them and defeat the ceiling (code review L29).
     zig_cc.write_text(
         f"#!/bin/sh\n"
-        f'exec zig cc -target {GLIBC_TARGET} -isystem /usr/include "$@" -L/usr/lib\n'
+        f'exec zig cc -target {GLIBC_TARGET} -idirafter /usr/include "$@" -L/usr/lib\n'
     )
     zig_cc.chmod(0o755)
 
     zig_cxx.write_text(
         f"#!/bin/sh\n"
-        f'exec zig c++ -target {GLIBC_TARGET} -isystem /usr/include "$@" -L/usr/lib\n'
+        f'exec zig c++ -target {GLIBC_TARGET} -idirafter /usr/include "$@" -L/usr/lib\n'
     )
     zig_cxx.chmod(0o755)
 
@@ -352,7 +364,7 @@ def build_openssl(zig_cc: Path, zig_cxx: Path) -> None:
         f"--prefix={OPENSSL_INSTALL}",
         f"--openssldir={OPENSSL_INSTALL}/etc/ssl",
         "--libdir=lib",
-        "linux-x86_64",
+        OPENSSL_TARGETS[ARCH],
         "shared",
         "no-zlib",
         "no-tests",
@@ -589,7 +601,7 @@ def prepare_appimage_tools() -> tuple[Path, Path, Path]:
                 shutil.rmtree(stale)
         run([str(linuxdeploy_appimage), "--appimage-extract"],
             cwd=TOOLS_DIR,
-            env={"APPIMAGE_EXTRACT_AND_RUN": "1", **os.environ})
+            env={"APPIMAGE_EXTRACT_AND_RUN": "1"})
         (TOOLS_DIR / "squashfs-root").rename(linuxdeploy_dir)
         stamp.write_text(linuxdeploy_sha256)
 
@@ -670,7 +682,7 @@ def build_infinidream(shim_obj: Path, stage: bool, version: Optional[str]) -> No
         # CMake keeps a cache variable between runs, so a kept build tree must be told to
         # forget a version given last time.
     ] + ([f"-DAPP_VERSION={version}"] if version else ["-UAPP_VERSION"]),
-        env={"PKG_CONFIG_PATH": pkg_config_path, **os.environ})
+        env={"PKG_CONFIG_PATH": pkg_config_path})
 
     log(f"Compiling ({nproc} jobs) ...")
     run(["cmake", "--build", str(BUILD_DIR), f"-j{nproc}"])
@@ -683,7 +695,7 @@ def abi_requirements(path: Path) -> dict[str, tuple[int, ...]]:
     """Newest GLIBC_/GLIBCXX_/CXXABI_ version an ELF file needs, per ABI."""
     newest: dict[str, tuple[int, ...]] = {}
     # -V lists the version needs (.gnu.version_r), e.g. "Name: GLIBC_2.34".
-    for part in capture(["readelf", "-VW", str(path)]).split():
+    for part in capture(["readelf", "-VW", str(path)], check=True).split():
         abi, sep, ver = part.partition("_")
         if not sep or abi not in ABI_CEILINGS:
             continue
@@ -803,7 +815,9 @@ def bundle_libraries(linuxdeploy: Path) -> None:
          "--appdir", str(APPDIR),
          "--executable", str(APPDIR / "usr" / "bin" / "infinidream"),
          ] + exclude_args,
-        env={"LD_LIBRARY_PATH": ld_library_path, **os.environ},
+        # run() adds os.environ under these. Spread after them, as it was, the builder's own
+        # LD_LIBRARY_PATH replaced the minimal builds' (code review L14).
+        env={"LD_LIBRARY_PATH": ld_library_path},
     )
 
 
@@ -824,6 +838,9 @@ def verify_symbols_resolve() -> None:
         env={**os.environ, "LD_LIBRARY_PATH": str(APPDIR / "usr" / "lib")})
     bad = [line.strip() for line in (result.stdout + result.stderr).splitlines()
            if "undefined symbol" in line or "not found" in line]
+    # ldd also fails, saying nothing about symbols, on a file it can't read (code review L27).
+    if result.returncode != 0 and not bad:
+        bad = [f"ldd exited with {result.returncode}: {result.stderr.strip()[:300]}"]
     if bad:
         print("\nERROR: unresolved symbols in the AppDir:", file=sys.stderr)
         for line in bad:
