@@ -1209,6 +1209,23 @@ bool CRendererVulkan::initImGui()
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;  // no imgui.ini — we don't persist UI state
 
+    // Cut, copy and paste in the wizard and Settings go to the system clipboard, through
+    // the display backend (Wayland or X11), not ImGui's own in-app buffer.
+    ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
+    platformIo.Platform_GetClipboardTextFn = [](ImGuiContext*) -> const char*
+    {
+        static std::string s_text;
+        s_text = PlatformUtils_ReadClipboard();
+        // A copied code or email often ends in a newline; the fields are single-line.
+        while (!s_text.empty() && (s_text.back() == '\n' || s_text.back() == '\r'))
+            s_text.pop_back();
+        return s_text.c_str();
+    };
+    platformIo.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text)
+    {
+        PlatformUtils_WriteClipboard(text ? text : "");
+    };
+
     ImGui_ImplVulkan_InitInfo initInfo{};
     initInfo.ApiVersion        = VK_API_VERSION_1_0;
     initInfo.Instance          = m_vulkanInstance;

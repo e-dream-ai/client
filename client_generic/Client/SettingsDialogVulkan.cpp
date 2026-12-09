@@ -212,40 +212,6 @@ static void LoadDialogFonts()
 }
 
 // ---------------------------------------------------------------------------
-// Clipboard
-// ---------------------------------------------------------------------------
-
-static const char* GetClipboardText(void*)
-{
-    static std::string s_buf;
-    s_buf.clear();
-
-    // Native Wayland clipboard first; the tools below are often not installed.
-    s_buf = PlatformUtils_ReadClipboard();
-    while (!s_buf.empty() && (s_buf.back() == '\n' || s_buf.back() == '\r'))
-        s_buf.pop_back();
-    if (!s_buf.empty())
-        return s_buf.c_str();
-    static const char* const kCmds[] = {
-        "wl-paste --no-newline 2>/dev/null",
-        "xclip -selection clipboard -o 2>/dev/null",
-        "xsel --clipboard --output 2>/dev/null",
-        nullptr,
-    };
-    for (int i = 0; kCmds[i]; ++i)
-    {
-        FILE* fp = popen(kCmds[i], "r");
-        if (!fp) continue;
-        char buf[256];
-        while (fgets(buf, sizeof buf, fp))
-            s_buf += buf;
-        pclose(fp);
-        if (!s_buf.empty()) return s_buf.c_str();
-    }
-    return s_buf.c_str();
-}
-
-// ---------------------------------------------------------------------------
 // Inlined helpers and state
 // ---------------------------------------------------------------------------
 
@@ -716,7 +682,6 @@ void SettingsDialogVulkan_DrawIfNeeded()
         ImGui::GetStyle().ScaleAllSizes(g_uiScale);
         SetStyleColors(ThemeLinux::IsDark());
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-        ImGui::GetIO().GetClipboardTextFn = GetClipboardText;
 
         ResetFormForShow();
         ApplyDialogPauseState(true);

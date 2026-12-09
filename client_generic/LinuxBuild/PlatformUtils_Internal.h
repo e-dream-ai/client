@@ -22,7 +22,10 @@ void  PlatformUtils_InitUIScale();
 float PlatformUtils_GetUIScale();
 void  PlatformUtils_SetUIScale(float scale);
 
-// Clipboard text read natively by the display backend (Wayland wl_data_device).
-// Returns "" when no reader is registered or the clipboard holds no text.
+// The system clipboard, through the display backend: Wayland's wl_data_device or X11's
+// CLIPBOARD selection, with no helper programs. Main (render) thread only. Read returns ""
+// when no backend is registered or the clipboard holds no text.
 void        PlatformUtils_SetClipboardReader(std::function<std::string()> reader);
+void        PlatformUtils_SetClipboardWriter(std::function<void(const std::string&)> writer);
 std::string PlatformUtils_ReadClipboard();
+void        PlatformUtils_WriteClipboard(const std::string& text);

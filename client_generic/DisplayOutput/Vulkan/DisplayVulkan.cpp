@@ -23,6 +23,8 @@
 #ifdef HAVE_WAYLAND
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <unordered_map>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -285,19 +287,21 @@ void CDisplayVulkan::updateWaylandRefreshRate()
                      best ? best->label.c_str() : "no output");
 }
 
-// Clipboard (wl_data_device) — lets the wizard and settings dialog paste with
-// Ctrl+V without wl-paste/xclip/xsel, which a stock desktop doesn't have.
+// Clipboard (wl_data_device) — the wizard's and Settings' cut, copy and paste, with no
+// helper programs (wl-copy, wl-paste), which a stock desktop doesn't have.
 namespace {
+// The text types we offer when we copy, best first.
+const char* const kTextMimes[] = {
+    "text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING", "TEXT",
+};
+
 // Best text MIME type each live offer advertised.
 std::unordered_map<wl_data_offer*, std::string> s_offerTextMime;
 
 int textMimeRank(const char* mime)
 {
-    static const char* const kPreferred[] = {
-        "text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING", "TEXT",
-    };
     for (int i = 0; i < 5; ++i)
-        if (strcmp(mime, kPreferred[i]) == 0) return i;
+        if (strcmp(mime, kTextMimes[i]) == 0) return i;
     return -1;
 }
 
@@ -357,10 +361,83 @@ void CDisplayVulkan::createDataDevice()
     };
     wl_data_device_add_listener(m_pDataDevice, &s_dataDeviceListener, this);
     PlatformUtils_SetClipboardReader([this]() { return readClipboardText(); });
+    PlatformUtils_SetClipboardWriter([this](const std::string& text) { writeClipboardText(text); });
+}
+
+// Copy: offer the text as a data source and make it the selection. The compositor asks
+// for it (send) when another app pastes, until someone else copies (cancelled).
+void CDisplayVulkan::writeClipboardText(const std::string& text)
+{
+    if (!m_pDataDevice || !m_pDataDeviceManager)
+        return;
+    if (m_pDataSource)
+        wl_data_source_destroy(m_pDataSource);
+    m_wlClipboardText = text;
+    m_pDataSource = wl_data_device_manager_create_data_source(m_pDataDeviceManager);
+    static const wl_data_source_listener s_sourceListener = {
+        [](void*, wl_data_source*, const char*) {},            // target (drag-and-drop)
+        onDataSourceSend,
+        onDataSourceCancelled,
+        [](void*, wl_data_source*) {},                         // dnd_drop_performed
+        [](void*, wl_data_source*) {},                         // dnd_finished
+        [](void*, wl_data_source*, uint32_t) {},               // action
+    };
+    wl_data_source_add_listener(m_pDataSource, &s_sourceListener, this);
+    for (const char* mime : kTextMimes)
+        wl_data_source_offer(m_pDataSource, mime);
+    // The serial of the key press that copied (Ctrl+C); the compositor refuses a stale one.
+    wl_data_device_set_selection(m_pDataDevice, m_pDataSource, m_lastKeySerial);
+    wl_display_flush(m_pWlDisplay);
+}
+
+void CDisplayVulkan::onDataSourceSend(void* data, wl_data_source*, const char*, int32_t fd)
+{
+    auto* self = static_cast<CDisplayVulkan*>(data);
+    // A pipe holds 64 KB, so short text goes at once; don't let a reader that never
+    // reads hang the UI.
+    const std::string& text = self->m_wlClipboardText;
+    // A reader that closes early would raise SIGPIPE, which kills the process: block it
+    // on this thread while writing, and drop one that came.
+    sigset_t pipeSet, oldSet;
+    sigemptyset(&pipeSet);
+    sigaddset(&pipeSet, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &pipeSet, &oldSet);
+    size_t done = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    while (done < text.size())
+    {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now()).count();
+        pollfd pfd{fd, POLLOUT, 0};
+        if (left <= 0 || poll(&pfd, 1, static_cast<int>(left)) <= 0)
+            break;
+        const ssize_t n = write(fd, text.data() + done, text.size() - done);
+        if (n <= 0)
+            break;
+        done += static_cast<size_t>(n);
+    }
+    close(fd);
+    const timespec noWait{0, 0};
+    while (sigtimedwait(&pipeSet, nullptr, &noWait) > 0) {}
+    pthread_sigmask(SIG_SETMASK, &oldSet, nullptr);
+}
+
+void CDisplayVulkan::onDataSourceCancelled(void* data, wl_data_source* source)
+{
+    auto* self = static_cast<CDisplayVulkan*>(data);
+    if (self->m_pDataSource == source)
+    {
+        self->m_pDataSource = nullptr;
+        self->m_wlClipboardText.clear();
+    }
+    wl_data_source_destroy(source);
 }
 
 std::string CDisplayVulkan::readClipboardText()
 {
+    // Our own copy: reading it through the offer would wait on ourselves to send it.
+    if (m_pDataSource)
+        return m_wlClipboardText;
     auto it = s_offerTextMime.find(m_pSelectionOffer);
     if (!m_pSelectionOffer || it == s_offerTextMime.end())
         return {};
@@ -899,10 +976,11 @@ void CDisplayVulkan::onKeyboardLeave(void* data, wl_keyboard*, uint32_t,
     static_cast<CDisplayVulkan*>(data)->m_repeatKey = 0;
 }
 
-void CDisplayVulkan::onKeyboardKey(void* data, wl_keyboard*, uint32_t,
+void CDisplayVulkan::onKeyboardKey(void* data, wl_keyboard*, uint32_t serial,
                                     uint32_t /*time*/, uint32_t key, uint32_t state)
 {
     auto* self = static_cast<CDisplayVulkan*>(data);
+    self->m_lastKeySerial = serial;
     if (!self->m_pXkbState) return;
 
     // Wayland evdev keycodes are offset by 8 from xkb keycodes.
@@ -1248,6 +1326,8 @@ void CDisplayVulkan::destroyWayland()
     if (m_pWlPointer)         { wl_pointer_destroy(m_pWlPointer);                          m_pWlPointer         = nullptr; }
     if (m_pWlKeyboard)        { wl_keyboard_destroy(m_pWlKeyboard);                        m_pWlKeyboard        = nullptr; }
     PlatformUtils_SetClipboardReader(nullptr);
+    PlatformUtils_SetClipboardWriter(nullptr);
+    if (m_pDataSource)        { wl_data_source_destroy(m_pDataSource);                     m_pDataSource        = nullptr; }
     destroyOffer(m_pSelectionOffer);
     m_pSelectionOffer = nullptr;
     if (m_pDataDevice)        { wl_data_device_destroy(m_pDataDevice);                     m_pDataDevice        = nullptr; }
@@ -1311,6 +1391,8 @@ CDisplayVulkan::~CDisplayVulkan()
     }
 #endif
 
+    PlatformUtils_SetClipboardReader(nullptr);
+    PlatformUtils_SetClipboardWriter(nullptr);
     if (!m_bScreensaver && m_Window && m_pDisplay)
     {
         XUnmapWindow(m_pDisplay, m_Window);
@@ -1318,6 +1400,132 @@ CDisplayVulkan::~CDisplayVulkan()
     }
     if (m_pDisplay)
         XCloseDisplay(m_pDisplay);
+}
+
+// ===========================================================================
+// X11 clipboard (ICCCM CLIPBOARD selection) — cut, copy and paste in the wizard and
+// Settings with no helper programs (xclip, xsel). Text only, and no INCR transfers:
+// those are for selections of hundreds of KB, far past anything typed here.
+// ===========================================================================
+
+void CDisplayVulkan::initX11Clipboard()
+{
+    m_atomClipboard  = XInternAtom(m_pDisplay, "CLIPBOARD",   False);
+    m_atomUtf8String = XInternAtom(m_pDisplay, "UTF8_STRING", False);
+    m_atomTargets    = XInternAtom(m_pDisplay, "TARGETS",     False);
+    m_atomText       = XInternAtom(m_pDisplay, "TEXT",        False);
+    m_atomPasteProp  = XInternAtom(m_pDisplay, "INFINIDREAM_PASTE", False);
+    PlatformUtils_SetClipboardReader([this]() { return readX11Clipboard(); });
+    PlatformUtils_SetClipboardWriter([this](const std::string& text) { writeX11Clipboard(text); });
+}
+
+void CDisplayVulkan::writeX11Clipboard(const std::string& text)
+{
+    if (!m_pDisplay || !m_Window)
+        return;
+    m_x11ClipboardText = text;
+    XSetSelectionOwner(m_pDisplay, m_atomClipboard, m_Window, m_lastX11KeyTime);
+    if (XGetSelectionOwner(m_pDisplay, m_atomClipboard) != m_Window)
+    {
+        g_Log->Warning("CDisplayVulkan: couldn't take the X11 clipboard");
+        m_x11ClipboardText.clear();
+    }
+    XFlush(m_pDisplay);
+}
+
+// Another app pastes: put the text on the property it named, then tell it.
+void CDisplayVulkan::answerX11SelectionRequest(const XSelectionRequestEvent& request)
+{
+    XSelectionEvent reply{};
+    reply.type      = SelectionNotify;
+    reply.display   = request.display;
+    reply.requestor = request.requestor;
+    reply.selection = request.selection;
+    reply.target    = request.target;
+    reply.time      = request.time;
+    // A property of None is from a client older than ICCCM 2: use the target's name.
+    const Atom property = request.property != None ? request.property : request.target;
+    reply.property  = None;  // refused, unless set below
+
+    if (request.selection == m_atomClipboard && !m_x11ClipboardText.empty())
+    {
+        if (request.target == m_atomTargets)
+        {
+            const Atom targets[] = {m_atomTargets, m_atomUtf8String, XA_STRING, m_atomText};
+            XChangeProperty(m_pDisplay, request.requestor, property, XA_ATOM, 32,
+                            PropModeReplace, reinterpret_cast<const unsigned char*>(targets),
+                            static_cast<int>(sizeof targets / sizeof targets[0]));
+            reply.property = property;
+        }
+        else if (request.target == m_atomUtf8String || request.target == m_atomText ||
+                 request.target == XA_STRING)
+        {
+            // STRING is Latin-1; the UTF-8 bytes are the same for the ASCII typed here.
+            const Atom type = request.target == XA_STRING ? XA_STRING : m_atomUtf8String;
+            XChangeProperty(m_pDisplay, request.requestor, property, type, 8, PropModeReplace,
+                            reinterpret_cast<const unsigned char*>(m_x11ClipboardText.data()),
+                            static_cast<int>(m_x11ClipboardText.size()));
+            reply.property = property;
+        }
+    }
+    XSendEvent(m_pDisplay, request.requestor, False, NoEventMask,
+               reinterpret_cast<XEvent*>(&reply));
+    XFlush(m_pDisplay);
+}
+
+// Paste: ask the owner to convert the selection to UTF-8 text onto a property of our
+// window, and wait for its answer, up to 500 ms so a stuck owner can't hang the UI.
+std::string CDisplayVulkan::readX11Clipboard()
+{
+    if (!m_pDisplay || !m_Window)
+        return {};
+    const Window owner = XGetSelectionOwner(m_pDisplay, m_atomClipboard);
+    if (owner == None)
+        return {};
+    if (owner == m_Window)
+        return m_x11ClipboardText;
+
+    for (const Atom target : {m_atomUtf8String, XA_STRING})
+    {
+        XDeleteProperty(m_pDisplay, m_Window, m_atomPasteProp);
+        XConvertSelection(m_pDisplay, m_atomClipboard, target, m_atomPasteProp, m_Window,
+                          m_lastX11KeyTime);
+        XFlush(m_pDisplay);
+
+        XEvent ev{};
+        bool answered = false;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+        while (!(answered = XCheckTypedWindowEvent(m_pDisplay, m_Window, SelectionNotify, &ev)))
+        {
+            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - std::chrono::steady_clock::now()).count();
+            if (left <= 0)
+                break;
+            pollfd pfd{ConnectionNumber(m_pDisplay), POLLIN, 0};
+            poll(&pfd, 1, static_cast<int>(std::min<long long>(left, 20)));
+        }
+        if (!answered)
+            return {};
+        if (ev.xselection.property == None)
+            continue;  // the owner can't give this type: try the next
+
+        Atom type = None;
+        int format = 0;
+        unsigned long count = 0, after = 0;
+        unsigned char* data = nullptr;
+        std::string text;
+        if (XGetWindowProperty(m_pDisplay, m_Window, m_atomPasteProp, 0, 64 * 1024 / 4, True,
+                               AnyPropertyType, &type, &format, &count, &after,
+                               &data) == Success &&
+            data && format == 8 && (type == m_atomUtf8String || type == XA_STRING))
+        {
+            text.assign(reinterpret_cast<const char*>(data), count);
+        }
+        if (data)
+            XFree(data);
+        return text;  // an INCR answer (a huge selection) gives ""
+    }
+    return {};
 }
 
 // ===========================================================================
@@ -1635,6 +1843,7 @@ bool CDisplayVulkan::Initialize(const uint32_t _width, const uint32_t _height,
     m_wmDeleteWindow  = XInternAtom(m_pDisplay, "WM_DELETE_WINDOW",         False);
     m_netWmState      = XInternAtom(m_pDisplay, "_NET_WM_STATE",            False);
     m_netWmFullscreen = XInternAtom(m_pDisplay, "_NET_WM_STATE_FULLSCREEN", False);
+    initX11Clipboard();
 
     if (xssId && *xssId)
     {
@@ -1954,6 +2163,20 @@ void CDisplayVulkan::checkEvents()
             }
         }
 
+        if (xEvent.type == SelectionRequest)
+        {
+            answerX11SelectionRequest(xEvent.xselectionrequest);
+            continue;
+        }
+        if (xEvent.type == SelectionClear)
+        {
+            if (xEvent.xselectionclear.selection == m_atomClipboard)
+                m_x11ClipboardText.clear();
+            continue;
+        }
+
+        if (xEvent.type == KeyPress)
+            m_lastX11KeyTime = xEvent.xkey.time;
         if (xEvent.type == KeyPress || xEvent.type == KeyRelease)
         {
             auto spEvent = std::make_shared<CKeyEvent>();
