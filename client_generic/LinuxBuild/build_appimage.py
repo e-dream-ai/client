@@ -826,18 +826,34 @@ def bundle_libraries(linuxdeploy: Path) -> None:
 # ---------------------------------------------------------------------------
 def verify_symbols_resolve() -> None:
     """
-    Fail if any bundled library references a symbol nothing provides.
+    Fail if any bundled library references a symbol nothing provides, or if a
+    bundled library isn't found in the AppDir by the RUNPATHs alone.
 
     The binary links with --allow-shlib-undefined, so a minimal FFmpeg that
-    is missing an internal object still builds but cannot start.
+    is missing an internal object still builds but cannot start. AppRun doesn't
+    set LD_LIBRARY_PATH (code review L8), so this runs without it: the binary's
+    RUNPATH has to find every bundled library, not a system copy.
     """
     log("Verifying all symbols resolve against the bundled libraries ...")
+    lib_dir = APPDIR / "usr" / "lib"
+    env = {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
     result = subprocess.run(
         ["ldd", "-r", str(APPDIR / "usr" / "bin" / "infinidream")],
-        capture_output=True, text=True,
-        env={**os.environ, "LD_LIBRARY_PATH": str(APPDIR / "usr" / "lib")})
-    bad = [line.strip() for line in (result.stdout + result.stderr).splitlines()
+        capture_output=True, text=True, env=env)
+    output = result.stdout + result.stderr
+    bad = [line.strip() for line in output.splitlines()
            if "undefined symbol" in line or "not found" in line]
+    # Each bundled library must resolve to its AppDir copy, e.g.
+    # "libcurl.so.4 => /.../AppDir/usr/bin/../lib/libcurl.so.4 (0x...)".
+    resolved = {}
+    for line in output.splitlines():
+        name, sep, rest = line.strip().partition(" => ")
+        if sep:
+            resolved[name] = rest.split(" (")[0]
+    for lib in sorted(p.name for p in lib_dir.iterdir() if ".so" in p.name):
+        where = resolved.get(lib)
+        if where is None or Path(where).resolve().parent != lib_dir.resolve():
+            bad.append(f"{lib} resolves to {where or 'nothing'}, not the AppDir's copy")
     # ldd also fails, saying nothing about symbols, on a file it can't read (code review L27).
     if result.returncode != 0 and not bad:
         bad = [f"ldd exited with {result.returncode}: {result.stderr.strip()[:300]}"]

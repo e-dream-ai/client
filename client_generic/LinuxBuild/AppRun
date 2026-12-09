@@ -8,9 +8,11 @@
 SELF="$(readlink -f "$0")"
 HERE="${SELF%/*}"
 
-# Prefer bundled shared libraries over whatever the host has installed,
-# but keep the host path so system Vulkan ICDs remain reachable.
-export LD_LIBRARY_PATH="${HERE}/usr/lib:${LD_LIBRARY_PATH:-}"
+# No LD_LIBRARY_PATH: linuxdeploy gives the binary RUNPATH $ORIGIN/../lib and each bundled
+# library RUNPATH $ORIGIN, so they find the bundled libraries without it.
+# build_appimage.py checks that. Setting it leaked to every program the client
+# starts (xdg-open and a browser it starts cold, wl-paste, xclip), which then loaded
+# our minimal libcurl, OpenSSL and FFmpeg (code review L8).
 
 # The bundled libcurl and OpenSSL have no usable compiled-in CA location
 # (OPENSSLDIR points at the build machine), so point OpenSSL's default
