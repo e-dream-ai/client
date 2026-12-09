@@ -40,6 +40,10 @@ static CFC::Move g_contentMove;
     id m_textChangeObserver;
     NSArray* m_savedValues;  // the settings as loaded or saved: OK is on when they differ
     void (^m_cancelMove)(void);  // the Cancel button of a content folder move
+    // The Account box's two rows (see -layOutAccountBox): the status line and the buttons.
+    NSStackView* m_accountTopRow;
+    NSStackView* m_accountBottomRow;
+    NSButton* m_manageAccountButton;  // signed in: beside Sign out, opens the account page
 }
 @end
 
@@ -623,8 +627,112 @@ static NSString* StoredContentFolder()
             }];
     }
 
+    [self layOutAccountBox];
+
     // We initially load the settings here, this avoid flickering of the ui
     [self loadSettings];
+}
+
+// The Account box holds two rows, with equal space above, between and below them, each row's
+// items spread evenly across it (-setAccountRow:items:). Signed in: the status line, then
+// Sign out. Signed out: the status line and Sign in, then the signup link. Built here rather
+// than in the xib, whose constraints tie these to the old sign-in form; that form never shows
+// (the wizard is the one place to sign in), so its fields come out.
+- (void)layOutAccountBox
+{
+    NSView* box = signInButton.superview;
+    if (!box || m_accountTopRow)
+        return;
+    for (NSView* view in @[ emailTextField, emailLabel, digitCodeLabel ])
+        [view removeFromSuperview];
+    [retryLoginButton removeFromSuperview];
+    [digitCodeTextField removeFromSuperview];
+    // Their outlets are strong, so they live on outside the box, out of both rows.
+    for (NSView* view in @[ loginStatusImage, loginTestStatusText, signInButton, createAccountButton ])
+        [view removeFromSuperview];
+    // The xib made the signup link a recessed button, switched on: a toolbar style whose bezel
+    // shows only under the mouse, and whose title didn't show either. A plain push button, as
+    // Sign in and Sign out are.
+    [createAccountButton setButtonType:NSButtonTypeMomentaryPushIn];
+    createAccountButton.bezelStyle = NSBezelStylePush;
+    createAccountButton.state = NSControlStateValueOff;
+    createAccountButton.showsBorderOnlyWhileMouseInside = NO;
+
+    m_manageAccountButton = [NSButton buttonWithTitle:@"Manage Account"
+                                               target:self
+                                               action:@selector(goToMyAccountPage:)];
+    m_manageAccountButton.bezelStyle = NSBezelStylePush;
+    m_manageAccountButton.controlSize = signInButton.controlSize;
+    m_manageAccountButton.font = signInButton.font;
+
+    // The status text sizes to its words, so the status line can be centered.
+    [loginTestStatusText removeConstraints:loginTestStatusText.constraints];
+    loginTestStatusText.lineBreakMode = NSLineBreakByTruncatingTail;
+    [loginTestStatusText setContentHuggingPriority:NSLayoutPriorityDefaultHigh
+                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+    NSStackView* status = [NSStackView stackViewWithViews:@[ loginStatusImage, loginTestStatusText ]];
+    status.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    status.alignment = NSLayoutAttributeCenterY;
+    status.spacing = 8;
+    m_accountTopRow = [NSStackView stackViewWithViews:@[ status ]];
+    m_accountBottomRow = [NSStackView stackViewWithViews:@[]];
+
+    // Spacers above, between and below the rows, all the same height.
+    NSMutableArray<NSView*>* column = [NSMutableArray array];
+    NSMutableArray<NSView*>* spacers = [NSMutableArray array];
+    for (NSView* row in @[ m_accountTopRow, m_accountBottomRow ])
+    {
+        NSView* spacer = [[NSView alloc] init];
+        [spacers addObject:spacer];
+        [column addObject:spacer];
+        [column addObject:row];
+    }
+    [spacers addObject:[[NSView alloc] init]];
+    [column addObject:spacers.lastObject];
+    NSStackView* stack = [NSStackView stackViewWithViews:column];
+    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    stack.alignment = NSLayoutAttributeCenterX;
+    stack.distribution = NSStackViewDistributionFill;
+    stack.spacing = 0;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [box addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.leadingAnchor constraintEqualToAnchor:box.leadingAnchor],
+        [stack.trailingAnchor constraintEqualToAnchor:box.trailingAnchor],
+        [stack.topAnchor constraintEqualToAnchor:box.topAnchor],
+        [stack.bottomAnchor constraintEqualToAnchor:box.bottomAnchor],
+        [m_accountTopRow.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
+        [m_accountBottomRow.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
+        [spacers[1].heightAnchor constraintEqualToAnchor:spacers[0].heightAnchor],
+        [spacers[2].heightAnchor constraintEqualToAnchor:spacers[0].heightAnchor],
+    ]];
+}
+
+// Puts items in a row, spread evenly: equal space before, between and after them.
+- (void)setAccountRow:(NSStackView*)row items:(NSArray<NSView*>*)items
+{
+    for (NSView* view in row.arrangedSubviews.copy)
+    {
+        [row removeArrangedSubview:view];
+        [view removeFromSuperview];
+    }
+    row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    row.alignment = NSLayoutAttributeCenterY;
+    row.distribution = NSStackViewDistributionFill;
+    row.spacing = 0;
+    NSMutableArray<NSView*>* spacers = [NSMutableArray array];
+    for (NSView* item in items)
+    {
+        NSView* spacer = [[NSView alloc] init];
+        [spacers addObject:spacer];
+        [row addArrangedSubview:spacer];
+        [row addArrangedSubview:item];
+    }
+    [spacers addObject:[[NSView alloc] init]];
+    [row addArrangedSubview:spacers.lastObject];
+    for (NSUInteger i = 1; i < spacers.count; ++i)
+        [spacers[i].widthAnchor constraintEqualToAnchor:spacers[0].widthAnchor].active = YES;
 }
 
 
@@ -664,16 +772,9 @@ static NSString* StoredContentFolder()
 
 - (void)updateAuthUI:(NSString*)failMessage
 {
-    // The sign-in form's controls, still in SettingsDialog.xib, are never shown: the wizard
-    // is the one place to sign in.
-    for (NSView* view in @[ retryLoginButton, emailLabel, digitCodeLabel, emailTextField,
-                            digitCodeTextField ])
-        view.hidden = YES;
-
     // Hidden, the heading still holds its place, so the box under it doesn't move.
     signInHeading.hidden = EDreamClient::IsLoggedIn();
-    // Send code and Verify sit on the Code row; Sign out, with that row gone, at the bottom right.
-    signOutAtBottom.priority = EDreamClient::IsLoggedIn() ? 900 : 250;
+    NSView* status = loginStatusImage.superview;
 
     if (EDreamClient::IsLoggedIn())
     {
@@ -687,7 +788,12 @@ static NSString* StoredContentFolder()
         [signInButton setHidden:NO];
         [createAccountButton setHidden:YES];
         [tabView setHidden:NO];
-        [signInButton.superview setNeedsLayout:true];
+        // The status line, then Manage Account and Sign out under it.
+        if (status && m_accountTopRow)
+        {
+            [self setAccountRow:m_accountTopRow items:@[ status ]];
+            [self setAccountRow:m_accountBottomRow items:@[ m_manageAccountButton, signInButton ]];
+        }
     }
     else
     {
@@ -697,14 +803,22 @@ static NSString* StoredContentFolder()
         loginTestStatusText.stringValue = failMessage;
         m_loginWasSuccessful = NO;
         signInButton.title = @"Sign in\u2026";
+        // The status line and Sign in side by side, then the signup link under them.
 #ifdef SCREEN_SAVER
         [signInButton setHidden:YES];
+        NSArray<NSView*>* top = status ? @[ status ] : @[];
 #else
         [signInButton setHidden:NO];
         [signInButton setEnabled:YES];
+        NSArray<NSView*>* top = status ? @[ status, signInButton ] : @[];
 #endif
         [createAccountButton setHidden:NO];
         [tabView setHidden:YES];
+        if (status && m_accountTopRow)
+        {
+            [self setAccountRow:m_accountTopRow items:top];
+            [self setAccountRow:m_accountBottomRow items:@[ createAccountButton ]];
+        }
     }
 
     [self updateDefaultButton];
@@ -948,6 +1062,17 @@ static NSString* StoredContentFolder()
     NSURL* helpURL = [NSURL URLWithString:@"https://alpha.infinidream.ai/account"];
 #endif
     [[NSWorkspace sharedWorkspace] openURL:helpURL];
+}
+
+// The account page on the website, for a signed-in user (/account is the sign-up page).
+- (IBAction)goToMyAccountPage:(id)__unused sender
+{
+#ifdef STAGE
+    NSURL* url = [NSURL URLWithString:@"https://stage.infinidream.ai/my-profile"];
+#else
+    NSURL* url = [NSURL URLWithString:@"https://alpha.infinidream.ai/my-profile"];
+#endif
+    [[NSWorkspace sharedWorkspace] openURL:url];
 }
 
 /*- (IBAction)goToLearnMorePage:(id)__unused sender

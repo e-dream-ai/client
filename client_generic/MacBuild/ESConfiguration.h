@@ -19,7 +19,7 @@
     __weak IBOutlet NSTextField *digitCodeTextField;
     
     
-    __weak IBOutlet NSButton *createAccountButton;
+    IBOutlet NSButton* createAccountButton;  // strong: out of both Account rows while signed in
     
     // login labels
     IBOutlet NSTextField* emailLabel;
@@ -57,8 +57,7 @@
     IBOutlet NSTabView* tabView;
     // Account tab: "Sign In" above the box, shown only while signed out.
     __weak IBOutlet NSTextField* signInHeading;
-    // Account tab: holds signInButton at the bottom right of the box. Weaker than the
-    // constraint that puts it on the Code row, until -updateAuthUI raises it for Sign out.
+    // Account tab: a constraint of the xib's old layout, which -layOutAccountBox replaces.
     __weak IBOutlet NSLayoutConstraint* signOutAtBottom;
     // Controls tab, left column: filled by -buildKeysHelp.
     __weak IBOutlet NSView* controlsKeysView;
