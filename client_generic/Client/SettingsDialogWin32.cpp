@@ -2,6 +2,7 @@
 
 #include "SettingsDialogWin32.h"
 #include "AboutDialogWin32.h"
+#include "Log.h"
 
 #include <atomic>
 #include <array>
@@ -424,8 +425,11 @@ static void LoadOverlayTextures(ID3D11Device* device)
     // the exe for any it lacks.
     const std::string exeDir = PlatformUtils::GetExeDir();
     const auto load = [&](const char* name, ID3D11ShaderResourceView** srv, int* w, int* h) {
-        if (!TryLoadTextureFromPngUtf8(device, dir + name, srv, w, h) && !exeDir.empty())
-            TryLoadTextureFromPngUtf8(device, exeDir + name, srv, w, h);
+        if (TryLoadTextureFromPngUtf8(device, dir + name, srv, w, h))
+            return;
+        if (!exeDir.empty() && TryLoadTextureFromPngUtf8(device, exeDir + name, srv, w, h))
+            return;
+        g_Log->Error("SettingsDialog: could not load %s from %s or %s", name, dir.c_str(), exeDir.c_str());
     };
     load("play-playlist.png", &g_srvPlaylistIcon, &g_texPlaylistIconW, &g_texPlaylistIconH);
     int w = 0, h = 0;
