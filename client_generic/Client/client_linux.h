@@ -182,6 +182,7 @@ class CElectricSheep_Linux : public CElectricSheep
             {
                 auto spVk = std::dynamic_pointer_cast<DisplayOutput::CDisplayVulkan>(spDisp);
                 if (spVk) spVk->ToggleFullscreen(); // fullscreen -> windowed
+                RestartCursorIdleTimer();
             }
             return true;
         }
@@ -206,6 +207,7 @@ class CElectricSheep_Linux : public CElectricSheep
             auto spDisp = std::dynamic_pointer_cast<DisplayOutput::CDisplayVulkan>(
                 g_Player().Display());
             if (spDisp) spDisp->ToggleFullscreen();
+            RestartCursorIdleTimer();
             return true;
         }
 

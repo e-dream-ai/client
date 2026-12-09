@@ -2,6 +2,7 @@
 
 #include "DisplayVulkan.h"
 #include "PlatformUtils_Internal.h"
+#include "PlatformUtils.h"
 #include "Log.h"
 #include "Settings.h"
 #include "FirstTimeSetupVulkan.h"
@@ -1045,6 +1046,8 @@ void CDisplayVulkan::onPointerEnter(void* data, wl_pointer*, uint32_t serial,
                                     wl_surface* surface, wl_fixed_t surface_x, wl_fixed_t surface_y)
 {
     auto* self = static_cast<CDisplayVulkan*>(data);
+    // wl_pointer.set_cursor takes the enter event's serial. Mutter ignores it with a later
+    // one, such as a click's, so a click used to keep the cursor from ever hiding.
     self->m_lastPointerSerial = serial;
     // The wl_pointer also reports libdecor's decoration surfaces (title bar,
     // borders); libdecor handles those itself. Treating their coordinates and
@@ -1121,7 +1124,6 @@ void CDisplayVulkan::onPointerButton(void* data, wl_pointer*, uint32_t serial,
     auto* self = static_cast<CDisplayVulkan*>(data);
     if (!self->m_bPointerInsideContent)
         return;
-    self->m_lastPointerSerial = serial;
 #ifdef HAVE_LIBDECOR
     if (button == kWaylandButtonLeft &&
         state == WL_POINTER_BUTTON_STATE_PRESSED &&
@@ -1759,7 +1761,7 @@ bool CDisplayVulkan::Initialize(const uint32_t _width, const uint32_t _height,
         }
     }
 
-    applyInvisibleCursor();
+    applyDefaultCursor();
 
     initXRandR();
     updateX11RefreshRate();
@@ -1813,6 +1815,13 @@ void CDisplayVulkan::Title(const std::string& _title)
 void CDisplayVulkan::Update()
 {
     PlatformUtils_DrainMainThreadQueue();
+    // The idle cursor hides only in fullscreen with no Settings or wizard up. Leaving
+    // fullscreen (by key or by the compositor) or opening either shows it at once, not at
+    // the next mouse move. Runs after the queue, so the idle timer's hide never shows.
+    if (PlatformUtils_GetCursorHidden() &&
+        (!m_bFullScreen || FirstTimeSetupVulkan_IsWizardVisible() ||
+         SettingsDialogVulkan_IsVisible()))
+        PlatformUtils::SetCursorHidden(false);
     checkEvents();
     applyPreservedAspect();
 }
@@ -1921,13 +1930,13 @@ void CDisplayVulkan::checkEvents()
     }
 #endif
 
-    // Show cursor while any ImGui overlay is up; hide it otherwise.
+    // Hide the cursor as on Wayland, Mac and Windows: only when the client asks (fullscreen,
+    // after the mouse has been still for a while; see Update()).
     {
-        const bool overlayUp = FirstTimeSetupVulkan_IsWizardVisible() ||
-                               SettingsDialogVulkan_IsVisible();
-        static bool s_cursorVisible = false;
-        if (overlayUp && !s_cursorVisible)  { applyDefaultCursor();   s_cursorVisible = true;  }
-        if (!overlayUp && s_cursorVisible)  { applyInvisibleCursor(); s_cursorVisible = false; }
+        const bool hide = PlatformUtils_GetCursorHidden();
+        static bool s_cursorHidden = false;
+        if (!hide && s_cursorHidden)  { applyDefaultCursor();   s_cursorHidden = false; }
+        if (hide && !s_cursorHidden)  { applyInvisibleCursor(); s_cursorHidden = true;  }
     }
 
     XEvent xEvent;
