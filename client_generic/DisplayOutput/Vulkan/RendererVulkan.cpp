@@ -74,6 +74,9 @@ CRendererVulkan::~CRendererVulkan()
     // Font objects are ImGui-managed; just release the shared_ptr refs.
     m_fontPool.clear();
 
+    // The device is idle: everything retired can go, before the pools it came from.
+    destroyRetired(true);
+
     // White texture
     if (m_whiteDescSet  != VK_NULL_HANDLE) { /* freed with pool */ }
     if (m_whiteView     != VK_NULL_HANDLE) vkDestroyImageView(m_device, m_whiteView, nullptr);
@@ -122,6 +125,39 @@ CRendererVulkan::~CRendererVulkan()
     // Null the handle so any CTextureFlatVulkan dtor that still holds a raw
     // renderer pointer sees VK_NULL_HANDLE and skips destroy calls safely.
     m_device = VK_NULL_HANDLE;
+}
+
+void CRendererVulkan::Retire(std::function<void(VkDevice)> destroy)
+{
+    // Counting the frame being recorded, if one is: it may have drawn with them already.
+    std::lock_guard<std::mutex> lock(m_retiredMutex);
+    m_retired.push_back({m_framesSubmitted.load(std::memory_order_acquire) + 1, std::move(destroy)});
+}
+
+// With all false, destroys what no frame in flight can use: called after BeginFrame has waited
+// on this slot's fence, by when every frame but the last MAX_FRAMES_IN_FLIGHT - 1 submitted has
+// finished, and everything submitted before them on the queue. Objects retired when `submitted`
+// frames had been submitted, or would be, are free once frame `submitted` - 1 has finished.
+void CRendererVulkan::destroyRetired(bool all)
+{
+    std::vector<RetiredObjects> ready;
+    {
+        std::lock_guard<std::mutex> lock(m_retiredMutex);
+        if (m_retired.empty())
+            return;
+        const uint64_t submitted = m_framesSubmitted.load(std::memory_order_acquire);
+        auto keep = m_retired.begin();
+        for (auto& r : m_retired)
+        {
+            if (all || r.submitted + MAX_FRAMES_IN_FLIGHT - 1 <= submitted)
+                ready.push_back(std::move(r));
+            else
+                *keep++ = std::move(r);
+        }
+        m_retired.erase(keep, m_retired.end());
+    }
+    for (auto& r : ready)
+        r.destroy(m_device);
 }
 
 void CRendererVulkan::WaitForIdle()
@@ -1444,6 +1480,7 @@ bool CRendererVulkan::BeginFrame()
         stopDrawing("vkWaitForFences", waitResult);
         return false;
     }
+    destroyRetired(false);
     if (m_screenshotPending == m_currentFrame)
         saveScreenshot();
 
@@ -1594,6 +1631,7 @@ bool CRendererVulkan::EndFrame(bool /*drawn*/)
         m_inFrame = false;
         return false;
     }
+    m_framesSubmitted.fetch_add(1, std::memory_order_acq_rel);
 
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1;

@@ -4,9 +4,12 @@
 #include "Renderer.h"
 #include "TextureFlatVulkan.h"
 #include "FontVulkan.h"
+#include <atomic>
 #include <chrono>
+#include <functional>
 #include <vulkan/vulkan.h>
 #include <map>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -150,6 +153,18 @@ class CRendererVulkan : public CRenderer
     bool     m_drawingStopped    = false;
     void stopDrawing(const char* what, VkResult result);
 
+    // Objects retired by Retire(), with the number of frames submitted by then; each is
+    // destroyed once every one of those frames has finished (code review L3).
+    struct RetiredObjects
+    {
+        uint64_t submitted;
+        std::function<void(VkDevice)> destroy;
+    };
+    std::mutex                  m_retiredMutex;
+    std::vector<RetiredObjects> m_retired;
+    std::atomic<uint64_t>       m_framesSubmitted{0};
+    void destroyRetired(bool all);
+
     // Per-slot descriptor sets for multi-texture rendering.
     // Slot 0 mirrors m_currentDescSet; slots 1–4 hold blend frame textures.
     VkDescriptorSet m_boundDescSets[MAX_BLEND_TEXTURES]{};
@@ -277,6 +292,10 @@ class CRendererVulkan : public CRenderer
     VkCommandPool         GetCommandPool()        const { return m_commandPool; }
     VkQueue               GetGraphicsQueue()      const { return m_graphicsQueue; }
     bool                  IsDrawingStopped()      const { return m_drawingStopped; }
+    // Destroys Vulkan objects once no frame in flight can still use them, on the render
+    // thread: a texture dropped while a frame that samples it is in flight was freed under
+    // the GPU (code review L3). Any thread may call it.
+    void Retire(std::function<void(VkDevice)> destroy);
     VkDescriptorPool      GetDescriptorPool()     const { return m_descriptorPool; }
     VkDescriptorSetLayout GetDescriptorSetLayout()const { return m_descriptorSetLayout; }
     VkSampler             GetDefaultSampler()     const { return m_defaultSampler; }
