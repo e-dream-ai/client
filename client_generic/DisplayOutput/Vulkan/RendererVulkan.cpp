@@ -1407,29 +1407,6 @@ void CRendererVulkan::Apply()
 }
 
 // ---------------------------------------------------------------------------
-// GPU utilization — read from the DRM sysfs interface exposed by amdgpu and
-// some Intel drivers.  Returns 0 if the path doesn't exist (NVIDIA, VMs, etc.).
-// ---------------------------------------------------------------------------
-float CRendererVulkan::GetGPUUtilization()
-{
-    static const char* const kPaths[] = {
-        "/sys/class/drm/card0/device/gpu_busy_percent",
-        "/sys/class/drm/card1/device/gpu_busy_percent",
-        nullptr,
-    };
-    for (int i = 0; kPaths[i]; ++i)
-    {
-        FILE* f = fopen(kPaths[i], "r");
-        if (!f) continue;
-        int pct = 0;
-        bool ok = (fscanf(f, "%d", &pct) == 1);
-        fclose(f);
-        if (ok) return static_cast<float>(pct);
-    }
-    return 0.0f;
-}
-
-// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // Swapchain recreation (called when VK_ERROR_OUT_OF_DATE_KHR)
 // ---------------------------------------------------------------------------

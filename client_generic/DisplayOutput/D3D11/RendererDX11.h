@@ -87,7 +87,6 @@ public:
                          const Base::Math::CRect& _uvRect) override;
 
     float GetGPUFrameTimeMs() override;
-    float GetGPUUtilization() override;
 
 private:
     struct QuadUniforms
@@ -155,7 +154,6 @@ private:
     bool CreateGpuTimingQueries();
     void ResolveGpuTimingSlot(int slot);
     void EndGpuTimingFrame();
-    float DisplayRefreshHz() const;
 
     struct PendingTextDraw
     {

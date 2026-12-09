@@ -691,28 +691,9 @@ void CRendererDX11::EndGpuTimingFrame()
     m_gpuTimingOpen = false;
 }
 
-float CRendererDX11::DisplayRefreshHz() const
-{
-    // The swap chain's RefreshRate is whatever we asked for (it used to be a hardcoded 60),
-    // not the monitor's rate; ask the display, which detects it (issue #749).
-    const double hz = m_spDisplay ? m_spDisplay->RefreshRateHz() : 0.0;
-    return hz > 0.5 ? static_cast<float>(hz) : 60.0f;
-}
-
 float CRendererDX11::GetGPUFrameTimeMs()
 {
     return m_avgGpuFrameTimeMs;
-}
-
-float CRendererDX11::GetGPUUtilization()
-{
-    if (m_avgGpuFrameTimeMs < 0.0f)
-        return -1.0f;
-    const float hz = DisplayRefreshHz();
-    if (hz <= 0.0f)
-        return -1.0f;
-    const float budgetMs = 1000.0f / hz;
-    return m_avgGpuFrameTimeMs / budgetMs * 100.0f;
 }
 
 bool CRendererDX11::Initialize(spCDisplayOutput _spDisplay) {
