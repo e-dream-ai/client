@@ -352,8 +352,14 @@ void CTextureFlatVulkan::submitUpload()
     submitInfo.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers    = &m_uploadCmdBuffer;
-    vkQueueSubmit(m_pRenderer->GetGraphicsQueue(), 1, &submitInfo, m_copyFence);
-    m_copyPending = true;
+    const VkResult result =
+        vkQueueSubmit(m_pRenderer->GetGraphicsQueue(), 1, &submitInfo, m_copyFence);
+    // The fence was reset for this upload: if the submit failed, nothing will signal it, so
+    // waiting on it would hang the next upload or the texture's destruction (code review L4).
+    m_copyPending = (result == VK_SUCCESS);
+    if (result != VK_SUCCESS)
+        g_Log->Error("CTextureFlatVulkan: upload vkQueueSubmit failed (VkResult %d)",
+                     static_cast<int>(result));
 
     m_dirty = true;   // signal Apply() to re-call Bind() with the new descSet
 }
