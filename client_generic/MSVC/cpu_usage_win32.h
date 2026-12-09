@@ -41,7 +41,8 @@ class ESCpuUsage
                         &m_LastESUserTime);
     }
 
-    // _total = system CPU %, _es = this process % (same semantics as macOS path).
+    // _total = all apps' CPU %, _es = this process's, as on the Mac: 100% is one core
+    // busy, so 8 cores give 0-800%.
     // Samples at most once per second to match macOS and avoid frame-to-frame jitter.
     bool GetCpuUsage(int& _total, int& _es)
     {
@@ -85,12 +86,11 @@ class ESCpuUsage
 
         if (period > 0. && dProc >= 0)
         {
-            _es = static_cast<int>(dProc * 100. / (period * 1e7) /
-                                   static_cast<double>(nproc));
+            _es = static_cast<int>(dProc * 100. / (period * 1e7));
         }
         else
             _es = 0;
-        _es = ::Base::Math::Clamped(_es, 0, 100);
+        _es = ::Base::Math::Clamped(_es, 0, 100 * static_cast<int>(nproc));
 
         const LONGLONG dIdle =
             fileTimeLl(idleTime) - fileTimeLl(m_LastIdleTime);
@@ -102,11 +102,11 @@ class ESCpuUsage
 
         if (totalSys > 0)
         {
-            _total = static_cast<int>((totalSys - dIdle) * 100 / totalSys);
+            _total = static_cast<int>((totalSys - dIdle) * 100. * nproc / totalSys);
         }
         else
             _total = 0;
-        _total = ::Base::Math::Clamped(_total, 0, 100);
+        _total = ::Base::Math::Clamped(_total, 0, 100 * static_cast<int>(nproc));
 
         m_LastESUserTime = esUser;
         m_LastESKernelTime = esKernel;

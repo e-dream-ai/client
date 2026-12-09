@@ -79,7 +79,7 @@ class ESCpuUsage
                 uint64_t dIdle   = idle   - m_LastIdle;
                 uint64_t dBusy   = dUser + dNice + dSystem;
                 uint64_t dTotal  = dBusy + dIdle;
-                _total = (dTotal > 0) ? (int)(dBusy * 100 / dTotal) : 0;
+                _total = (dTotal > 0) ? (int)(dBusy * 100.0 * GetNumCores() / dTotal) : 0;
 
                 m_LastUser   = user;
                 m_LastNice   = nice;
@@ -93,8 +93,9 @@ class ESCpuUsage
             _total = 0;
         }
 
-        _es    = ::Base::Math::Clamped(_es,    0, 100);
-        _total = ::Base::Math::Clamped(_total, 0, 100);
+        // As on the Mac and Windows: 100% is one core busy, so 8 cores give 0-800%.
+        _es    = ::Base::Math::Clamped(_es,    0, 100 * GetNumCores());
+        _total = ::Base::Math::Clamped(_total, 0, 100 * GetNumCores());
 
         m_LastCPUCheckTime = newtime;
         return true;

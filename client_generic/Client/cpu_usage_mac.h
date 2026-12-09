@@ -66,8 +66,8 @@ class ESCpuUsage
         }
     }
 
-    // Get this app's CPU usage and total system CPU usage as percentage of total CPU capacity
-    // Both values are 0-100% of all cores combined
+    // This app's CPU use and all apps', as Activity Monitor shows them: 100% is one core
+    // busy, so 8 cores give 0-800%.
     bool GetAppCpuUsage(int& _appCpu, int& _totalCpu)
     {
         struct rusage r_usage;
@@ -86,12 +86,10 @@ class ESCpuUsage
                 utime += (double)r_usage.ru_stime.tv_sec +
                          (double)r_usage.ru_stime.tv_usec * 1e-6;
 
-                // Calculate CPU usage as percentage of total CPU capacity (all cores)
-                // Divide by number of processors to get 0-100% range
-                _appCpu = int((utime - m_LastESTime) * 100. / period / m_numProcessors);
+                // 100% per busy core; clamped below, once the core count is known.
+                _appCpu = int((utime - m_LastESTime) * 100. / period);
 
                 m_LastESTime = utime;
-                _appCpu = ::Base::Math::Clamped(_appCpu, 0, 100);
             }
 
             // Get total system CPU usage
@@ -136,8 +134,9 @@ class ESCpuUsage
 
                 if (accTotal > 0)
                 {
-                    _totalCpu = static_cast<int>((double)accInUse * 100. / (double)accTotal);
-                    _totalCpu = ::Base::Math::Clamped(_totalCpu, 0, 100);
+                    _totalCpu = static_cast<int>((double)accInUse * 100. * numProcessors /
+                                                 (double)accTotal);
+                    _totalCpu = ::Base::Math::Clamped(_totalCpu, 0, 100 * (int)numProcessors);
                 }
 
                 m_numProcessors = numProcessors;
@@ -152,6 +151,7 @@ class ESCpuUsage
                 m_lastNumProcessorInfo = numProcessorInfo;
             }
 
+            _appCpu = ::Base::Math::Clamped(_appCpu, 0, 100 * (int)m_numProcessors);
             m_LastCPUCheckTime = newtime;
             return true;
         }
