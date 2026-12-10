@@ -95,6 +95,8 @@ private:
 
     
   private:
+    /// Un-finishes a clip that a fade's deadline stopped while it still had frames.
+    void ResumeIfStoppedEarly(double _currentTimelineTime);
     /// Returns the number of frames to advance (0 = no new frame needed, 1+ = frames to skip)
     int GetFramesToAdvance(double _timelineTime, DecoderClock* _decoderClock) const;
     ///    Grab a frame from the decoder and use it as a texture.
@@ -192,8 +194,12 @@ public:
         return {m_FadeInSeconds, m_FadeOutSeconds};
     }
     void FadeOut(double _currentTimelineTime);
-    // Moves the end later, never earlier: a crossfade held while its incoming clip
-    // buffers keeps the outgoing one playing until the fade can end.
+    // Undoes FadeOut() when the crossfade from this clip stops without replacing it
+    // (a new command cancelled it): the clip ends with its frames again, and if the
+    // fade's deadline had already stopped it, it plays on from the frame it shows.
+    void CancelFadeOut(double _currentTimelineTime);
+    // Moves the end later, never earlier: the player keeps the outgoing clip of a
+    // crossfade playing until the crossfade itself ends (#1070).
     void EndNoSoonerThan(double _endTime) { m_EndTime = std::max(m_EndTime, _endTime); }
     double GetEndTime() const { return m_EndTime; }
     void SetFlags(eClipFlags _flags) { m_ClipFlags = _flags; }

@@ -22,15 +22,22 @@ def main():
     logs = glob.glob(f"{sys.argv[1]}/data/Logs/*.log")
     if not logs:
         sys.exit(f"No client log under {sys.argv[1]}/data/Logs")
-    last, frozen, at_end, examples = {}, 0, 0, []
+    last, stopped, frozen, at_end, examples = {}, {}, 0, 0, []
     for log in logs:
         for line in open(log, encoding="utf-8", errors="replace"):
             m = re.search(r"current=(\S+) frame=(\d+)/(\d+)", line)
             if m:
                 last[m.group(1)] = (int(m.group(2)), int(m.group(3)))
+            # Where the clip stopped, when the client logs it. The heartbeat (once a
+            # second) can be from an earlier play of the same dream: play_dream near the
+            # end starts a clip a few frames before it, and it ends between heartbeats.
+            # A heartbeat of a later clip of the same dream doesn't replace it.
+            m = re.search(r"marking dream (\S+) as finished at frame (\d+)/(\d+)", line)
+            if m:
+                stopped[m.group(1)] = (int(m.group(2)), int(m.group(3)) + 1)
             m = re.search(r"continues from the last frame at (\d+)%: outgoing clip (\S+) finished", line)
             if m:
-                frame, total = last.get(m.group(2), (0, 0))
+                frame, total = stopped.get(m.group(2)) or last.get(m.group(2), (0, 0))
                 if total and frame < total - MARGIN:
                     frozen += 1
                     examples.append(f"{m.group(2)[:8]}@{frame}/{total}({m.group(1)}%)")

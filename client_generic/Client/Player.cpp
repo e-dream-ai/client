@@ -1846,6 +1846,9 @@ void CPlayer::ApplyPreparedDream(
     }
 
     m_isTransitioning = false;
+    // A crossfade it interrupts may have begun fading the current clip: it plays on
+    // until this dream is ready, and the crossfade to it starts the fade again.
+    CancelCurrentFadeOut();
     m_PreloadingNextClip = false;
     m_PreloadingDreamUUID.clear();
     m_transitionDuration = 1.0f;
@@ -2146,6 +2149,25 @@ void CPlayer::UpdateTransition(double currentTime)
 {
     if (!m_isTransitioning) return;
 
+    // The outgoing clip's FadeOut() deadline is set once, when the fade starts, but
+    // the crossfade ends it: it's drawn at the crossfade's alpha and dropped when the
+    // crossfade completes. So keep the deadline past the crossfade's end. Every wait
+    // below (a video link being fetched, a decoder opening, an incoming clip buffering)
+    // pushes m_transitionStartTime on, and the deadline passed during the wait; and even
+    // without one, the clip's Update came a frame before the crossfade's last. Either
+    // way the outgoing clip was marked finished with frames still queued, and froze;
+    // a command then started its next fade from that frozen frame (#1070). Its frames
+    // still end it if they run out first (#890).
+    struct HoldOutgoingFade {
+        CPlayer& p;
+        double now;
+        ~HoldOutgoingFade() {
+            if (p.m_isTransitioning && p.m_currentClip && !p.m_currentClip->HasFinished())
+                p.m_currentClip->EndNoSoonerThan(
+                    std::max(p.m_transitionStartTime + p.m_transitionDuration, now) + 1.0);
+        }
+    } holdOutgoingFade{*this, currentTime};
+
     // A transition can be requested before an asynchronous preload completes.
     // Never let its timer retire the outgoing clip until a replacement exists.
     // If preparation failed, cancel the transition and keep the current clip
@@ -2161,6 +2183,7 @@ void CPlayer::UpdateTransition(double currentTime)
         g_Log->Warning("Cancelling transition because no replacement clip is available");
         NoteContentSettled();
         m_isTransitioning = false;
+        CancelCurrentFadeOut();
         m_pendingSeekCrossfade = false;
         m_nextDreamDecision = std::nullopt;
         return;
@@ -2173,6 +2196,7 @@ void CPlayer::UpdateTransition(double currentTime)
         destroyClipAsync(std::move(m_nextClip));
         m_nextClip = nullptr;
         m_isTransitioning = false;
+        CancelCurrentFadeOut();
         m_pendingSeekCrossfade = false;
         m_PreloadingNextClip = false;
         m_PreloadingDreamUUID.clear();
@@ -2198,6 +2222,7 @@ void CPlayer::UpdateTransition(double currentTime)
             g_Log->Warning("Cancelling transition because replacement playback could not start");
             NoteContentSettled();
             m_isTransitioning = false;
+            CancelCurrentFadeOut();
             m_nextDreamDecision = std::nullopt;
             return;
         }
@@ -2241,11 +2266,6 @@ void CPlayer::UpdateTransition(double currentTime)
     if (nextClipBuffering) {
         const double held = std::clamp(transitionProgress, 0.0, 1.0);
         m_transitionStartTime = currentTime - held * m_transitionDuration;
-        // The outgoing clip's FadeOut() deadline was set when the fade started. Hold
-        // it too, or it passes while the incoming clip buffers, and the outgoing one
-        // is marked finished and freezes mid-clip with frames still queued.
-        if (m_currentClip && !m_currentClip->HasFinished())
-            m_currentClip->EndNoSoonerThan(m_transitionStartTime + m_transitionDuration);
         return;
     }
 
@@ -2694,6 +2714,7 @@ void CPlayer::SkipForward(float _seconds)
             m_nextClip = nullptr;
         }
         m_isTransitioning = false;
+        CancelCurrentFadeOut();  // as in ApplyPreparedDream
         m_nextDreamDecision = std::nullopt;
         m_PreloadingNextClip = false;
         m_PreloadingDreamUUID = "";
@@ -2956,6 +2977,14 @@ float CPlayer::NaturalFadeSeconds(const ContentDecoder::spCClip& clip) const {
     if (clip)
         fade = clip->ClampFadeToLength(fade);
     return std::fmax(fade, kMinFadeSeconds);
+}
+
+void CPlayer::CancelCurrentFadeOut() {
+    if (!m_currentClip)
+        return;
+    m_currentClip->SetTransitionLength(m_currentClip->m_FadeInSeconds,
+                                       NaturalFadeSeconds(m_currentClip));
+    m_currentClip->CancelFadeOut(m_TimelineTime);
 }
 
 void CPlayer::prepareSeamlessTransition() {

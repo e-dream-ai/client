@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <numeric>
 
@@ -537,7 +538,9 @@ bool CClip::Update(double _timelineTime, bool isPaused)
             if (m_CurrentFrameMetadata.maxFrameIdx > 0 &&
                 m_CurrentFrameMetadata.frameIdx >= m_CurrentFrameMetadata.maxFrameIdx)
             {
-                g_Log->Info("marking dream %s as finished", m_ClipMetadata.dreamData.uuid.c_str());
+                g_Log->Info("marking dream %s as finished at frame %u/%u",
+                            m_ClipMetadata.dreamData.uuid.c_str(), m_CurrentFrameMetadata.frameIdx,
+                            m_CurrentFrameMetadata.maxFrameIdx);
 
                 // No frame came, so the frame display didn't shift, but the clock above
                 // wrapped the blend back to the start of a frame. Hold it at the end, the
@@ -625,7 +628,8 @@ bool CClip::Update(double _timelineTime, bool isPaused)
         if (secondsOut <= 0)
         {
             if (!m_HasFinished.exchange(true))
-                g_Log->Info("marking dream %s as finished", m_ClipMetadata.dreamData.uuid.c_str());
+                g_Log->Info("marking dream %s as finished at frame %u/%u",
+                            m_ClipMetadata.dreamData.uuid.c_str(), idx, maxIdx);
             return false;
         }
         m_Alpha = alpha;
@@ -805,7 +809,41 @@ void CClip::SetStartTime(double _startTime)
 
 void CClip::FadeOut(double _currentTimelineTime)
 {
+    ResumeIfStoppedEarly(_currentTimelineTime);
     m_EndTime = _currentTimelineTime + m_FadeOutSeconds;
+}
+
+void CClip::CancelFadeOut(double _currentTimelineTime)
+{
+    m_IsFadingOut.exchange(false);
+    ResumeIfStoppedEarly(_currentTimelineTime);
+    // No deadline: its frames end it. One worked out from the frames left at the
+    // decode rate came too soon when adaptive speed (#770) slowed a streamed clip,
+    // and stopped it partway, the freeze this undoes.
+    m_EndTime = std::numeric_limits<double>::infinity();
+}
+
+void CClip::ResumeIfStoppedEarly(double _currentTimelineTime)
+{
+    if (!m_HasFinished.load() || !m_HasStartedPlaying || !m_spDecoder)
+        return;
+    uint32_t idx = 0;
+    uint32_t maxIdx = 0;
+    {
+        std::shared_lock<std::shared_mutex> lock(m_CurrentFrameMetadataLock);
+        idx = m_CurrentFrameMetadata.frameIdx;
+        maxIdx = m_CurrentFrameMetadata.maxFrameIdx;
+    }
+    // A clip that really ran out keeps its last frame (#890); only one a fade's
+    // deadline stopped, with frames still to come, plays on.
+    if (maxIdx == 0 || idx >= maxIdx ||
+        (m_spDecoder->DecoderThreadEnded() && m_spDecoder->QueueLength() == 0))
+        return;
+    g_Log->Info("Resuming %s at frame %u/%u: its fade was cut short",
+                m_ClipMetadata.dreamData.uuid.c_str(), idx, maxIdx);
+    // Don't owe the time it stood still: the clock would discard frames to catch up.
+    m_DecoderClock.clock = _currentTimelineTime;
+    m_HasFinished.exchange(false);
 }
 
 void CClip::UpdatePlaybackRate(double _newFps, double _currentTimelineTime)
