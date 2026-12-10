@@ -21,6 +21,7 @@
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
 #include <imgui_impl_win32.h>
+#include "ImGuiWordSelect.h"
 
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "windowscodecs.lib")
@@ -936,7 +937,7 @@ static void DrawWizard()
                 g_focusEmailField = false;
             }
             // EnterReturnsTrue so pressing Return submits, just like clicking Send code.
-            emailEnter = ImGui::InputTextWithHint("##email", "your@email.com", g_emailBuf, sizeof g_emailBuf,
+            emailEnter = ImGuiWordSelect::InputTextWithHint("##email", "your@email.com", g_emailBuf, sizeof g_emailBuf,
                                                   ImGuiInputTextFlags_EnterReturnsTrue);
             ImGui::PopStyleColor();
             g_emailFieldBorderActive = ImGui::IsItemActive() || ImGui::IsItemFocused();

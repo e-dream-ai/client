@@ -25,6 +25,7 @@
 #include <imgui.h>
 
 #include "ImGuiKeyFeedLinux.h"
+#include "ImGuiWordSelect.h"
 #include "KeysHelpImGui.inl"
 
 typedef void (*ShowFirstTimeSetupCallback_t)();
@@ -582,7 +583,7 @@ static void DrawWizard()
                 ImGui::SetKeyboardFocusHere();
                 g_focusedStep = 0;
             }
-            emailEnter = ImGui::InputTextWithHint("##email", "your@email.com", g_emailBuf, sizeof g_emailBuf,
+            emailEnter = ImGuiWordSelect::InputTextWithHint("##email", "your@email.com", g_emailBuf, sizeof g_emailBuf,
                                                   ImGuiInputTextFlags_EnterReturnsTrue);
             ImGui::PopStyleColor();
             g_emailFieldBorderActive = ImGui::IsItemActive() || ImGui::IsItemFocused();
