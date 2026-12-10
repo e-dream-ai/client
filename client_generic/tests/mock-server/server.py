@@ -558,6 +558,7 @@ class MockServer:
         return web.json_response({"dreams": list(self.dreams), "sockets": len(self.sockets),
                                   "fps": {u: float(d["fps"]) for u, d in self.dreams.items()},
                                   "frames": {u: d["frames"] for u, d in self.dreams.items()},
+                                  "nsfw": [u for u, d in self.dreams.items() if d.get("nsfw")],
                                   "playlists": {u: [item["uuid"] for item in contents]
                                                 for u, (_, contents) in self.playlists.items()}})
 

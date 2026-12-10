@@ -114,12 +114,19 @@ def scenario(run):
     run.wait_until_playing()
     h.check("Client is playing", True)
 
+    # The account doesn't allow NSFW, so the client leaves those dreams out of the
+    # playlist and never downloads them (#1076). alpha-v1's Wankel playlist has one.
+    shown = set(run.dreams) - run.nsfw_dreams
+
     def all_cached():
         run.require_alive()
-        return set(run.dreams) <= cached(run)
+        return shown <= cached(run)
 
-    h.wait_for(f"the client to download all {len(run.dreams)} dreams", all_cached, 180)
-    h.check("Every dream is on the local disk", True, f"{len(run.dreams)} dreams")
+    h.wait_for(f"the client to download all {len(shown)} dreams it shows", all_cached, 180)
+    h.check("Every dream it shows is on the local disk", True,
+            f"{len(shown)} dreams, {len(run.nsfw_dreams)} NSFW left out")
+    h.check("No NSFW dream was downloaded", not (run.nsfw_dreams & cached(run)),
+            ", ".join(sorted(run.nsfw_dreams & cached(run))))
 
     for command, fps in CHANGES:
         preloaded, mark = change_after_preload(run, command, fps)
