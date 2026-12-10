@@ -58,8 +58,12 @@ Windows (see "On Windows").
   `lost`: a session the server doesn't know at launch signs out and forgets the saved
   account (NSFW, dislikes, playlist). `signout`: the test-only `sign_out` command (honored,
   like `quit`, only when `INFINIDREAM_DATA_DIR` is set) signs out while the server holds a
-  refresh; its reply, which allows NSFW and adds a dislike, must be dropped. About two and a
-  half minutes.
+  refresh; its reply, which allows NSFW and adds a dislike, must be dropped. `switch`: account
+  A signs out and account B signs in in place (the test-only
+  `INFINIDREAM_TEST_SIGN_IN_AFTER_SIGN_OUT` names B's session, accepted by the server's
+  `--extra-session`); B must get its own NSFW setting, dislikes, playlist and session. Both
+  shortcuts go once tests drive the real settings and wizard (#1090). About three and a half
+  minutes.
 - `timeout_test.py` has the server hold a download link request, then a playlist request,
   without answering, and checks the client gives up after 20 s and 60 s (the limits in
   `Networking.h`), doesn't ask again at once, keeps playing, and that the request works once

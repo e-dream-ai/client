@@ -1367,6 +1367,31 @@ void EDreamClient::SignOut()
     // After Stop(), which saves the resume point.
     ForgetAccount();
     g_Player().PlayCacheAfterSignOut(wasPlaying);
+    TestSignInAfterSignOut();
+}
+
+// Test-only, until tests can drive the wizard (#1090): signs in again 5 s after the first
+// sign-out with the session INFINIDREAM_TEST_SIGN_IN_AFTER_SIGN_OUT names, as the wizard's
+// code step does (the session stored, then DidSignIn()), so a test can switch accounts in
+// place. Honored only in a test run over plain http, like the sign_out command.
+void EDreamClient::TestSignInAfterSignOut()
+{
+    const char* session = getenv("INFINIDREAM_TEST_SIGN_IN_AFTER_SIGN_OUT");
+    if (!session || !*session || PlatformUtils::GetDataDirOverride().empty() ||
+        !ServerConfig::ServerConfigManager::getInstance().isPlaintext())
+        return;
+    static std::atomic<bool> used(false);
+    if (used.exchange(true))
+        return;
+    g_Log->Info("Test run: signing in again in 5 s (INFINIDREAM_TEST_SIGN_IN_AFTER_SIGN_OUT)");
+    boost::thread([next = std::string(session)]() {
+        boost::this_thread::sleep(boost::posix_time::seconds(5));
+        if (g_NetworkManager->IsAborted())
+            return;
+        g_Log->Info("Test run: signing in with %s", next.c_str());
+        StoreSealedSession(next);
+        DidSignIn();
+    }).detach();
 }
 
 void EDreamClient::ForgetAccount()
@@ -2980,7 +3005,8 @@ namespace WsEvent {
     // Test-only: honored only when INFINIDREAM_DATA_DIR is set, so a server can never quit
     // a real user's app (client#733).
     constexpr std::string_view kQuit             = "quit";
-    // Test-only, the same way: signs out as the settings' Sign out does (hello_test.py).
+    // Test-only, the same way: signs out as the settings' Sign out does (hello_test.py),
+    // until tests can click it (#1090).
     constexpr std::string_view kSignOut          = "sign_out";
 } // namespace WsEvent
 

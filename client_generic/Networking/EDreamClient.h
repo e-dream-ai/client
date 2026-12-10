@@ -174,6 +174,7 @@ private:
     static uint64_t AccountGeneration() { return fAccountGeneration.load(); }
     static std::mutex& AccountMutex() { return fAccountMutex; }
     static void DidSignIn();
+    static void TestSignInAfterSignOut();
     // Auth v2
     static SendCodeResult SendCode();
     static ValidateCodeResult ValidateCodeDetailed(const std::string& code);
