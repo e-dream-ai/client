@@ -14,7 +14,7 @@
 #include "ServerConfig.h"
 #include "PlatformUtils.h"
 
-#include "../MagicLinkAuthAlertsApple.inl"
+#include "SignInMessages.h"
 
 @interface EmailStepViewController () <NSTextFieldDelegate>
 @property (weak) IBOutlet NSTextField *emailTextField;
@@ -25,11 +25,6 @@
 @end
 
 @implementation EmailStepViewController
-
-- (void)showSendCodeFailurePopupForResult:(const EDreamClient::SendCodeResult &)result
-{
-    MagicLink_ShowSendFailureAlert(self.view.window, result);
-}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -131,26 +126,18 @@
                 StartupWindowController *windowController = (StartupWindowController *)self.view.window.windowController;
                 [windowController showCodeStep];
             } else {
-                [self showSendCodeFailurePopupForResult:result];
+                // One line under the field, with the advice, and no alert (#1081).
+                [self showError:@(SignInMessages::SendFailureLine(result).c_str())];
+                [self.view.window makeFirstResponder:self.emailTextField];
             }
         });
     });
 }
 
 - (void)showError:(NSString *)error {
-    if (self.errorLabel) {
-        self.errorLabel.stringValue = error;
-        self.errorLabel.textColor = NSColor.systemRedColor;
-        self.errorLabel.hidden = NO;
-    } else {
-        // Fallback to alert if no error label
-        NSAlert *alert = [[NSAlert alloc] init];
-        alert.messageText = @"Error";
-        alert.informativeText = error;
-        alert.alertStyle = NSAlertStyleWarning;
-        [alert addButtonWithTitle:@"OK"];
-        [alert runModal];
-    }
+    self.errorLabel.stringValue = error;
+    self.errorLabel.textColor = NSColor.systemRedColor;
+    self.errorLabel.hidden = NO;
 }
 
 - (IBAction)openCreateAccount:(id)sender {

@@ -12,7 +12,7 @@
 #include "EDreamClient.h"
 #include "Log.h"
 
-#include "../MagicLinkAuthAlertsApple.inl"
+#include "SignInMessages.h"
 
 // MARK: OTPCodeField
 // The code field: six boxes, one per digit, with an ordinary text field over them. The
@@ -215,11 +215,6 @@ static NSFont *OTPSpacedFont(void) {
     }
 }
 
-- (void)showValidationFailurePopupForResult:(const EDreamClient::ValidateCodeResult&)result
-{
-    MagicLink_ShowValidateFailureAlert(self.view.window, result);
-}
-
 - (void)viewDidLoad {
     [super viewDidLoad];
     
@@ -297,11 +292,9 @@ static NSFont *OTPSpacedFont(void) {
                 StartupWindowController *windowController = (StartupWindowController *)self.view.window.windowController;
                 [windowController showTipsStep];
             } else {
-                // Under the field goes one short line, as on Windows; the alert has the advice.
-                NSString *brief = validateResult.message.empty()
-                    ? nil : [NSString stringWithUTF8String:validateResult.message.c_str()];
-                [self showError:brief.length > 0 ? brief : @"Sign-in failed."];
-                [self showValidationFailurePopupForResult:validateResult];
+                // One line under the field, with the advice, and no alert (#1081). The
+                // digits stay and the field takes the focus back, ready to be corrected.
+                [self showError:@(SignInMessages::ValidateFailureLine(validateResult).c_str())];
                 [self.view.window makeFirstResponder:self.otpTextField];
             }
         });
@@ -309,19 +302,9 @@ static NSFont *OTPSpacedFont(void) {
 }
 
 - (void)showError:(NSString *)error {
-    if (self.errorLabel) {
-        self.errorLabel.stringValue = error;
-        self.errorLabel.textColor = NSColor.systemRedColor;
-        self.errorLabel.hidden = NO;
-    } else {
-        // Fallback to alert if no error label
-        NSAlert *alert = [[NSAlert alloc] init];
-        alert.messageText = @"Error";
-        alert.informativeText = error;
-        alert.alertStyle = NSAlertStyleWarning;
-        [alert addButtonWithTitle:@"OK"];
-        [alert runModal];
-    }
+    self.errorLabel.stringValue = error;
+    self.errorLabel.textColor = NSColor.systemRedColor;
+    self.errorLabel.hidden = NO;
 }
 
 - (IBAction)tryAgain:(id)sender {

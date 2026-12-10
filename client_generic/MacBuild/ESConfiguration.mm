@@ -23,7 +23,6 @@
 // Opens the first-run wizard while signed out (client.h; ESWindow registers the Mac side).
 extern void ESShowFirstTimeSetup();
 
-#include "MagicLinkAuthAlertsApple.inl"
 #include "KeysHelpApple.inl"
 
 namespace CFC = ContentFolderChange;
