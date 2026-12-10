@@ -31,7 +31,7 @@
                     </textFieldCell>
                 </textField>
                 <button toolTip="Send verification code" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="YFp-d0-jC2">
-                    <rect key="frame" x="421" y="119" width="106" height="40"/>
+                    <rect key="frame" x="421" y="133" width="106" height="40"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <buttonCell key="cell" type="push" title="Send code" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="xgY-bY-KH1">
                         <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -45,7 +45,7 @@ DQ
                     </connections>
                 </button>
                 <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="PPl-Z6-Zgk">
-                    <rect key="frame" x="47" y="125" width="364" height="28"/>
+                    <rect key="frame" x="47" y="139" width="364" height="28"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" controlSize="large" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" borderStyle="bezel" placeholderString="your@email.com" drawsBackground="YES" id="6Ii-m0-N1u">
                         <font key="font" metaFont="system" size="15"/>
@@ -54,7 +54,7 @@ DQ
                     </textFieldCell>
                 </textField>
                 <button verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="wGY-eL-Oki">
-                    <rect key="frame" x="164" y="56" width="235" height="40"/>
+                    <rect key="frame" x="164" y="48" width="235" height="40"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <buttonCell key="cell" type="push" title="Need an account? Create one" bezelStyle="rounded" alignment="center" controlSize="large" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="N9q-jY-x1U">
                         <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -65,11 +65,11 @@ DQ
                     </connections>
                 </button>
                 <progressIndicator fixedFrame="YES" maxValue="100" indeterminate="YES" style="spinning" translatesAutoresizingMaskIntoConstraints="NO" id="sLF-RF-Q4Q">
-                    <rect key="frame" x="529" y="123" width="32" height="32"/>
+                    <rect key="frame" x="529" y="137" width="32" height="32"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                 </progressIndicator>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="9g8-4k-ixO">
-                    <rect key="frame" x="45" y="101" width="478" height="16"/>
+                    <rect key="frame" x="45" y="109" width="478" height="16"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" lineBreakMode="clipping" id="WsW-rO-6mZ">
                         <font key="font" usesAppearanceFont="YES"/>

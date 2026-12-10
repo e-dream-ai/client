@@ -72,9 +72,11 @@ constexpr float kEmailFieldW = 364.f;
 constexpr float kEmailSendBtnW = 106.f;
 constexpr float kEmailCreateAccountW = 235.f;
 constexpr float kEmailPromptOffsetY = 30.f;
-constexpr float kEmailRowOffsetY = 115.f;
-constexpr float kEmailErrorOffsetY = 151.f;
-constexpr float kEmailCreateBtnOffsetY = 172.f;
+// Email step: the prompt, the field and Send code, then a line for an error (#1096: a gap
+// above and below it, so it doesn't crowd the field or the button), then Create one.
+constexpr float kEmailRowOffsetY = 96.f;
+constexpr float kEmailErrorOffsetY = 144.f;
+constexpr float kEmailCreateBtnOffsetY = 188.f;
 // Code step. Not the Mac layout (a column of field, Verify, Try again): the field and Verify
 // share a row, as the email field and Send code do, with a line for an error under them.
 constexpr float kCodePromptL = 45.f;
@@ -82,8 +84,8 @@ constexpr float kCodeInstrOffsetY = 18.f; // a two-line prompt: the second line 
 constexpr float kCodeOtpOffsetY = 112.f;
 constexpr float kCodeRowGap = 24.f;   // field to Verify
 constexpr float kCodeVerifyW = 110.f;
-constexpr float kCodeErrorGap = 10.f; // field to the error line
-constexpr float kCodeErrorH = 34.f;   // kept for the error line, shown or not
+constexpr float kCodeErrorGap = 14.f; // field to the error line
+constexpr float kCodeErrorH = 44.f;   // kept for the error line, shown or not
 constexpr float kCodeStartOverW = 88.f;
 // The closing panel: the settings' Controls content (the keyboard help, the playlist browser
 // and the web remote), then Dream on!. Mac splits this over TipsStepViewController.xib and
