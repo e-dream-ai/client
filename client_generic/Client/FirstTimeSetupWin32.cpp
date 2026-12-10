@@ -264,14 +264,7 @@ int g_wizardStep = 0;
 constexpr const char* kSkipTipsSetting = "settings.app.skip_wizard_tips";
 static bool g_skipTips = false;
 
-struct AuthDialogContent
-{
-    const char* title;
-    std::string message;
-    bool offerCreateAccount = false; // ask to open the signup page (kUrlCreateAccount)
-};
-
-#include "AuthFailureDialogsWin32.inl"
+#include "SignInMessages.h"
 #include "KeysHelpImGui.inl"
 
 static DisplayOutput::CDisplayDX11* TryGetDx11Display();
@@ -294,23 +287,6 @@ static bool IsLikelyEmail(const char* s)
         return false;
     const char* dot = std::strchr(at + 1, '.');
     return dot != nullptr && dot > at + 1 && std::strlen(dot) > 1;
-}
-
-static void ShowAuthWarningDialog(const AuthDialogContent& content)
-{
-    HWND owner = nullptr;
-    if (auto* dx = TryGetDx11Display())
-        owner = dx->GetWindowHandle();
-    if (!content.offerCreateAccount)
-    {
-        MessageBoxA(owner, content.message.c_str(), content.title, MB_OK | MB_ICONWARNING);
-        return;
-    }
-    // MessageBox can't relabel its buttons (TaskDialog would need a Common Controls v6
-    // manifest), so offer the signup page as a Yes/No question.
-    const std::string message = content.message + "\n\nOpen the signup page now?";
-    if (MessageBoxA(owner, message.c_str(), content.title, MB_YESNO | MB_ICONWARNING) == IDYES)
-        PlatformUtils::OpenURLExternally(kUrlCreateAccount);
 }
 
 static int FilterDigitsOnly(ImGuiInputTextCallbackData* data)
@@ -778,10 +754,11 @@ static void PollWorkerResults()
         }
         else
         {
-            const AuthDialogContent dialog = BuildSendCodeFailureDialog(g_sendResult);
-            std::strncpy(g_errBuf, dialog.message.c_str(), sizeof g_errBuf - 1);
+            // One line under the field, with the advice, and no alert (#1081).
+            const std::string line = SignInMessages::SendFailureLine(g_sendResult);
+            std::strncpy(g_errBuf, line.c_str(), sizeof g_errBuf - 1);
             g_errBuf[sizeof g_errBuf - 1] = '\0';
-            ShowAuthWarningDialog(dialog);
+            g_focusEmailField = true;
         }
     }
 
@@ -802,14 +779,11 @@ static void PollWorkerResults()
         }
         else
         {
-            const AuthDialogContent dialog = BuildValidateFailureDialog(g_validateResult);
-            // Under the field goes one short line: what the server said, or else the alert's
-            // title. The alert has the advice.
-            const std::string brief = g_validateResult.message.empty() ? dialog.title : g_validateResult.message;
-            std::strncpy(g_errBuf, brief.c_str(), sizeof g_errBuf - 1);
+            // One line under the field, with the advice, and no alert (#1081). The digits
+            // stay and the field takes the focus back, ready to be corrected.
+            const std::string line = SignInMessages::ValidateFailureLine(g_validateResult);
+            std::strncpy(g_errBuf, line.c_str(), sizeof g_errBuf - 1);
             g_errBuf[sizeof g_errBuf - 1] = '\0';
-            // The digits stay, to be corrected or deleted; the field has the focus again after the alert.
-            ShowAuthWarningDialog(dialog);
             g_focusOtpField = true;
         }
     }
@@ -1227,7 +1201,7 @@ static void DrawWizard()
         if (!canVerify)
             ImGui::EndDisabled();
 
-        // One short line (the alert had the details), centered; a long one wraps from the left.
+        // One short line with the advice (SignInMessages.h), centered; a long one wraps from the left.
         const float errY = S(kCodeOtpOffsetY) + otpInputH + S(kCodeErrorGap);
         if (g_errBuf[0] != '\0')
         {
