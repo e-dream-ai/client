@@ -309,8 +309,9 @@ class CPlayer : public Base::CSingleton<CPlayer>
     /// playlist yet, through startup.
     void LoadAccountAfterSignIn();
     /// After sign-out (#1076): offline mode, and the cache's playlist, filtered for nobody
-    /// signed in, in place of the old account's.
-    void PlayCacheAfterSignOut();
+    /// signed in, in place of the old account's. resume: it was playing before sign-out's
+    /// Stop(), so it runs again.
+    void PlayCacheAfterSignOut(bool resume);
     /// Filters the current playlist again, keeping the current dream, e.g. when the NSFW
     /// setting changes. In the background: it may ask the server for dream records.
     void ReloadPlaylistInBackground(std::string reason);

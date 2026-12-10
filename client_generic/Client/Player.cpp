@@ -679,8 +679,17 @@ void CPlayer::LoadAccountAfterSignIn()
     EnsureOnlinePlaybackAfterSignIn();
 }
 
-void CPlayer::PlayCacheAfterSignOut()
+void CPlayer::PlayCacheAfterSignOut(bool resume)
 {
+    // Sign-out stopped the player to save the resume point. If it was playing, it goes on
+    // playing, from the cache: running again, or the next sign-in would wait for a resume
+    // that never comes, and background work would see the shutdown flag and quit.
+    // Paused (the Mac preferences sheet), it stays paused until ResumeAfterPause().
+    if (resume)
+    {
+        m_shutdownFlag = false;
+        m_bStarted.exchange(true);
+    }
     SetOfflineMode(true);
     // An empty uuid: the cached playlist fallback, built with the NSFW setting cleared.
     EnqueuePlaylistInitialization("", "", true);

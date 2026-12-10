@@ -1323,6 +1323,8 @@ void EDreamClient::SignOut()
     // Shutdown websocket
     DeinitializeClient();
 
+    // Playing now: it plays the cache after. Paused (the Mac preferences sheet): it stays paused.
+    const bool wasPlaying = !g_Player().Stopped();
     // Sign-out can come from the startup thread (Hello found the session dead), where
     // Stop() can't join that thread and throws: forgetting the account must happen anyway.
     try
@@ -1336,7 +1338,7 @@ void EDreamClient::SignOut()
 
     // After Stop(), which saves the resume point.
     ForgetAccount();
-    g_Player().PlayCacheAfterSignOut();
+    g_Player().PlayCacheAfterSignOut(wasPlaying);
 }
 
 void EDreamClient::ForgetAccount()
