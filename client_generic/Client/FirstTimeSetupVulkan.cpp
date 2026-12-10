@@ -63,9 +63,11 @@ constexpr float kEmailFieldW      = 364.f;
 constexpr float kEmailSendBtnW    = 120.f;
 constexpr float kEmailCreateAccountW = 300.f;
 constexpr float kEmailPromptOffsetY  = 30.f;
-constexpr float kEmailRowOffsetY     = 115.f;
-constexpr float kEmailErrorOffsetY   = 151.f;
-constexpr float kEmailCreateBtnOffsetY = 172.f;
+// Email step: the prompt, the field and Send code, then a line for an error (#1096: a gap
+// above and below it, so it doesn't crowd the field or the button), then Create one.
+constexpr float kEmailRowOffsetY     = 96.f;
+constexpr float kEmailErrorOffsetY   = 144.f;
+constexpr float kEmailCreateBtnOffsetY = 188.f;
 // Code step: the prompt (two lines), then the field and Verify on one centered row, then
 // one line for an error, then Start over.
 constexpr float kCodeStepTopGap    = 14.f;
@@ -73,8 +75,8 @@ constexpr float kCodeInstrOffsetY  = 20.f;
 constexpr float kCodePromptToRow   = 12.f;
 constexpr float kCodeRowGap        = 32.f;  // field to Verify
 constexpr float kCodeVerifyW       = 150.f; // fits "Verifying..." too
-constexpr float kCodeErrorGap      = 10.f;  // field to the error
-constexpr float kCodeErrorH        = 34.f;  // kept for the error, shown or not
+constexpr float kCodeErrorGap      = 14.f;  // field to the error
+constexpr float kCodeErrorH        = 44.f;  // kept for the error, shown or not
 constexpr float kCodeStartOverW    = 120.f;
 
 // The closing panel, as on Windows: the settings' Controls content (the keyboard help, the
