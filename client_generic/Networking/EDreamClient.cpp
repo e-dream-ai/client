@@ -86,11 +86,6 @@ void ESShowFirstTimeSetup()
     }
 }
 
-bool ESHasFirstTimeSetupCallback()
-{
-    return gShowFirstTimeSetupCallback != nullptr;
-}
-
 static QuitCallback_t gQuitCallback = nullptr;
 void ESSetQuitCallback(QuitCallback_t _callback)
 {
@@ -876,111 +871,6 @@ bool EDreamClient::SignInWithApiKey(const std::string& apiKey)
     return true;
 }
 
-// Interactive magic-link login. Reads the user's email from
-// settings.generator.nickname (settings.json), prompts for confirmation, sends
-// a one-time code to that address, reads the code from stdin, and exchanges it
-// for a sealed session (saved to settings). Requires a tty.
-// Returns true only if a sealed session was successfully obtained.
-// NOTE: ValidateCodeDetailed() calls RefreshSealedSession() internally, so
-// callers must NOT call RefreshSealedSession() again after this returns true.
-#ifdef LINUX_GNU
-namespace {
-
-static void PrintLinuxMagicLinkFailure(FILE* sink, const char* leadPrefix, const std::string& message,
-                                       int retryAfterSeconds)
-{
-    std::fprintf(sink, "%s%s", leadPrefix, message.c_str());
-    if (retryAfterSeconds >= 0)
-        std::fprintf(sink, "%sTry again in %d seconds.", message.empty() ? "\n" : "\n\n",
-                     retryAfterSeconds);
-    std::fputs("\n", sink);
-}
-
-}  // namespace
-#endif
-
-bool EDreamClient::LoginWithMagicLinkCode()
-{
-#ifndef LINUX_GNU
-    return false;  // Interactive terminal auth is Linux/headless only.
-#else
-    std::string email = g_Settings()->Get("settings.generator.nickname", std::string(""));
-
-    if (!isatty(STDIN_FILENO))
-    {
-        if (email.empty())
-            g_Log->Warning("No email in settings and no tty — "
-                           "set settings.generator.nickname in ~/.config/infinidream/settings.json");
-        else
-            g_Log->Warning("No tty for magic link code entry — "
-                           "run interactively once to establish a session");
-        return false;
-    }
-
-    if (email.empty())
-    {
-        // First run: prompt the user for their email and save it to settings.
-        fprintf(stderr,
-            "\nWelcome to infinidream!\n"
-            "Enter your invited email address to get started.\n"
-            "It will be saved to ~/.config/infinidream/settings.json for future runs.\n"
-            "Email: ");
-        fflush(stderr);
-
-        if (!std::getline(std::cin, email)) return false;
-
-        email.erase(0, email.find_first_not_of(" \t\r\n"));
-        auto trimEnd = email.find_last_not_of(" \t\r\n");
-        if (trimEnd != std::string::npos) email.erase(trimEnd + 1);
-        if (email.empty()) return false;
-
-        g_Settings()->Set("settings.generator.nickname", email);
-        g_Settings()->Storage()->Commit();
-        fprintf(stderr, "(Email saved to settings.json)\n\n");
-        g_Log->Info("Email saved to settings");
-    }
-
-    fprintf(stderr, "No sealed session token found. Would you like us to send a login code to %s? (y/N): ",
-            email.c_str());
-    fflush(stderr);
-
-    std::string response;
-    if (!std::getline(std::cin, response) || (response != "y" && response != "Y"))
-        return false;
-
-    auto sendResult = SendCode();
-    if (!sendResult.success)
-    {
-        PrintLinuxMagicLinkFailure(stderr, "Failed to send login code: ", sendResult.message,
-                                   sendResult.retryAfterSeconds);
-        return false;
-    }
-
-    fprintf(stderr, "Check your email for the code then enter it here: ");
-    fflush(stderr);
-
-    std::string code;
-    if (!std::getline(std::cin, code) || code.empty())
-        return false;
-
-    // Trim whitespace from code
-    code.erase(0, code.find_first_not_of(" \t\r\n"));
-    auto last = code.find_last_not_of(" \t\r\n");
-    if (last != std::string::npos) code.erase(last + 1);
-
-    auto result = ValidateCodeDetailed(code);
-    if (!result.success)
-    {
-        PrintLinuxMagicLinkFailure(stderr, "Login failed: ", result.message, result.retryAfterSeconds);
-        return false;
-    }
-
-    fprintf(stderr, "Login successful!\n");
-    g_Log->Info("Magic link login successful, sealed session saved");
-    return true;
-#endif  // LINUX_GNU
-}
-
 // MARK : Auth (via refresh)
 bool EDreamClient::Authenticate()
 {
@@ -996,30 +886,8 @@ bool EDreamClient::Authenticate()
     {
         g_Log->Warning("No sealed session found");
 
-        // Try magic link login via email in settings (settings.generator.nickname).
-        // On Linux, skip the console path if a GUI wizard is registered — the wizard
-        // will handle authentication and the auth loop will retry automatically.
-        // On Mac/Windows the GUI wizard is always registered but those platforms use
-        // their own GUI auth flow; magic link is still attempted as a fallback.
-        // ValidateCodeDetailed() calls RefreshSealedSession() internally — no
-        // second refresh needed if this returns true.
-#ifdef LINUX_GNU
-        if (!ESHasFirstTimeSetupCallback() && LoginWithMagicLinkCode())
-#else
-        if (LoginWithMagicLinkCode())
-#endif
-        {
-            fIsLoggedIn.exchange(true);
-            fInitialAuthComplete.store(true);
-            g_Player().SetOfflineMode(false);
-            fAuthCV.notify_one();
-            g_Log->Info("Sign in success via magic link");
-            boost::thread webSocketThread(&EDreamClient::ConnectRemoteControlSocket);
-            return true;
-        }
-
-        // Fallback: API key auth (Linux / headless environments).
-        // Check the INFINIDREAM_API_KEY env var first so users can pass a key without
+        // No session: an API key, for test runs against the plain-http mock server.
+        // Otherwise the wizard signs in. Check the INFINIDREAM_API_KEY env var first so users can pass a key without
         // editing the settings file. If present it is persisted for future runs.
         const char* envKey = getenv("INFINIDREAM_API_KEY");
         if (envKey && *envKey)
@@ -1116,19 +984,6 @@ bool EDreamClient::Authenticate()
             g_Log->Warning("Auth refresh failed and session validation returned HTTP %ld — session is invalid, wiping.", httpCode);
         }
 
-        // Before giving up, try re-acquiring a session via magic link.
-        if (LoginWithMagicLinkCode())
-        {
-            // ValidateCodeDetailed() already called RefreshSealedSession() — session is fresh.
-            g_Log->Info("Stale session replaced via magic link — session is fresh and valid");
-            fIsLoggedIn.exchange(true);
-            fInitialAuthComplete.store(true);
-            g_Player().SetOfflineMode(false);
-            fAuthCV.notify_one();
-            boost::thread webSocketThread(&EDreamClient::ConnectRemoteControlSocket);
-            return true;
-        }
-
         fIsLoggedIn.exchange(false);
         StoreSealedSession(std::string(""));
         g_Settings()->Storage()->Commit();
@@ -1195,16 +1050,6 @@ bool EDreamClient::Authenticate()
 
             g_Log->Warning("Auth refresh failed on retry and session validation returned HTTP %ld — wiping session.", httpCode);
             fAuthRetryPending.store(false);
-
-            // Try re-acquiring a session via magic link before giving up.
-            if (LoginWithMagicLinkCode())
-            {
-                // ValidateCodeDetailed() already called RefreshSealedSession() — session is fresh.
-                g_Log->Info("Stale session replaced via magic link during retry — session is fresh and valid");
-                fIsLoggedIn.exchange(true);
-                DidSignIn();
-                return true;
-            }
 
             StoreSealedSession(std::string(""));
             g_Settings()->Storage()->Commit();

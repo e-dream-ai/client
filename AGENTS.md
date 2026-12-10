@@ -92,7 +92,7 @@ cmake --build build -j$(nproc)
 ./build/infinidream                            # binary at build/infinidream
 ```
 
-Linux signs in with an emailed code (the first-run wizard, or a console prompt when no GUI wizard is registered), which stores a sealed session in `~/.config/infinidream/settings.json`. API-key sign-in isn't supported; `INFINIDREAM_API_KEY` is only for test runs against the plain-http mock server.
+Linux signs in with an emailed code (the first-run wizard), which stores a sealed session in `~/.config/infinidream/settings.json`. API-key sign-in isn't supported; `INFINIDREAM_API_KEY` is only for test runs against the plain-http mock server.
 
 Linux build type doesn't select the backend: Debug and Release both target `api-alpha`. For stage, configure a separate tree with `-DINFINIDREAM_STAGE=ON` (defines `STAGE`: `api-stage`, stage web links, data in `~/.config/infinidream-stage/`):
 

@@ -162,7 +162,6 @@ extern void ESShowPreferences();
 typedef void (*ShowFirstTimeSetupCallback_t)();
 extern void ESSetShowFirstTimeSetupCallback(ShowFirstTimeSetupCallback_t);
 extern void ESShowFirstTimeSetup();
-extern bool ESHasFirstTimeSetupCallback();
 
 /// Quits the app the way the user would (Cmd-Q on Mac). Registered by the app; used by the
 /// test-only "quit" remote-control command, which the client honors only when
@@ -890,10 +889,9 @@ class CElectricSheep
                 "settings.player.MultiDisplayMode", 0));
 
 #ifdef LINUX_GNU
-        // Linux/headless: pre-check auth / cache state before the window opens.
+        // --cached: play locally cached videos without a session.
         if (m_CachedOnlyMode)
         {
-            // --cached: play locally cached videos without a session.
             Cache::CacheManager& cmPre = Cache::CacheManager::getInstance();
             cmPre.loadDiskCachedFromJson();
             size_t cachedCount = cmPre.getCachedDreamCount();
@@ -906,38 +904,6 @@ class CElectricSheep
             printf("No sealed session token — cycling through %zu (%.1f GB) of cached videos.\n",
                    cachedCount, cachedGB);
             m_MultipleInstancesMode = true;  // forces offline mode through the rest of Startup()
-        }
-        else
-        {
-            std::string sealedSession = g_Settings()->Get("settings.content.sealed_session", std::string(""));
-            if (sealedSession.empty())
-            {
-                // Try to get a sealed session interactively before the window opens.
-                // Skip the console path entirely if a GUI wizard is registered — it will
-                // handle auth after the window opens.
-                if (!ESHasFirstTimeSetupCallback())
-                {
-                    if (!EDreamClient::LoginWithMagicLinkCode())
-                    {
-                        // Magic link not available (no credentials, no tty, or user declined).
-                        // Fall back to API key if one is configured.
-                        const char* envKey = getenv("INFINIDREAM_API_KEY");
-                        std::string storedKey = g_Settings()->Get("settings.content.api_key", std::string(""));
-                        if (!((envKey && *envKey) || !storedKey.empty()))
-                        {
-                            fprintf(stderr,
-                                "\nNo sealed session or API key found.\n"
-                                "Options:\n"
-                                "  1. Run interactively to be prompted for your email and log in\n"
-                                "  2. Set INFINIDREAM_API_KEY environment variable\n"
-                                "  3. Run with --cached to play locally cached videos\n");
-                            return false;
-                        }
-                        fprintf(stderr, "Warning: no sealed session token — video downloads may not work with API key only.\n");
-                    }
-                    // else: LoginWithMagicLinkCode() succeeded — sealed session now in settings
-                }
-            }
         }
 #endif  // LINUX_GNU
 
