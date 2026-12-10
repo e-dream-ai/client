@@ -45,6 +45,7 @@ TESTS = [
     ("bad_setting", []),
     ("corrupt_settings", []),
     ("zero_quota", []),
+    ("hello", []),
     # Mac only: the other platforms keep each user's data in their own folder already.
     ("data_root", [], ("darwin",)),
     # Mac only: the fullscreen power assertions are made by the Mac window.

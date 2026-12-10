@@ -173,14 +173,20 @@ public:
         return diskCached.size();
     }
     
-    // Methods for managing evicted UUIDs
+    // Methods for managing evicted UUIDs: the user's dislikes. Thread-safe: the player reads
+    // the list while Hello's dislike sync replaces it from the timer's thread (#1083).
     void addEvictedUUID(const std::string& uuid);
     bool isUUIDEvicted(const std::string& uuid) const;
-    const std::vector<std::string>& getEvictedUUIDs() const;
+    std::vector<std::string> getEvictedUUIDs() const;
     void clearEvictedUUIDs();
-    size_t getEvictedUUIDsCount() const {
-        return m_evictedUUIDs.size();
-    }
+    size_t getEvictedUUIDsCount() const;
+
+    // Replacing the list with the server's: beginEvictedSync() before asking for it, then
+    // replaceEvictedUUIDs() with the answer, which keeps any dislike added in between (the
+    // server's list may predate it), or endEvictedSync() if the request failed.
+    void beginEvictedSync();
+    void replaceEvictedUUIDs(const std::vector<std::string>& uuids);
+    void endEvictedSync();
     
     // Save and load evicted UUIDs
     void saveEvictedUUIDsToJson() const;
@@ -220,6 +226,10 @@ private:
     std::vector<HistoryItem> history;
 
     std::vector<std::string> m_evictedUUIDs;
+    std::vector<std::string> m_evictedAddedDuringSync;
+    bool m_evictedSyncActive = false;
+    mutable std::mutex m_evictedMutex;  // Guards the three above and evicted_uuids.json.
+    void saveEvictedUUIDsLocked() const;
 
     // UUIDs waiting for decode to finish before MP4 delete (Windows locks).
     std::unordered_set<std::string> m_pendingVideoInvalidations;

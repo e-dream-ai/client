@@ -1020,26 +1020,70 @@ CacheManager::HistoryItem CacheManager::deserializeHistoryItem(const boost::prop
 
 // MARK: Dislike/evicted UUIDs
 void CacheManager::addEvictedUUID(const std::string& uuid) {
+    std::lock_guard lock(m_evictedMutex);
+    if (m_evictedSyncActive)
+        m_evictedAddedDuringSync.push_back(uuid);
     if (std::find(m_evictedUUIDs.begin(), m_evictedUUIDs.end(), uuid) == m_evictedUUIDs.end()) {
         m_evictedUUIDs.push_back(uuid);
-        saveEvictedUUIDsToJson();
+        saveEvictedUUIDsLocked();
     }
 }
 
 bool CacheManager::isUUIDEvicted(const std::string& uuid) const {
+    std::lock_guard lock(m_evictedMutex);
     return std::find(m_evictedUUIDs.begin(), m_evictedUUIDs.end(), uuid) != m_evictedUUIDs.end();
 }
 
-const std::vector<std::string>& CacheManager::getEvictedUUIDs() const {
+std::vector<std::string> CacheManager::getEvictedUUIDs() const {
+    std::lock_guard lock(m_evictedMutex);
     return m_evictedUUIDs;
 }
 
+size_t CacheManager::getEvictedUUIDsCount() const {
+    std::lock_guard lock(m_evictedMutex);
+    return m_evictedUUIDs.size();
+}
+
 void CacheManager::clearEvictedUUIDs() {
+    std::lock_guard lock(m_evictedMutex);
     m_evictedUUIDs.clear();
-    saveEvictedUUIDsToJson();
+    m_evictedAddedDuringSync.clear();
+    saveEvictedUUIDsLocked();
+}
+
+void CacheManager::beginEvictedSync() {
+    std::lock_guard lock(m_evictedMutex);
+    m_evictedSyncActive = true;
+    m_evictedAddedDuringSync.clear();
+}
+
+void CacheManager::replaceEvictedUUIDs(const std::vector<std::string>& uuids) {
+    std::lock_guard lock(m_evictedMutex);
+    std::vector<std::string> merged;
+    std::unordered_set<std::string> seen;
+    const std::vector<std::string>* lists[] = {&uuids, &m_evictedAddedDuringSync};
+    for (const auto* list : lists)
+        for (const auto& uuid : *list)
+            if (seen.insert(uuid).second)
+                merged.push_back(uuid);
+    m_evictedUUIDs = std::move(merged);
+    m_evictedAddedDuringSync.clear();
+    m_evictedSyncActive = false;
+    saveEvictedUUIDsLocked();
+}
+
+void CacheManager::endEvictedSync() {
+    std::lock_guard lock(m_evictedMutex);
+    m_evictedAddedDuringSync.clear();
+    m_evictedSyncActive = false;
 }
 
 void CacheManager::saveEvictedUUIDsToJson() const {
+    std::lock_guard lock(m_evictedMutex);
+    saveEvictedUUIDsLocked();
+}
+
+void CacheManager::saveEvictedUUIDsLocked() const {
     boost::property_tree::ptree root;
     root.add_child("evictedUUIDs", serializeEvictedUUIDs());
     
@@ -1049,6 +1093,7 @@ void CacheManager::saveEvictedUUIDsToJson() const {
 }
 
 void CacheManager::loadEvictedUUIDsFromJson() {
+    std::lock_guard lock(m_evictedMutex);
     try {
         boost::property_tree::ptree root;
         fs::path filePath = PathManager::getInstance().rootPath() / "evicted_uuids.json";

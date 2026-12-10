@@ -36,6 +36,11 @@
 
 #include "client.h"
 
+// The time of the server's dislike list at the last sync: dislikesUpdatedAt, "none" when the
+// server said null (never voted), or "" for never synced, so the first Hello always syncs.
+static constexpr const char* kDislikesUpdatedAtKey = "settings.content.dislikes_updated_at";
+static constexpr const char* kNsfwAllowedKey = "settings.content.nsfw_allowed";
+
 static sio::client s_SIOClient;
 // Set by SignOut(), cleared by the next ConnectRemoteControlSocket() (called after a
 // sign-in). While set, the socket must not come back: the sio client's own reconnect is
@@ -350,78 +355,101 @@ void EDreamClient::SendStateUpdate()
 }
 
 // MARK: Quota update timer
+// The hourly refresh (#1083): POST /client/hello with "refresh", for the quota, the NSFW
+// setting and the dislike sync. An older backend without the POST gets /client/quota, as
+// before. A failure changes nothing; the next try is in an hour.
 void EDreamClient::UpdateQuota()
 {
-    // Grab the CacheManager
-    Cache::CacheManager& cm = Cache::CacheManager::getInstance();
+    // Signed out: DidSignIn starts the timer again.
+    if (!IsLoggedIn())
+    {
+        g_Log->Info("Hello refresh: signed out, skipping");
+        return;
+    }
+    const HelloResult hello = HelloDetailed(HelloReason::Refresh);
+    if (hello.legacy)
+        UpdateQuotaLegacy();
+    else if (!hello.success)
+        g_Log->Error("Hello refresh failed (HTTP %d): %s", hello.httpCode, hello.message.c_str());
+    ScheduleNextQuotaUpdate();
+}
 
+// Parses quota and quotaExpiresAt, as Hello and /client/quota both send them.
+void EDreamClient::ApplyQuotaReply(const boost::json::object& data, const char* who)
+{
+    Cache::CacheManager& cm = Cache::CacheManager::getInstance();
+    remainingQuota = data.at("quota").as_int64();
+    cm.setRemainingQuota(remainingQuota);
+
+    const boost::json::value* expiresAt = data.if_contains("quotaExpiresAt");
+    if (!expiresAt || !expiresAt->is_string())
+    {
+        g_Log->Info("%s: quota %lld", who, remainingQuota);
+        return;
+    }
+    const std::string expiresAtStr(expiresAt->as_string());
+    // ISO 8601, e.g. "2026-02-27T16:37:09.942Z"
+    std::tm tm = {};
+    std::istringstream ss(expiresAtStr);
+    ss >> std::get_time(&tm, "%Y-%m-%dT%H:%M:%S");
+    if (ss.fail())
+    {
+        g_Log->Warning("%s: quota %lld; failed to parse quotaExpiresAt: %s", who,
+                       remainingQuota, expiresAtStr.c_str());
+        return;
+    }
+#if defined(_WIN32) || defined(_WIN64)
+    const auto tp = std::chrono::system_clock::from_time_t(_mkgmtime(&tm));
+#else
+    const auto tp = std::chrono::system_clock::from_time_t(timegm(&tm));
+#endif
+    quotaExpiresAt = tp;
+    cm.setQuotaExpiresAt(tp);
+    g_Log->Info("%s: quota %lld, expires at %s", who, remainingQuota,
+                expiresAtStr.c_str());
+}
+
+// The hourly quota check before the POST Hello (#1083). Drop it once every backend the
+// client points at has the POST.
+void EDreamClient::UpdateQuotaLegacy()
+{
     const AuthenticatedResponse reply = PerformAuthenticated("UpdateQuota", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::QUOTA));
     if (!reply)
     {
         g_Log->Error("UpdateQuota: Failed to get quota");
-        ScheduleNextQuotaUpdate();
         return;
     }
-    const Network::spCFileDownloader& spDownload = reply.download;
-
-    // Parse the quota response
     try
     {
-        json::value response = json::parse(spDownload->Data());
-        json::value data = response.at("data");
-        json::value quota = data.at("quota");
-
-        remainingQuota = quota.as_int64();
-
-        // Update CacheManager with the new quota
-        cm.setRemainingQuota(remainingQuota);
-
-        // Parse quotaExpiresAt if present
-        if (data.as_object().if_contains("quotaExpiresAt")) {
-            json::value quotaExpiresAtValue = data.at("quotaExpiresAt");
-            std::string expiresAtStr = quotaExpiresAtValue.as_string().c_str();
-            
-            // Parse ISO 8601 datetime string (e.g., "2026-02-27T16:37:09.942Z")
-            std::tm tm = {};
-            std::istringstream ss(expiresAtStr);
-            ss >> std::get_time(&tm, "%Y-%m-%dT%H:%M:%S");
-            
-            if (!ss.fail()) {
-                #if defined(_WIN32) || defined(_WIN64)
-                // Windows uses `_mkgmtime` for UTC conversion.
-                auto tp = std::chrono::system_clock::from_time_t(_mkgmtime(&tm));
-                #else
-                auto tp = std::chrono::system_clock::from_time_t(timegm(&tm));
-                #endif
-                quotaExpiresAt = tp;
-                cm.setQuotaExpiresAt(tp);
-
-                g_Log->Info("UpdateQuota: Successfully updated quota to %lld, expires at %s",
-                           remainingQuota, expiresAtStr.c_str());
-            } else {
-                g_Log->Warning("UpdateQuota: Failed to parse quotaExpiresAt: %s", expiresAtStr.c_str());
-                g_Log->Info("UpdateQuota: Successfully updated quota to %lld", remainingQuota);
-            }
-        } else {
-            g_Log->Info("UpdateQuota: Successfully updated quota to %lld", remainingQuota);
-        }
+        json::value response = json::parse(reply.download->Data());
+        ApplyQuotaReply(response.at("data").as_object(), "UpdateQuota");
     }
     catch (const boost::system::system_error& e)
     {
         g_Log->Error("UpdateQuota: Failed to parse quota response");
-        JSONUtil::LogException(e, spDownload->Data());
+        JSONUtil::LogException(e, reply.download->Data());
     }
+}
 
-    // Schedule the next update
-    ScheduleNextQuotaUpdate();
+// Every hour; tests set INFINIDREAM_TEST_HELLO_REFRESH_SECONDS to see refreshes sooner.
+static std::chrono::seconds HelloRefreshInterval()
+{
+    static const std::chrono::seconds interval = [] {
+        if (const char* value = getenv("INFINIDREAM_TEST_HELLO_REFRESH_SECONDS"); value && *value)
+            if (const int seconds = atoi(value); seconds > 0)
+                return std::chrono::seconds(std::max(seconds, 5));
+        return std::chrono::seconds(3600);
+    }();
+    return interval;
 }
 
 void EDreamClient::ScheduleNextQuotaUpdate()
 {
-    g_Log->Info("Scheduling next quota update in one hour");
-    // Schedule quota update every hour (3600 seconds)
-    boost::asio::dispatch(*quota_strand, [timer = quota_timer]() {
-        timer->expires_after(std::chrono::seconds(3600));
+    const auto interval = HelloRefreshInterval();
+    g_Log->Info("Scheduling next Hello refresh in %lld seconds",
+                static_cast<long long>(interval.count()));
+    boost::asio::dispatch(*quota_strand, [timer = quota_timer, interval]() {
+        timer->expires_after(interval);
         timer->async_wait([](const boost::system::error_code& ec) {
             if (!ec) {
                 UpdateQuota();
@@ -777,6 +805,12 @@ EDreamClient::AuthenticatedResponse EDreamClient::PerformAuthenticated(
         }
 
         reply.httpCode = reply.download->ResponseCode();
+        if (options.missingEndpointFails && (reply.httpCode == 404 || reply.httpCode == 405))
+        {
+            g_Log->Info("%s: the server has no such endpoint (HTTP %ld)", name, reply.httpCode);
+            reply.failure = RequestFailure::Failed;
+            return reply;
+        }
         const bool sessionRejected = options.any4xxIsAuth
             ? (reply.httpCode >= 400 && reply.httpCode < 500)
             : (reply.httpCode == 400 || reply.httpCode == 401);
@@ -1175,10 +1209,6 @@ bool EDreamClient::Authenticate()
 void EDreamClient::DidSignIn()
 {
     g_Log->Info("Did Sign-in");
-    // Playback may have already started in cache-only mode before the user finished sign-in
-    // (first-run wizard, etc.). We'll switch to the server playlist + Hello quota after commit below.
-    const bool needLateOnlineBootstrap =
-        g_Player().HasStarted() && g_Player().IsOfflineMode();
     fAuthRetryAbort.store(true);  // Stop auth retry loop if it was waiting (e.g. user logged in manually)
     fAuthRetryPending.store(false);
 
@@ -1226,8 +1256,10 @@ void EDreamClient::DidSignIn()
         g_Log->Info("Sign-in: opening a new websocket connection");
     EDreamClient::ConnectRemoteControlSocket();
 
-    if (needLateOnlineBootstrap)
-        g_Player().EnsureOnlinePlaybackAfterSignIn();
+    // Every sign-in loads the account: Hello (quota, NSFW setting, dislikes) and its
+    // playlist (#1082). Not only after an offline start: after a sign-out and an in-place
+    // sign-in, the player is running the signed-out cache playlist.
+    g_Player().LoadAccountAfterSignIn();
 }
 
 void EDreamClient::SignOut()
@@ -1291,7 +1323,45 @@ void EDreamClient::SignOut()
     // Shutdown websocket
     DeinitializeClient();
 
-    g_Player().Stop();
+    // Playing now: it plays the cache after. Paused (the Mac preferences sheet): it stays paused.
+    const bool wasPlaying = !g_Player().Stopped();
+    // Sign-out can come from the startup thread (Hello found the session dead), where
+    // Stop() can't join that thread and throws: forgetting the account must happen anyway.
+    try
+    {
+        g_Player().Stop();
+    }
+    catch (const std::exception& e)
+    {
+        g_Log->Error("Sign out: stopping the player failed: %s", e.what());
+    }
+
+    // After Stop(), which saves the resume point.
+    ForgetAccount();
+    g_Player().PlayCacheAfterSignOut(wasPlaying);
+}
+
+void EDreamClient::ForgetAccount()
+{
+    g_Log->Info("Forgetting the account: dislikes, playlist, NSFW setting, resume point, quota");
+    Cache::CacheManager& cm = Cache::CacheManager::getInstance();
+    cm.clearEvictedUUIDs();
+    g_Settings()->Set(kDislikesUpdatedAtKey, std::string(""));
+    g_Settings()->Set("settings.content.current_playlist_uuid", std::string(""));
+    g_Settings()->Set("settings.content.current_playlist", int32_t{0});
+    g_Settings()->Set(kNsfwAllowedKey, false);
+    g_Settings()->Set("settings.content.last_played_uuid", std::string(""));
+    g_Settings()->Set("settings.content.last_played_frame", uint64_t{0});
+    g_Settings()->Set("settings.content.last_played_fps", 0.0);
+    // SignOut() clears the session and refresh token; these are legacy or for tests.
+    g_Settings()->Set("settings.content.api_key", std::string(""));
+    g_Settings()->Set("settings.content.connect_sid", std::string(""));
+    g_Settings()->Storage()->Commit();
+
+    remainingQuota = 0;
+    cm.setRemainingQuota(0);
+    quotaExpiresAt = std::chrono::system_clock::now();
+    cm.setQuotaExpiresAt(quotaExpiresAt);
 }
 
 bool EDreamClient::IsLoggedIn()
@@ -1893,16 +1963,119 @@ void EDreamClient::ParseAndSaveCookies(const Network::spCFileDownloader& spDownl
 // Returns a JSON with a data structure containing
 //      "quota": int,   // in bytes
 //      "currentPlaylistId": int    // playlistID
-EDreamClient::HelloResult EDreamClient::HelloDetailed() {
-    HelloResult result{false, HelloFailureReason::TransientFailure, 0, "Handshake failed", ""};
-    // Grab the CacheManager
+// Replaces the local dislike list with the server's (#1076, #1083). False if the list
+// couldn't be fetched, which leaves the local one as it was. One at a time: launch's Hello
+// retry and the hourly refresh can overlap.
+static bool SyncDislikes(const char* why)
+{
+    static std::mutex syncMutex;
+    std::lock_guard lock(syncMutex);
     Cache::CacheManager& cm = Cache::CacheManager::getInstance();
+    cm.beginEvictedSync();
+    const auto dislikes = EDreamClient::FetchUserDislikes();
+    if (!dislikes)
+    {
+        cm.endEvictedSync();
+        g_Log->Error("Dislike sync (%s): couldn't fetch the server's list; local list unchanged", why);
+        return false;
+    }
+    cm.replaceEvictedUUIDs(*dislikes);
+    g_Log->Info("Dislike sync (%s): server has %zu dislikes, local list now %zu", why,
+                dislikes->size(), cm.getEvictedUUIDsCount());
+    return true;
+}
 
-    // Hello treats every 4xx as a rejected session, not only 400 and 401.
+// Hello's dislike check. The POST sends dislikesUpdatedAt; the GET (an older backend) only
+// dislikesCount, compared with the local list's length as before.
+static void CheckDislikes(const json::object& data, bool legacy)
+{
+    const json::value* updatedAt = legacy ? nullptr : data.if_contains("dislikesUpdatedAt");
+    if (updatedAt && (updatedAt->is_string() || updatedAt->is_null()))
+    {
+        const std::string server = updatedAt->is_null() ? std::string("none")
+                                                         : std::string(updatedAt->as_string());
+        const std::string saved = g_Settings()->Get(kDislikesUpdatedAtKey, std::string(""));
+        if (server == saved)
+        {
+            g_Log->Info("Dislikes unchanged since the last sync (%s)", server.c_str());
+            return;
+        }
+        g_Log->Info("Dislikes changed (server %s, last sync %s): fetching the list",
+                    server.c_str(), saved.empty() ? "never" : saved.c_str());
+        if (SyncDislikes("updated"))
+        {
+            g_Settings()->Set(kDislikesUpdatedAtKey, server);
+            g_Settings()->Storage()->Commit();
+        }
+        return;
+    }
+
+    const json::value* count = data.if_contains("dislikesCount");
+    if (!count || !count->is_int64())
+    {
+        g_Log->Warning("Hello: no dislike time or count in the reply; dislikes not checked");
+        return;
+    }
+    const size_t serverDislikes = static_cast<size_t>(count->as_int64());
+    const size_t localEvictedCount = Cache::CacheManager::getInstance().getEvictedUUIDsCount();
+    if (serverDislikes == localEvictedCount)
+    {
+        g_Log->Info("Server dislikes (%zu) match local evicted UUIDs count", serverDislikes);
+        return;
+    }
+    g_Log->Info("Mismatch between server dislikes (%zu) and local evicted UUIDs (%zu)",
+                serverDislikes, localEvictedCount);
+    // A sync by count says nothing of the time: the next POST Hello syncs again.
+    if (SyncDislikes("count"))
+    {
+        g_Settings()->Set(kDislikesUpdatedAtKey, std::string(""));
+        g_Settings()->Storage()->Commit();
+    }
+}
+
+// Records the account's NSFW setting (#1076). A reply without it (an older backend) leaves
+// it as it was. True if it changed.
+static bool RecordNsfwSetting(const json::object& data)
+{
+    const json::value* nsfw = data.if_contains("nsfw");
+    if (!nsfw || !nsfw->is_bool())
+        return false;
+    const bool allowed = nsfw->as_bool();
+    if (allowed == g_Settings()->Get(kNsfwAllowedKey, false))
+        return false;
+    g_Log->Info("NSFW setting changed: %s", allowed ? "allowed" : "not allowed");
+    g_Settings()->Set(kNsfwAllowedKey, allowed);
+    g_Settings()->Storage()->Commit();
+    return true;
+}
+
+EDreamClient::HelloResult EDreamClient::HelloDetailed(HelloReason why) {
+    HelloResult result{false, HelloFailureReason::TransientFailure, 0, "Handshake failed", ""};
+    const bool refresh = why == HelloReason::Refresh;
+    const std::string& url =
+        ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::HELLO);
+
+    // Hello treats every 4xx as a rejected session, not only 400 and 401, except a 404 or
+    // 405 to the POST: an older backend that only has the GET.
     AuthenticatedOptions options;
     options.any4xxIsAuth = true;
-    const AuthenticatedResponse reply =
-        PerformAuthenticated("Hello!", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::HELLO), nullptr, options);
+    options.missingEndpointFails = true;
+    const std::string body = refresh ? R"({"reason":"refresh"})" : R"({"reason":"start"})";
+    AuthenticatedResponse reply =
+        PerformAuthenticated(refresh ? "Hello! (refresh)" : "Hello!", url, &body, options);
+    if (!reply && (reply.httpCode == 404 || reply.httpCode == 405))
+    {
+        result.legacy = true;
+        // The hourly refresh falls back to /client/quota (UpdateQuota), launch to the GET.
+        if (refresh)
+        {
+            result.message = "No POST Hello on this server";
+            return result;
+        }
+        g_Log->Info("Hello: no POST on this server, sending the GET");
+        options.missingEndpointFails = false;
+        reply = PerformAuthenticated("Hello! (GET)", url, nullptr, options);
+    }
     if (!reply)
     {
         result.httpCode = static_cast<int>(reply.httpCode);
@@ -1931,95 +2104,46 @@ EDreamClient::HelloResult EDreamClient::HelloDetailed() {
     }
     const Network::spCFileDownloader& spDownload = reply.download;
     
-    // Grab the ID and quota
     try
     {
         json::value response = json::parse(spDownload->Data());
-        json::value data = response.at("data");
-        json::value quota = data.at("quota");
-        json::value dislikesCount = data.at("dislikesCount");
+        const json::object& data = response.at("data").as_object();
 
-        remainingQuota = quota.as_int64();
-        const int serverDislikes = static_cast<int>(dislikesCount.as_int64());
-        
-        // Update CacheManager with that info
-        cm.setRemainingQuota(remainingQuota);
+        ApplyQuotaReply(data, refresh ? "Hello refresh" : "Hello");
 
-        // Parse quotaExpiresAt if present
-        if (data.as_object().if_contains("quotaExpiresAt")) {
-            json::value quotaExpiresAtValue = data.at("quotaExpiresAt");
-            std::string expiresAtStr = quotaExpiresAtValue.as_string().c_str();
-            
-            // Parse ISO 8601 datetime string (e.g., "2026-02-27T16:37:09.942Z")
-            std::tm tm = {};
-            std::istringstream ss(expiresAtStr);
-            ss >> std::get_time(&tm, "%Y-%m-%dT%H:%M:%S");
-            
-            if (!ss.fail()) {
-                #if defined(_WIN32) || defined(_WIN64)
-                auto tp = std::chrono::system_clock::from_time_t(_mkgmtime(&tm));
-                #else
-                auto tp = std::chrono::system_clock::from_time_t(timegm(&tm));
-                #endif
-                quotaExpiresAt = tp;
-                cm.setQuotaExpiresAt(tp);
+        // Schedule the next quota update (this ensures quota timer is started even if
+        // DidSignIn was called earlier). The refresh reschedules itself.
+        if (!refresh)
+            ScheduleNextQuotaUpdate();
 
-                g_Log->Info("Hello: Quota expires at %s", expiresAtStr.c_str());
-            } else {
-                g_Log->Warning("Hello: Failed to parse quotaExpiresAt: %s", expiresAtStr.c_str());
-            }
-        }
+        // Before the dislikes and the playlist, so what the account may see is current.
+        const bool nsfwChanged = RecordNsfwSetting(data);
 
-        // Schedule the next quota update (this ensures quota timer is started even if DidSignIn was called earlier)
-        ScheduleNextQuotaUpdate();
+        CheckDislikes(data, result.legacy);
 
-        // Get the count of evicted UUIDs from CacheManager
-        size_t localEvictedCount = Cache::CacheManager::getInstance().getEvictedUUIDsCount();
-
-        // Compare the counts
-        if (serverDislikes != localEvictedCount) {
-            g_Log->Info("Mismatch between server dislikes (%d) and local evicted UUIDs (%zu)",
-                        serverDislikes, localEvictedCount);
-
-            // Fetch the full list of dislikes from the server
-            std::vector<std::string> serverDislikesList = FetchUserDislikes();
-            
-            if (!serverDislikesList.empty()) {
-                // Update CacheManager with the new list of evicted UUIDs
-                Cache::CacheManager::getInstance().clearEvictedUUIDs();
-                for (const auto& uuid : serverDislikesList) {
-                    Cache::CacheManager::getInstance().addEvictedUUID(uuid);
-                }
-                
-                // Save the updated evicted UUIDs
-                Cache::CacheManager::getInstance().saveEvictedUUIDsToJson();
-                
-                g_Log->Info("Updated local evicted UUIDs with server dislikes. New count: %zu", serverDislikesList.size());
-            } else {
-                g_Log->Error("Failed to fetch server dislikes list. Local evicted UUIDs remain unchanged.");
-            }
-
-        } else {
-            g_Log->Info("Server dislikes (%d) match local evicted UUIDs count", serverDislikes);
-        }
-        
-        if (data.as_object().if_contains("currentPlaylistUUID")) {
-            json::value currentPlaylistId = data.at("currentPlaylistUUID");
-            auto uuid = currentPlaylistId.as_string();
-
-            g_Log->Info("Handshake with server successful, playlist id : %s, remaining quota : %lld", uuid.c_str(), remainingQuota);
-
+        // A refresh keeps the playlist: a connected client hears of playlist changes over
+        // the websocket. A new NSFW setting applies to it at once, though.
+        if (refresh)
+        {
+            if (nsfwChanged)
+                g_Player().ReloadPlaylistInBackground("NSFW setting changed");
             result.success = true;
             result.reason = HelloFailureReason::None;
-            result.playlistUUID = std::string(uuid);
             return result;
-        } else {
+        }
+
+        const json::value* currentPlaylistId = data.if_contains("currentPlaylistUUID");
+        result.playlistUUID = currentPlaylistId && currentPlaylistId->is_string()
+            ? std::string(currentPlaylistId->as_string())
+            : std::string();
+        if (result.playlistUUID.empty())
             g_Log->Info("Handshake with server successful, no playlist, remaining quota : %lld", remainingQuota);
-            result.success = true;
-            result.reason = HelloFailureReason::None;
-            result.playlistUUID = "";
-            return result;
-        }
+        else
+            g_Log->Info("Handshake with server successful, playlist id : %s, remaining quota : %lld",
+                        result.playlistUUID.c_str(), remainingQuota);
+        result.success = true;
+        result.reason = HelloFailureReason::None;
+        return result;
     }
     catch (const boost::system::system_error& e)
     {
@@ -2230,16 +2354,15 @@ std::future<bool> EDreamClient::EnqueuePlaylistAsync(const std::string& uuid) {
 }
 
 // MARK: - Synchroneous functions
-std::vector<std::string> EDreamClient::FetchUserDislikes() {
-    std::vector<std::string> dislikes;
-
+std::optional<std::vector<std::string>> EDreamClient::FetchUserDislikes() {
     const AuthenticatedResponse reply = PerformAuthenticated(
         "Fetch User Dislikes", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::GETDISLIKES));
     if (!reply)
-        return dislikes;
+        return std::nullopt;
 
     try
     {
+        std::vector<std::string> dislikes;
         json::value response = json::parse(reply.download->Data());
         json::value data = response.at("data");
         json::array dislikesArray = data.at("dislikes").as_array();
@@ -2247,13 +2370,14 @@ std::vector<std::string> EDreamClient::FetchUserDislikes() {
         for (const auto& dislike : dislikesArray) {
             dislikes.push_back(dislike.as_string().c_str());
         }
+        return dislikes;
     }
     catch (const boost::system::system_error& e)
     {
         JSONUtil::LogException(e, reply.download->Data());
     }
 
-    return dislikes;
+    return std::nullopt;
 }
 
 

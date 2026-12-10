@@ -111,14 +111,21 @@ void PlaylistManager::initializeOfflinePlaylist() {
     
     // Get all cached dreams
     auto cachedDreams = cm.getAllCachedDreams();
+    const bool nsfwAllowed = NsfwAllowed();
+    size_t hidden = 0;
     
     for (const auto& dream : cachedDreams) {
-        if (isDreamProcessed(dream.uuid)) {
-            m_playlist.push_back(dream.uuid);
+        if (!isDreamProcessed(dream.uuid))
+            continue;
+        if (!isDreamShowable(dream.uuid, nsfwAllowed)) {
+            ++hidden;
+            continue;
         }
+        m_playlist.push_back(dream.uuid);
     }
     
-    g_Log->Info("Offline playlist initialized with %zu dreams", m_playlist.size());
+    g_Log->Info("Offline playlist initialized with %zu dreams (%zu NSFW left out)",
+                m_playlist.size(), hidden);
 
     m_currentPosition = 0;
     m_started = false;
@@ -254,27 +261,54 @@ bool PlaylistManager::parsePlaylist(const std::string& playlistUUID,
     return true;
 }
 
+bool PlaylistManager::NsfwAllowed() {
+    return g_Settings()->Get("settings.content.nsfw_allowed", false);
+}
+
+bool PlaylistManager::isDreamShowable(const std::string& uuid, bool nsfwAllowed) const {
+    if (nsfwAllowed)
+        return true;
+    const auto dream = Cache::CacheManager::getInstance().getDream(uuid);
+    return dream && !dream->nsfw;
+}
+
 std::vector<PlaylistEntry> PlaylistManager::filterActiveAndProcessedDreams(const std::vector<PlaylistEntry>& entries) const {
     std::vector<PlaylistEntry> filteredEntries;
     Cache::CacheManager& cm = Cache::CacheManager::getInstance();
+    const bool nsfwAllowed = NsfwAllowed();
+    size_t hidden = 0;
     
     for (const auto& entry : entries) {
         if (!cm.isUUIDEvicted(entry.uuid) && isDreamProcessed(entry.uuid)) {
+            if (!isDreamShowable(entry.uuid, nsfwAllowed)) {
+                ++hidden;
+                continue;
+            }
             filteredEntries.push_back(entry);
         }
     }
+    if (hidden)
+        g_Log->Info("Playlist: left out %zu NSFW dreams", hidden);
     return filteredEntries;
 }
 
 std::vector<PlaylistEntry> PlaylistManager::filterUncachedDreams(const std::vector<PlaylistEntry>& entries) const {
     std::vector<PlaylistEntry> filteredEntries;
     Cache::CacheManager& cm = Cache::CacheManager::getInstance();
+    const bool nsfwAllowed = NsfwAllowed();
+    size_t hidden = 0;
     
     for (const auto& entry : entries) {
         if (cm.hasDiskCachedItem(entry.uuid)) {
+            if (!isDreamShowable(entry.uuid, nsfwAllowed)) {
+                ++hidden;
+                continue;
+            }
             filteredEntries.push_back(entry);
         }
     }
+    if (hidden)
+        g_Log->Info("Playlist (offline): left out %zu NSFW dreams", hidden);
     return filteredEntries;
 }
 

@@ -302,8 +302,19 @@ class CPlayer : public Base::CSingleton<CPlayer>
         return m_firstRunWizardPlaybackHold.load(std::memory_order_acquire);
     }
     void Start();
-    /// Load server playlist and refresh quota when sign-in happens after offline startup (first-run wizard, etc.).
+    /// Load server playlist and refresh quota (Hello) in the background, after a sign-in.
     void EnsureOnlinePlaybackAfterSignIn();
+    /// Called by EDreamClient::DidSignIn on every sign-in (#1082): loads the new account's
+    /// Hello and playlist, now or, if the player is stopped or startup hasn't queued a
+    /// playlist yet, through startup.
+    void LoadAccountAfterSignIn();
+    /// After sign-out (#1076): offline mode, and the cache's playlist, filtered for nobody
+    /// signed in, in place of the old account's. resume: it was playing before sign-out's
+    /// Stop(), so it runs again.
+    void PlayCacheAfterSignOut(bool resume);
+    /// Filters the current playlist again, keeping the current dream, e.g. when the NSFW
+    /// setting changes. In the background: it may ask the server for dream records.
+    void ReloadPlaylistInBackground(std::string reason);
     /// Resume after Stop() (e.g. after Preferences sheet). Keeps current clip and playlist;
     /// re-runs startup only if the Stop() cut it short before it queued a playlist.
     void ResumeAfterPause();

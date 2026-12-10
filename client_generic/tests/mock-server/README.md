@@ -17,6 +17,10 @@ Windows (see "On Windows").
   client starts offline on its cache and signs in when it retries 60 s later.
   `--unknown-playlist` adds a playlist whose dreams have no records, so the client's playlist is
   empty (off by default, so the chaos tests don't pick it).
+  Hello is the POST (e-dream-ai/backend#550), with `nsfw` and `dislikesUpdatedAt`;
+  `--legacy-hello` answers it with 404, as an older backend, so the client falls back to the GET.
+  `--nsfw-dream UUID` marks a dream NSFW, `--account-nsfw` has Hello allow NSFW, and
+  `POST /control/account` with `{"nsfw": …, "dislikes": [...]}` changes the account during a run.
 - `harness.py` is shared by the tests: it launches the client in its own data folder, drives
   it over the socket, stops it with the test-only `quit` command, and makes the checks every
   test needs, including crash and hang detection (below).
@@ -44,6 +48,13 @@ Windows (see "On Windows").
   requests are under way on several threads: one refresh, none refused, every request retried
   (#901). The client takes the session from `INFINIDREAM_TEST_SESSION` and keeps its
   replacements in memory; over plain http it still never reads or writes the stored login.
+- `hello_test.py` checks Hello (#1083, #1076), with the hourly refresh cut to 8 s
+  (`INFINIDREAM_TEST_HELLO_REFRESH_SECONDS`). `post`: launch sends `{"reason": "start"}`, an
+  NSFW dream is left out for an account that doesn't allow it, the dislikes are fetched only
+  when `dislikesUpdatedAt` changes, a refresh records a dislike and the NSFW setting made on
+  the "website" (`/control/account`), and an emptied list clears the local one. `legacy`:
+  against `--legacy-hello`, launch falls back to the GET without a session refresh, and the
+  refresh to `/client/quota`. About a minute and a half.
 - `timeout_test.py` has the server hold a download link request, then a playlist request,
   without answering, and checks the client gives up after 20 s and 60 s (the limits in
   `Networking.h`), doesn't ask again at once, keeps playing, and that the request works once
