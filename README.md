@@ -196,8 +196,7 @@ The AppDir is rebuilt every time.
 ### Authentication
 
 On first run the client signs in with a code emailed to you: the first-run
-wizard asks for your email and the code, or a console prompt does when no GUI
-wizard is available. This stores a sealed session in
+wizard asks for your email and the code. This stores a sealed session in
 `~/.config/infinidream/settings.json`, so later launches sign in automatically.
 Signing in with an API key isn't supported.
 
