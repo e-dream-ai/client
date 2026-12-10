@@ -108,6 +108,8 @@ long long EDreamClient::remainingQuota = 0;
 std::chrono::system_clock::time_point EDreamClient::quotaExpiresAt = std::chrono::system_clock::now();
 
 std::atomic<bool> EDreamClient::fIsLoggedIn(false);
+std::atomic<uint64_t> EDreamClient::fAccountGeneration(0);
+std::mutex EDreamClient::fAccountMutex;
 std::atomic<bool> EDreamClient::fAuthRetryAbort(false);
 std::atomic<bool> EDreamClient::fAuthRetryPending(false);
 std::atomic<bool> EDreamClient::fInitialAuthComplete(false);
@@ -367,6 +369,9 @@ void EDreamClient::UpdateQuota()
         return;
     }
     const HelloResult hello = HelloDetailed(HelloReason::Refresh);
+    // Signed out while it waited: DidSignIn starts the timer again.
+    if (hello.reason == HelloFailureReason::SignedOut)
+        return;
     if (hello.legacy)
         UpdateQuotaLegacy();
     else if (!hello.success)
@@ -413,6 +418,7 @@ void EDreamClient::ApplyQuotaReply(const boost::json::object& data, const char* 
 // client points at has the POST.
 void EDreamClient::UpdateQuotaLegacy()
 {
+    const uint64_t generation = AccountGeneration();
     const AuthenticatedResponse reply = PerformAuthenticated("UpdateQuota", ServerConfig::ServerConfigManager::getInstance().getEndpoint(ServerConfig::Endpoint::QUOTA));
     if (!reply)
     {
@@ -422,6 +428,12 @@ void EDreamClient::UpdateQuotaLegacy()
     try
     {
         json::value response = json::parse(reply.download->Data());
+        std::lock_guard account(fAccountMutex);
+        if (AccountGeneration() != generation)
+        {
+            g_Log->Info("UpdateQuota: signed out while waiting for the reply; dropped");
+            return;
+        }
         ApplyQuotaReply(response.at("data").as_object(), "UpdateQuota");
     }
     catch (const boost::system::system_error& e)
@@ -1120,6 +1132,8 @@ bool EDreamClient::Authenticate()
         fIsLoggedIn.exchange(false);
         StoreSealedSession(std::string(""));
         g_Settings()->Storage()->Commit();
+        // Signed out: the account's state goes with the session, as at sign-out (#1076).
+        ForgetAccountAfterLostSession("rejected at launch");
         fInitialAuthComplete.store(true);
         fAuthCV.notify_one();
         return false;
@@ -1194,6 +1208,7 @@ bool EDreamClient::Authenticate()
 
             StoreSealedSession(std::string(""));
             g_Settings()->Storage()->Commit();
+            ForgetAccountAfterLostSession("rejected on retry");
             return false;
         }
         // TransientFailure again: increase delay (3x, cap 24h)
@@ -1274,10 +1289,23 @@ void EDreamClient::SignOut()
 
         if (currentSealedSession.empty())
         {
-            g_Log->Error("No current sealed session found in settings");
-            return;
+            // Already signed out without forgetting the account (an old session wiped),
+            // or signed in with an API key: forget it anyway (#1076).
+            g_Log->Error("No current sealed session found in settings; forgetting the account");
         }
     }  // Release lock before network operations
+    if (currentSealedSession.empty())
+    {
+        ForgetAccountAfterLostSession("sign-out without a session");
+        return;
+    }
+
+    // From here on, replies to requests sent for this account are dropped (#1076). A Hello
+    // answered during the logout below would otherwise apply it after ForgetAccount().
+    {
+        std::lock_guard account(fAccountMutex);
+        ++fAccountGeneration;
+    }
 
     // Say goodbye and close the socket before logging out: logout makes the server drop
     // it, after which the goodbye can't be sent and the client would reconnect.
@@ -1344,6 +1372,10 @@ void EDreamClient::SignOut()
 void EDreamClient::ForgetAccount()
 {
     g_Log->Info("Forgetting the account: dislikes, playlist, NSFW setting, resume point, quota");
+    // Held throughout, so a reply being applied finishes first or is dropped, never mixed
+    // in: the replies check the generation under the same lock.
+    std::lock_guard account(fAccountMutex);
+    ++fAccountGeneration;
     Cache::CacheManager& cm = Cache::CacheManager::getInstance();
     cm.clearEvictedUUIDs();
     g_Settings()->Set(kDislikesUpdatedAtKey, std::string(""));
@@ -1353,15 +1385,30 @@ void EDreamClient::ForgetAccount()
     g_Settings()->Set("settings.content.last_played_uuid", std::string(""));
     g_Settings()->Set("settings.content.last_played_frame", uint64_t{0});
     g_Settings()->Set("settings.content.last_played_fps", 0.0);
-    // SignOut() clears the session and refresh token; these are legacy or for tests.
-    g_Settings()->Set("settings.content.api_key", std::string(""));
-    g_Settings()->Set("settings.content.connect_sid", std::string(""));
+    // SignOut() clears the session and refresh token; these are legacy or for tests. A test
+    // run over plain http never reads or writes stored credentials (see StoredSealedSession),
+    // and checks they're left alone.
+    if (!ServerConfig::ServerConfigManager::getInstance().isPlaintext())
+    {
+        g_Settings()->Set("settings.content.api_key", std::string(""));
+        g_Settings()->Set("settings.content.connect_sid", std::string(""));
+    }
     g_Settings()->Storage()->Commit();
 
     remainingQuota = 0;
     cm.setRemainingQuota(0);
     quotaExpiresAt = std::chrono::system_clock::now();
     cm.setQuotaExpiresAt(quotaExpiresAt);
+}
+
+void EDreamClient::ForgetAccountAfterLostSession(const char* why)
+{
+    g_Log->Info("Session lost (%s): forgetting the account", why);
+    ForgetAccount();
+    // Playing already (the auth retry, or Hello at sign-in): what it plays now goes by the
+    // cleared NSFW setting and dislikes. At launch startup builds the playlist after this.
+    if (g_Player().HasStarted())
+        g_Player().ReloadPlaylistInBackground("signed out");
 }
 
 bool EDreamClient::IsLoggedIn()
@@ -1971,23 +2018,37 @@ static bool SyncDislikes(const char* why)
     static std::mutex syncMutex;
     std::lock_guard lock(syncMutex);
     Cache::CacheManager& cm = Cache::CacheManager::getInstance();
-    cm.beginEvictedSync();
+    const uint64_t token = cm.beginEvictedSync();
     const auto dislikes = EDreamClient::FetchUserDislikes();
     if (!dislikes)
     {
-        cm.endEvictedSync();
+        cm.endEvictedSync(token);
         g_Log->Error("Dislike sync (%s): couldn't fetch the server's list; local list unchanged", why);
         return false;
     }
-    cm.replaceEvictedUUIDs(*dislikes);
+    // Signed out meanwhile: the list cleared at sign-out voided the token (#1076).
+    if (!cm.replaceEvictedUUIDs(*dislikes, token))
+        return false;
     g_Log->Info("Dislike sync (%s): server has %zu dislikes, local list now %zu", why,
                 dislikes->size(), cm.getEvictedUUIDsCount());
     return true;
 }
 
+// Saves the server's dislike time as of the last sync, unless the account it came from was
+// signed out meanwhile: the next account mustn't skip its sync on the old account's time.
+static void SaveDislikesUpdatedAt(const std::string& value, uint64_t generation)
+{
+    std::lock_guard account(EDreamClient::AccountMutex());
+    if (EDreamClient::AccountGeneration() != generation)
+        return;
+    g_Settings()->Set(kDislikesUpdatedAtKey, value);
+    g_Settings()->Storage()->Commit();
+}
+
 // Hello's dislike check. The POST sends dislikesUpdatedAt; the GET (an older backend) only
-// dislikesCount, compared with the local list's length as before.
-static void CheckDislikes(const json::object& data, bool legacy)
+// dislikesCount, compared with the local list's length as before. generation is the
+// account's when Hello was sent.
+static void CheckDislikes(const json::object& data, bool legacy, uint64_t generation)
 {
     const json::value* updatedAt = legacy ? nullptr : data.if_contains("dislikesUpdatedAt");
     if (updatedAt && (updatedAt->is_string() || updatedAt->is_null()))
@@ -2003,10 +2064,7 @@ static void CheckDislikes(const json::object& data, bool legacy)
         g_Log->Info("Dislikes changed (server %s, last sync %s): fetching the list",
                     server.c_str(), saved.empty() ? "never" : saved.c_str());
         if (SyncDislikes("updated"))
-        {
-            g_Settings()->Set(kDislikesUpdatedAtKey, server);
-            g_Settings()->Storage()->Commit();
-        }
+            SaveDislikesUpdatedAt(server, generation);
         return;
     }
 
@@ -2027,10 +2085,7 @@ static void CheckDislikes(const json::object& data, bool legacy)
                 serverDislikes, localEvictedCount);
     // A sync by count says nothing of the time: the next POST Hello syncs again.
     if (SyncDislikes("count"))
-    {
-        g_Settings()->Set(kDislikesUpdatedAtKey, std::string(""));
-        g_Settings()->Storage()->Commit();
-    }
+        SaveDislikesUpdatedAt("", generation);
 }
 
 // Records the account's NSFW setting (#1076). A reply without it (an older backend) leaves
@@ -2061,6 +2116,15 @@ EDreamClient::HelloResult EDreamClient::HelloDetailed(HelloReason why) {
     options.any4xxIsAuth = true;
     options.missingEndpointFails = true;
     const std::string body = refresh ? R"({"reason":"refresh"})" : R"({"reason":"start"})";
+    // The account this Hello is for: a reply that comes after it signed out is dropped
+    // (#1076), even a failure, which could otherwise sign out the next account.
+    const uint64_t generation = AccountGeneration();
+    auto signedOut = [&result]() {
+        g_Log->Info("Hello: signed out while waiting for the reply; dropped");
+        result.reason = HelloFailureReason::SignedOut;
+        result.message = "Signed out during Hello";
+        return result;
+    };
     AuthenticatedResponse reply =
         PerformAuthenticated(refresh ? "Hello! (refresh)" : "Hello!", url, &body, options);
     if (!reply && (reply.httpCode == 404 || reply.httpCode == 405))
@@ -2076,6 +2140,8 @@ EDreamClient::HelloResult EDreamClient::HelloDetailed(HelloReason why) {
         options.missingEndpointFails = false;
         reply = PerformAuthenticated("Hello! (GET)", url, nullptr, options);
     }
+    if (AccountGeneration() != generation)
+        return signedOut();
     if (!reply)
     {
         result.httpCode = static_cast<int>(reply.httpCode);
@@ -2109,17 +2175,25 @@ EDreamClient::HelloResult EDreamClient::HelloDetailed(HelloReason why) {
         json::value response = json::parse(spDownload->Data());
         const json::object& data = response.at("data").as_object();
 
-        ApplyQuotaReply(data, refresh ? "Hello refresh" : "Hello");
+        bool nsfwChanged = false;
+        {
+            // Under the lock ForgetAccount() holds, so sign-out can't come in between.
+            std::lock_guard account(fAccountMutex);
+            if (AccountGeneration() != generation)
+                return signedOut();
 
-        // Schedule the next quota update (this ensures quota timer is started even if
-        // DidSignIn was called earlier). The refresh reschedules itself.
-        if (!refresh)
-            ScheduleNextQuotaUpdate();
+            ApplyQuotaReply(data, refresh ? "Hello refresh" : "Hello");
 
-        // Before the dislikes and the playlist, so what the account may see is current.
-        const bool nsfwChanged = RecordNsfwSetting(data);
+            // Schedule the next quota update (this ensures quota timer is started even if
+            // DidSignIn was called earlier). The refresh reschedules itself.
+            if (!refresh)
+                ScheduleNextQuotaUpdate();
 
-        CheckDislikes(data, result.legacy);
+            // Before the dislikes and the playlist, so what the account may see is current.
+            nsfwChanged = RecordNsfwSetting(data);
+        }
+
+        CheckDislikes(data, result.legacy, generation);
 
         // A refresh keeps the playlist: a connected client hears of playlist changes over
         // the websocket. A new NSFW setting applies to it at once, though.
@@ -2176,6 +2250,10 @@ std::string EDreamClient::GetCurrentServerPlaylist() {
             g_Settings()->Set("settings.content.refresh_token", std::string(""));
             g_Settings()->Storage()->Commit();
             g_Player().SetOfflineMode(true);
+            try {
+                ForgetAccountAfterLostSession("sign-out failed");
+            } catch (...) {
+            }
         }
         ESShowPreferences();
     };
@@ -2183,6 +2261,9 @@ std::string EDreamClient::GetCurrentServerPlaylist() {
     auto hello = HelloDetailed();
 
     if (!hello.success) {
+        // Signed out meanwhile: the caller sees that and leaves the cache playing.
+        if (hello.reason == HelloFailureReason::SignedOut)
+            return localPlaylistId;
         if (hello.reason == HelloFailureReason::InvalidSession) {
             g_Log->Warning("Hello returned invalid session (HTTP %d): %s. Signing out and asking user to relogin.",
                            hello.httpCode, hello.message.c_str());
@@ -2195,20 +2276,25 @@ std::string EDreamClient::GetCurrentServerPlaylist() {
         static std::atomic<bool> sHelloRetryLoopRunning(false);
         bool expected = false;
         if (sHelloRetryLoopRunning.compare_exchange_strong(expected, true)) {
-            boost::thread([invalidateSessionAndPromptRelogin]() {
+            boost::thread([invalidateSessionAndPromptRelogin, generation = AccountGeneration()]() {
                 constexpr int kRetryDelayInitialSeconds = 60;
                 constexpr int kRetryDelayMultiplier = 3;
                 constexpr int kRetryDelayMaxSeconds = 24 * 3600;
                 int delaySeconds = kRetryDelayInitialSeconds;
 
-                while (EDreamClient::IsLoggedIn()) {
+                // Until it succeeds, or this account signs out (another may sign in).
+                while (EDreamClient::IsLoggedIn() && EDreamClient::AccountGeneration() == generation) {
                     g_Log->Info("Hello retry scheduled in %d seconds", delaySeconds);
                     boost::this_thread::sleep(boost::posix_time::seconds(delaySeconds));
+                    if (EDreamClient::AccountGeneration() != generation)
+                        break;
                     auto retry = EDreamClient::HelloDetailed();
                     if (retry.success) {
                         g_Log->Info("Hello retry succeeded");
                         break;
                     }
+                    if (retry.reason == HelloFailureReason::SignedOut)
+                        break;
                     if (retry.reason == HelloFailureReason::InvalidSession) {
                         g_Log->Warning("Hello retry reported invalid session, signing out");
                         invalidateSessionAndPromptRelogin();
@@ -2894,6 +2980,8 @@ namespace WsEvent {
     // Test-only: honored only when INFINIDREAM_DATA_DIR is set, so a server can never quit
     // a real user's app (client#733).
     constexpr std::string_view kQuit             = "quit";
+    // Test-only, the same way: signs out as the settings' Sign out does (hello_test.py).
+    constexpr std::string_view kSignOut          = "sign_out";
 } // namespace WsEvent
 
 // The string field `key` of a remote-control message, or nullptr if it's missing or not a
@@ -3133,6 +3221,19 @@ static void OnWebSocketMessage(sio::event& _wsEvent)
             g_Log->Info("Quitting at the server's request (test run)");
         else
             g_Log->Warning("Ignoring quit: not supported on this platform yet");
+    }
+    else if (event == WsEvent::kSignOut)
+    {
+        if (PlatformUtils::GetDataDirOverride().empty())
+        {
+            g_Log->Warning("Ignoring sign_out: only honored when INFINIDREAM_DATA_DIR is set");
+        }
+        else
+        {
+            // Off the socket's thread, which SignOut() closes; as the settings do.
+            g_Log->Info("Signing out at the server's request (test run)");
+            boost::thread([] { EDreamClient::SignOut(); }).detach();
+        }
     }
     else
     {

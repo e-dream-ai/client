@@ -44,6 +44,8 @@ be refreshed once, at /api/v2/auth/refresh, which ends it and returns the next o
 request with an ended or unknown session gets a 401 that clears the cookie.
 --refresh-delay makes each refresh take that long, so that requests on other threads are
 refused meanwhile.
+GET /api/v2/auth/logout is logged as "logout" and answered, without ending the session, so a
+request held across a sign-out is answered as before it.
 - POST /control/expire-sessions ends every session, as when the access token runs out. They can
   still be refreshed.
 - POST /control/rotate-session ends the session of the next API request and sends its
@@ -366,6 +368,13 @@ class MockServer:
         await asyncio.sleep(self.refresh_delay)
         return ok({"sealedSession": replacement})
 
+    async def logout(self, request):
+        """GET /api/v2/auth/logout, as the client sends it. The real server ends the session; this one only logs it,
+        so that a request it held across the sign-out (--stall) is still answered as it would
+        have been before: the reply the client must not apply (hello_test.py signout)."""
+        self.log("logout", session=request.cookies.get(SESSION_COOKIE))
+        return ok({})
+
     async def control_expire_sessions(self, request):
         for state in self.sessions.values():
             state["ended"] = True
@@ -624,6 +633,7 @@ class MockServer:
             web.post("/control/stall", self.control_stall),
             web.post("/control/account", self.control_account),
             web.post("/api/v2/auth/refresh", self.refresh),
+            web.get("/api/v2/auth/logout", self.logout),
             web.post("/control/expire-sessions", self.control_expire_sessions),
             web.post("/control/rotate-session", self.control_rotate_session),
             web.post("/control/clear-cookie", self.control_clear_cookie),

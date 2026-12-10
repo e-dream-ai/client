@@ -109,6 +109,8 @@ public:
     std::vector<PlaylistEntry> filterUncachedDreams(const std::vector<PlaylistEntry>& entries) const;
     // The account's NSFW setting as Hello last recorded it, false when signed out.
     static bool NsfwAllowed();
+    // A dream the playlist would leave out now: NSFW while the account may not see it (#1076).
+    bool isDreamHidden(const std::string& uuid) const;
     
     // Get the next uncached dream in the playlist (thread-safe)
     std::optional<std::string> getNextUncachedDream() const;
