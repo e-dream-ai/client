@@ -498,6 +498,9 @@ class CPlayer : public Base::CSingleton<CPlayer>
     // Length of a natural (not user-initiated) crossfade: the playlist's
     // transitionTime, or the default when unset, clamped to fit the clip.
     float NaturalFadeSeconds(const ContentDecoder::spCClip& clip = nullptr) const;
+    // A crossfade stopped and left the current clip in place: undo its fade-out, so
+    // it plays on to its own end (#1070).
+    void CancelCurrentFadeOut();
 
     // Check if we need to prepare for transition
     bool shouldPrepareTransition(const ContentDecoder::spCClip& clip) const;
