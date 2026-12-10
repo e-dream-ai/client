@@ -10,6 +10,7 @@
 #import "CodeStepViewController.h"
 #import "TipsStepViewController.h"
 #import <QuartzCore/QuartzCore.h>
+#import "ESScreensaver.h"
 
 @interface StartupWindow : NSWindow
 @end
@@ -169,8 +170,13 @@
     [self switchToViewController:self.codeStepVC];
 }
 
-// Signed in: the closing panel, whose Dream on! ends the setup.
+// Signed in: the closing panel, whose Dream on! ends the setup; or, with its "Don't show
+// this again" checked, the end of the setup.
 - (void)showTipsStep {
+    if (ESScreensaver_GetBoolSetting("settings.app.skip_wizard_tips", false)) {
+        [self.window.sheetParent endSheet:self.window returnCode:NSModalResponseOK];
+        return;
+    }
     [_skipButton setHidden:true];
     [self switchToViewController:self.tipsStepVC];
 }

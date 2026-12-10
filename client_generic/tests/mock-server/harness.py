@@ -436,9 +436,7 @@ class Run:
         if self.seed_content:
             shutil.copytree(self.seed_content, self.data / "content")
         # Stored credentials that must be ignored, because the server is plain http.
-        # Without firsttimesetup, the Mac client hides the player view and playback never starts.
         (self.data / "settings.json").write_text(json.dumps({"settings": {
-            "app": {"firsttimesetup": True},
             "player": self.player_settings,
             "content": {"server": BASE, "sealed_session": STORED_SESSION, "api_key": STORED_KEY,
                         **self.content_settings}}}))

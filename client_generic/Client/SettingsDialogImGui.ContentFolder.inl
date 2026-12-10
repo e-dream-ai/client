@@ -8,6 +8,7 @@
 //   std::filesystem::path PathFromText(const char* utf8);
 //   std::string PathText(const std::filesystem::path& path);   // UTF-8
 //   void QuitToRestart();   // closes the app once the restart is arranged
+//   void StartSignOut();    // signs out off the UI thread; then calls OpenWizardToSignIn()
 // and, after including this, SaveSettings() and CloseDialog(bool save). It includes
 // ContentFolderChange.h at the top of the file, outside any namespace: this is included
 // inside the dialog's anonymous namespace.
@@ -114,7 +115,9 @@ enum class Asking
     None,
     Question,    // g_question, with its buttons
     Moving,      // progress, Cancel
-    Restarting,  // no buttons: the app is quitting
+    SignOut,     // "Sign out?": Sign Out, Cancel
+    SigningOut,  // no buttons: the sign-out request is out
+    Restarting,  // no buttons: the app is quitting to use a new content folder
 };
 
 static Asking g_asking = Asking::None;
@@ -158,6 +161,30 @@ static void SaveAndRestart()
     g_question = {CFC::Ask::None, "Restarting",
                   {{"infinidream is restarting to use the new folder.", {}}}};
     QuitToRestart();
+}
+
+// MARK: Signing out
+
+// The wizard is the one place to sign in, so the settings have no sign-in form of their own:
+// Sign out asks, signs out (which closes the socket), then opens the wizard; Sign in opens it
+// straight away. No restart: the wizard signs in to any account in place.
+static void StartSignOut();
+
+static void AskToSignOut()
+{
+    g_asking = Asking::SignOut;
+    g_question = {CFC::Ask::None, "Sign out?",
+                  {{"You'll need an account and a 6-digit code from your email to sign in "
+                    "again. The settings will close and the sign-in window will open.", {}}}};
+}
+
+// Closes the settings and opens the first-run wizard, as at startup when signed out.
+static void OpenWizardToSignIn()
+{
+    g_Log->Info("Closing the settings to sign in");
+    AskNothing();
+    CloseDialog(false);
+    ESShowFirstTimeSetup();
 }
 
 // A new content folder takes effect on a restart, after its dreams are moved there or not,
@@ -316,11 +343,14 @@ static constexpr std::initializer_list<const char*> kOkButton = {"OK"};
 static constexpr std::initializer_list<const char*> kSwitchButtons = {"Switch and Restart", "Cancel"};
 static constexpr std::initializer_list<const char*> kMoveButtons = {"Move", "Use As Is", "Cancel"};
 static constexpr std::initializer_list<const char*> kMovingButtons = {"Cancel"};
+static constexpr std::initializer_list<const char*> kSignOutButtons = {"Sign Out", "Cancel"};
 
 static std::initializer_list<const char*> CurrentAskButtons()
 {
     if (g_asking == Asking::Moving)
         return kMovingButtons;
+    if (g_asking == Asking::SignOut)
+        return kSignOutButtons;
     if (g_asking != Asking::Question)
         return {};
     switch (g_question.ask)
@@ -483,6 +513,17 @@ static void DrawAskPopup(float viewportW)
                 FinishContentMove();
             break;
         }
+        case Asking::SignOut:
+            if (const int pressed = AskButtons(kSignOutButtons); pressed == 0)
+            {
+                g_asking = Asking::SigningOut;
+                g_question = {CFC::Ask::None, "Signing out", {{"Signing out...", {}}}};
+                StartSignOut();
+            }
+            else if (pressed == 1)
+                AskNothing();
+            break;
+        case Asking::SigningOut:
         case Asking::Restarting:
         case Asking::None:
             break;

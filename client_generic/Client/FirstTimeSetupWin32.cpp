@@ -259,6 +259,11 @@ char g_codeBuf[16] = {};
 char g_errBuf[512] = {};
 int g_wizardStep = 0;
 
+// "Don't show this again" on the closing panel: when set, the wizard closes once the code
+// is accepted.
+constexpr const char* kSkipTipsSetting = "settings.app.skip_wizard_tips";
+static bool g_skipTips = false;
+
 struct AuthDialogContent
 {
     const char* title;
@@ -434,34 +439,7 @@ static void ReleaseOverlayTextures()
     }
 }
 
-static HRESULT CreateSrvFromRgba(ID3D11Device* device, const uint8_t* rgba, UINT w, UINT h,
-                                ID3D11ShaderResourceView** outSrv)
-{
-    if (!device || !rgba || !outSrv || w == 0 || h == 0)
-        return E_INVALIDARG;
-
-    D3D11_TEXTURE2D_DESC desc = {};
-    desc.Width = w;
-    desc.Height = h;
-    desc.MipLevels = 1;
-    desc.ArraySize = 1;
-    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    desc.SampleDesc.Count = 1;
-    desc.Usage = D3D11_USAGE_IMMUTABLE;
-    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-
-    D3D11_SUBRESOURCE_DATA sub = {};
-    sub.pSysMem = rgba;
-    sub.SysMemPitch = w * 4;
-
-    ID3D11Texture2D* tex = nullptr;
-    HRESULT hr = device->CreateTexture2D(&desc, &sub, &tex);
-    if (FAILED(hr))
-        return hr;
-    hr = device->CreateShaderResourceView(tex, nullptr, outSrv);
-    tex->Release();
-    return hr;
-}
+#include "ImGuiTextureWin32.h"
 
 static bool DecodePngToRgba(const std::wstring& path, std::vector<uint8_t>& outRgba, UINT& outW, UINT& outH)
 {
@@ -775,6 +753,7 @@ static bool TryInitImGui()
 static void ResetWizardForShow()
 {
     g_wizardStep = 0;
+    g_skipTips = g_Settings()->Get(kSkipTipsSetting, false);
     g_emailFieldBorderActive = false;
     g_otpFieldBorderActive = false;
     g_codeBuf[0] = '\0';
@@ -810,11 +789,16 @@ static void PollWorkerResults()
     {
         if (g_validateOk)
         {
-            g_Settings()->Set("settings.app.firsttimesetup", true);
-            g_Settings()->Storage()->Commit();
             EDreamClient::DidSignIn();
-            g_wizardStep = 2;
             g_errBuf[0] = '\0';
+            if (g_skipTips)
+            {
+                // As Dream on! does.
+                g_visible.store(false, std::memory_order_release);
+                g_pendingImGuiShutdown.store(true, std::memory_order_release);
+            }
+            else
+                g_wizardStep = 2;
         }
         else
         {
@@ -901,8 +885,10 @@ static void DrawWizard()
         if (g_srvLogo && g_texLogoW > 0 && g_texLogoH > 0)
         {
             ImGui::SetCursorPos(ImVec2(S(kLogoInset), S(kLogoInset)));
+            BeginMipmappedImages(ImGui::GetWindowDrawList());
             ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(g_srvLogo)),
                          ImVec2(logoSz, logoSz));
+            EndMipmappedImages(ImGui::GetWindowDrawList());
         }
 
         if (g_fontHeadline)
@@ -1367,8 +1353,10 @@ static void DrawWizard()
         {
             const ImVec2 imgMin(panelPos.x + rightX + colW - S(kThanksImgTrail) - S(kThanksPlaylistImg),
                                 panelPos.y + S(kThanksImgTop));
+            BeginMipmappedImages(panelDl);
             panelDl->AddImage(tex(g_srvPlaylist), imgMin,
                               ImVec2(imgMin.x + S(kThanksPlaylistImg), imgMin.y + S(kThanksPlaylistImg)));
+            EndMipmappedImages(panelDl);
         }
 
         // Right, below a line: the web remote, its button at the bottom of the column.
@@ -1393,10 +1381,11 @@ static void DrawWizard()
         panelDl->AddRectFilled(ImVec2(panelPos.x + rightX, panelPos.y + lineY),
                                ImVec2(panelPos.x + rightX + colW, panelPos.y + lineY + 1.f), sepU32);
 
-        // Dream on!: the default (accent) button; Return triggers it. Closes the wizard.
+        // Dream on!: the default (accent) button, at the lower right; Return triggers it.
+        // Closes the wizard.
         PushButtonFont();
         const float dreamW = FitBtnW("Dream on!", kThanksDreamOnMinW);
-        ImGui::SetCursorPos(ImVec2((panelW - dreamW) * 0.5f, columnH + S(kThanksDreamOnGap)));
+        ImGui::SetCursorPos(ImVec2(panelW - dreamW - S(kThanksOuterPad), columnH + S(kThanksDreamOnGap)));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
         PushAccentButtonColors();
         const bool dreamOn = ImGui::Button("Dream on!", ImVec2(dreamW, S(kThanksTipsBtnH)));
@@ -1407,6 +1396,22 @@ static void DrawWizard()
         {
             g_visible.store(false, std::memory_order_release);
             g_pendingImGuiShutdown.store(true, std::memory_order_release);
+        }
+
+        // Don't show this again, at the lower left: later sign-ins (after Sign out or Sign
+        // in in the settings, which restart the app) close the wizard after the code.
+        {
+            const char* label = "Don't show this again";
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(3.f), S(3.f)));
+            ImGui::SetCursorPos(ImVec2(S(kThanksOuterPad),
+                                       columnH + S(kThanksDreamOnGap) +
+                                           (S(kThanksTipsBtnH) - ImGui::GetFrameHeight()) * 0.5f));
+            if (ImGui::Checkbox(label, &g_skipTips))
+            {
+                g_Settings()->Set(kSkipTipsSetting, g_skipTips);
+                g_Settings()->Storage()->Commit();
+            }
+            ImGui::PopStyleVar();
         }
 
         ImGui::EndChild(); // tipsPanel

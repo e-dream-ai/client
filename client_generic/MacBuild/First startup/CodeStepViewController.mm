@@ -290,9 +290,6 @@ static NSFont *OTPSpacedFont(void) {
             }
             
             if (validateResult.success) {
-                // Mark first time setup as complete
-                ESScreensaver_SetBoolSetting("settings.app.firsttimesetup", true);
-                
                 // Notify that we've signed in
                 EDreamClient::DidSignIn();
                 

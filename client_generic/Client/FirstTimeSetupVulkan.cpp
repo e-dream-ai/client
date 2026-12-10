@@ -140,6 +140,11 @@ char g_emailBuf[256] = {};
 char g_codeBuf[16]   = {};
 char g_errBuf[512]   = {};
 int  g_wizardStep    = 0;
+
+// "Don't show this again" on the closing panel: when set, the wizard closes once the code
+// is accepted.
+constexpr const char* kSkipTipsSetting = "settings.app.skip_wizard_tips";
+static bool g_skipTips = false;
 int  g_focusedStep   = -1; // step whose text field has been given keyboard focus
 
 bool g_emailFieldBorderActive = false;
@@ -427,6 +432,7 @@ static void ApplyWizardPauseState(bool visible)
 static void ResetWizardForShow()
 {
     g_wizardStep             = 0;
+    g_skipTips               = g_Settings()->Get(kSkipTipsSetting, false);
     g_focusedStep            = -1;
     g_emailFieldBorderActive = false;
     g_otpFieldBorderActive   = false;
@@ -463,11 +469,16 @@ static void PollWorkerResults()
     {
         if (g_validateOk)
         {
-            g_Settings()->Set("settings.app.firsttimesetup", true);
-            g_Settings()->Storage()->Commit();
             EDreamClient::DidSignIn();
-            g_wizardStep = 2;
             g_errBuf[0]  = '\0';
+            if (g_skipTips)
+            {
+                // As Dream on! does.
+                g_visible.store(false, std::memory_order_release);
+                ApplyWizardPauseState(false);
+            }
+            else
+                g_wizardStep = 2;
         }
         else
         {
@@ -978,8 +989,10 @@ static void DrawWizard()
         panelDl->AddRectFilled(ImVec2(panelPos.x + rightX, panelPos.y + lineY),
                                ImVec2(panelPos.x + rightX + colW, panelPos.y + lineY + 1.f), sepU32);
 
-        // Dream on!: the default (accent) button; Return triggers it. Closes the wizard.
-        ImGui::SetCursorPos(ImVec2((panelW - S(kThanksDreamOnW)) * 0.5f, columnH + S(kThanksDreamOnGap)));
+        // Dream on!: the default (accent) button, at the lower right; Return triggers it.
+        // Closes the wizard.
+        ImGui::SetCursorPos(ImVec2(panelW - S(kThanksDreamOnW) - S(kThanksOuterPad),
+                                   columnH + S(kThanksDreamOnGap)));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(8.f), S(3.f)));
         PushAccentButtonColors();
         if (g_fontThanksBtn) ImGui::PushFont(g_fontThanksBtn);
@@ -991,6 +1004,26 @@ static void DrawWizard()
         {
             g_visible.store(false, std::memory_order_release);
             ApplyWizardPauseState(false);
+        }
+
+        // Don't show this again, at the lower left: later sign-ins (after Sign out or Sign
+        // in in the settings, which restart the app) close the wizard after the code.
+        {
+            const char* label = "Don't show this again";
+            // In the page's text font, with a box (font + 2 x padding) near the buttons' height:
+            // the body font's box was small beside them.
+            if (g_fontThanksCopy) ImGui::PushFont(g_fontThanksCopy);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(4.f), S(4.f)));
+            ImGui::SetCursorPos(ImVec2(S(kThanksOuterPad),
+                                       columnH + S(kThanksDreamOnGap) +
+                                           (S(kThanksTipsBtnH) - ImGui::GetFrameHeight()) * 0.5f));
+            if (ImGui::Checkbox(label, &g_skipTips))
+            {
+                g_Settings()->Set(kSkipTipsSetting, g_skipTips);
+                g_Settings()->Storage()->Commit();
+            }
+            ImGui::PopStyleVar();
+            if (g_fontThanksCopy) ImGui::PopFont();
         }
 
         ImGui::EndChild(); // tipsPanel

@@ -49,7 +49,9 @@ const auto drawPanel = [&](const char* id, float y, float h, const char* text, I
     if (icon)
     {
         ImGui::SetCursorPos(ImVec2(panelWidth - iconW - S(6.f), S(32.f)));
+        BeginMipmappedImages(ImGui::GetWindowDrawList());
         ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(icon)), ImVec2(iconW, iconH));
+        EndMipmappedImages(ImGui::GetWindowDrawList());
     }
     ImGui::SetCursorPos(ImVec2((panelWidth - buttonWidth) * 0.5f, h - buttonHeight - buttonBottomMargin));
     if (ImGui::Button(buttonLabel, ImVec2(buttonWidth, buttonHeight)))

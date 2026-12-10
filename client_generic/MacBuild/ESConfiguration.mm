@@ -20,6 +20,9 @@
 #include <atomic>
 #include <memory>
 
+// Opens the first-run wizard while signed out (client.h; ESWindow registers the Mac side).
+extern void ESShowFirstTimeSetup();
+
 #include "MagicLinkAuthAlertsApple.inl"
 #include "KeysHelpApple.inl"
 
@@ -33,13 +36,14 @@ static CFC::Move g_contentMove;
 @interface ESConfiguration () <NSTextFieldDelegate>
 {
     id m_escapeMonitor;
-    // Just signed out, and nothing typed since: OK is the blue button, since a sign-out
-    // can't be cancelled. Typing an email hands Return back to Send code.
-    BOOL m_justSignedOut;
-    BOOL m_authBusy; // a sign-in or sign-out request is running off the main thread
+    BOOL m_authBusy; // the sign-out request is running off the main thread
     id m_textChangeObserver;
     NSArray* m_savedValues;  // the settings as loaded or saved: OK is on when they differ
     void (^m_cancelMove)(void);  // the Cancel button of a content folder move
+    // The Account box's two rows (see -layOutAccountBox): the status line and the buttons.
+    NSStackView* m_accountTopRow;
+    NSStackView* m_accountBottomRow;
+    NSButton* m_manageAccountButton;  // signed in: beside Sign out, opens the account page
 }
 @end
 
@@ -432,7 +436,14 @@ static NSString* StoredContentFolder()
         });
     }];
 #else
-    // Open the app again once this copy has quit and let go of its instance lock.
+    [self relaunch];
+#endif
+}
+
+#ifndef SCREEN_SAVER
+// Opens the app again once this copy has quit and let go of its instance lock, then quits.
+- (void)relaunch
+{
     NSString* appPath = NSBundle.mainBundle.bundlePath;
     NSString* pid = [NSString stringWithFormat:@"%d", NSProcessInfo.processInfo.processIdentifier];
     NSTask* task = [[NSTask alloc] init];
@@ -448,8 +459,8 @@ static NSString* StoredContentFolder()
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSApp terminate:nil];
     });
-#endif
 }
+#endif
 
 // Closes without saving. The dialog reloads the saved settings when it opens again.
 - (IBAction)cancel:(id)__unused sender
@@ -616,8 +627,112 @@ static NSString* StoredContentFolder()
             }];
     }
 
+    [self layOutAccountBox];
+
     // We initially load the settings here, this avoid flickering of the ui
     [self loadSettings];
+}
+
+// The Account box holds two rows, with equal space above, between and below them, each row's
+// items spread evenly across it (-setAccountRow:items:). Signed in: the status line, then
+// Sign out. Signed out: the status line and Sign in, then the signup link. Built here rather
+// than in the xib, whose constraints tie these to the old sign-in form; that form never shows
+// (the wizard is the one place to sign in), so its fields come out.
+- (void)layOutAccountBox
+{
+    NSView* box = signInButton.superview;
+    if (!box || m_accountTopRow)
+        return;
+    for (NSView* view in @[ emailTextField, emailLabel, digitCodeLabel ])
+        [view removeFromSuperview];
+    [retryLoginButton removeFromSuperview];
+    [digitCodeTextField removeFromSuperview];
+    // Their outlets are strong, so they live on outside the box, out of both rows.
+    for (NSView* view in @[ loginStatusImage, loginTestStatusText, signInButton, createAccountButton ])
+        [view removeFromSuperview];
+    // The xib made the signup link a recessed button, switched on: a toolbar style whose bezel
+    // shows only under the mouse, and whose title didn't show either. A plain push button, as
+    // Sign in and Sign out are.
+    [createAccountButton setButtonType:NSButtonTypeMomentaryPushIn];
+    createAccountButton.bezelStyle = NSBezelStylePush;
+    createAccountButton.state = NSControlStateValueOff;
+    createAccountButton.showsBorderOnlyWhileMouseInside = NO;
+
+    m_manageAccountButton = [NSButton buttonWithTitle:@"Manage Account"
+                                               target:self
+                                               action:@selector(goToMyAccountPage:)];
+    m_manageAccountButton.bezelStyle = NSBezelStylePush;
+    m_manageAccountButton.controlSize = signInButton.controlSize;
+    m_manageAccountButton.font = signInButton.font;
+
+    // The status text sizes to its words, so the status line can be centered.
+    [loginTestStatusText removeConstraints:loginTestStatusText.constraints];
+    loginTestStatusText.lineBreakMode = NSLineBreakByTruncatingTail;
+    [loginTestStatusText setContentHuggingPriority:NSLayoutPriorityDefaultHigh
+                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+    NSStackView* status = [NSStackView stackViewWithViews:@[ loginStatusImage, loginTestStatusText ]];
+    status.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    status.alignment = NSLayoutAttributeCenterY;
+    status.spacing = 8;
+    m_accountTopRow = [NSStackView stackViewWithViews:@[ status ]];
+    m_accountBottomRow = [NSStackView stackViewWithViews:@[]];
+
+    // Spacers above, between and below the rows, all the same height.
+    NSMutableArray<NSView*>* column = [NSMutableArray array];
+    NSMutableArray<NSView*>* spacers = [NSMutableArray array];
+    for (NSView* row in @[ m_accountTopRow, m_accountBottomRow ])
+    {
+        NSView* spacer = [[NSView alloc] init];
+        [spacers addObject:spacer];
+        [column addObject:spacer];
+        [column addObject:row];
+    }
+    [spacers addObject:[[NSView alloc] init]];
+    [column addObject:spacers.lastObject];
+    NSStackView* stack = [NSStackView stackViewWithViews:column];
+    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    stack.alignment = NSLayoutAttributeCenterX;
+    stack.distribution = NSStackViewDistributionFill;
+    stack.spacing = 0;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [box addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.leadingAnchor constraintEqualToAnchor:box.leadingAnchor],
+        [stack.trailingAnchor constraintEqualToAnchor:box.trailingAnchor],
+        [stack.topAnchor constraintEqualToAnchor:box.topAnchor],
+        [stack.bottomAnchor constraintEqualToAnchor:box.bottomAnchor],
+        [m_accountTopRow.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
+        [m_accountBottomRow.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
+        [spacers[1].heightAnchor constraintEqualToAnchor:spacers[0].heightAnchor],
+        [spacers[2].heightAnchor constraintEqualToAnchor:spacers[0].heightAnchor],
+    ]];
+}
+
+// Puts items in a row, spread evenly: equal space before, between and after them.
+- (void)setAccountRow:(NSStackView*)row items:(NSArray<NSView*>*)items
+{
+    for (NSView* view in row.arrangedSubviews.copy)
+    {
+        [row removeArrangedSubview:view];
+        [view removeFromSuperview];
+    }
+    row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    row.alignment = NSLayoutAttributeCenterY;
+    row.distribution = NSStackViewDistributionFill;
+    row.spacing = 0;
+    NSMutableArray<NSView*>* spacers = [NSMutableArray array];
+    for (NSView* item in items)
+    {
+        NSView* spacer = [[NSView alloc] init];
+        [spacers addObject:spacer];
+        [row addArrangedSubview:spacer];
+        [row addArrangedSubview:item];
+    }
+    [spacers addObject:[[NSView alloc] init]];
+    [row addArrangedSubview:spacers.lastObject];
+    for (NSUInteger i = 1; i < spacers.count; ++i)
+        [spacers[i].widthAnchor constraintEqualToAnchor:spacers[0].widthAnchor].active = YES;
 }
 
 
@@ -648,15 +763,18 @@ static NSString* StoredContentFolder()
 
 - (void)updateAuthUI
 {
-    [self updateAuthUI:@"Please sign in."];
+#ifdef SCREEN_SAVER
+    [self updateAuthUI:@"Not signed in. Open infinidream to sign in."];
+#else
+    [self updateAuthUI:@"Not signed in."];
+#endif
 }
 
 - (void)updateAuthUI:(NSString*)failMessage
 {
     // Hidden, the heading still holds its place, so the box under it doesn't move.
     signInHeading.hidden = EDreamClient::IsLoggedIn();
-    // Send code and Verify sit on the Code row; Sign out, with that row gone, at the bottom right.
-    signOutAtBottom.priority = EDreamClient::IsLoggedIn() ? 900 : 250;
+    NSView* status = loginStatusImage.superview;
 
     if (EDreamClient::IsLoggedIn())
     {
@@ -667,76 +785,50 @@ static NSString* StoredContentFolder()
         signInButton.title = @"Sign out";
         [signInButton setEnabled:true];
 
-        [retryLoginButton setHidden:true];
+        [signInButton setHidden:NO];
         [createAccountButton setHidden:YES];
         [tabView setHidden:NO];
-
-        [emailLabel setHidden:YES];
-        [digitCodeLabel setHidden:YES];
-
-        [emailTextField setHidden:YES];
-        [digitCodeTextField setHidden:YES];
-
-        [signInButton.superview setNeedsLayout:true];
+        // The status line, then Manage Account and Sign out under it.
+        if (status && m_accountTopRow)
+        {
+            [self setAccountRow:m_accountTopRow items:@[ status ]];
+            [self setAccountRow:m_accountBottomRow items:@[ m_manageAccountButton, signInButton ]];
+        }
     }
     else
     {
-        if (!m_sentCode) {
-            loginStatusImage.image = self->redImage;
-            loginTestStatusText.stringValue = failMessage;
-            m_loginWasSuccessful = NO;
-            
-            signInButton.title = @"Send code";
-            [signInButton setEnabled:true];
-
-            [retryLoginButton setHidden:false];
-            [retryLoginButton setEnabled:false];
-            [createAccountButton setHidden:false];
-
-            [tabView setHidden:YES];
-
-            [emailLabel setHidden:NO];
-            [digitCodeLabel setHidden:NO];
-
-            [emailTextField setHidden:NO];
-            [emailTextField setEnabled:YES];
-            [digitCodeTextField setHidden:NO];
-            [digitCodeTextField setEnabled:NO];
-            
-            //[signInButton.superview setNeedsLayout:true];
-        } else {
-            loginStatusImage.image = self->yellowImage;
-            loginTestStatusText.stringValue = @"Check your email for a 6-digit, one-time code";
-            m_loginWasSuccessful = NO;
-            
-            signInButton.title = @"Validate";
-            // Only allow validating once a full 6-digit code is entered
-            [signInButton setEnabled:(digitCodeTextField.stringValue.length == 6)];
-
-            [retryLoginButton setHidden:false];
-            [retryLoginButton setEnabled:true];
-            [createAccountButton setHidden:false];
-
-            [tabView setHidden:YES];
-
-            [emailLabel setHidden:NO];
-            [digitCodeLabel setHidden:NO];
-
-            [emailTextField setHidden:NO];
-            [emailTextField setEnabled:NO];
-            [digitCodeTextField setHidden:NO];
-            [digitCodeTextField setEnabled:YES];
+        // The wizard is the one place to sign in: Sign in closes the settings and opens it.
+        // The screensaver has no wizard, so it only says to open the app.
+        loginStatusImage.image = self->redImage;
+        loginTestStatusText.stringValue = failMessage;
+        m_loginWasSuccessful = NO;
+        signInButton.title = @"Sign in\u2026";
+        // The status line and Sign in side by side, then the signup link under them.
+#ifdef SCREEN_SAVER
+        [signInButton setHidden:YES];
+        NSArray<NSView*>* top = status ? @[ status ] : @[];
+#else
+        [signInButton setHidden:NO];
+        [signInButton setEnabled:YES];
+        NSArray<NSView*>* top = status ? @[ status, signInButton ] : @[];
+#endif
+        [createAccountButton setHidden:NO];
+        [tabView setHidden:YES];
+        if (status && m_accountTopRow)
+        {
+            [self setAccountRow:m_accountTopRow items:top];
+            [self setAccountRow:m_accountBottomRow items:@[ createAccountButton ]];
         }
     }
 
     [self updateDefaultButton];
 }
 
-// Return goes to the default (blue) button: OK once signed in or just signed out,
-// otherwise Send code / Validate. Escape cancels via the monitor in awakeFromNib.
+// Return goes to the default (blue) button: OK once signed in, otherwise Sign in. Escape
+// cancels via the monitor in awakeFromNib.
 - (void)updateDefaultButton
 {
-    BOOL okIsDefault = EDreamClient::IsLoggedIn() || m_justSignedOut;
+    BOOL okIsDefault = EDreamClient::IsLoggedIn();
     okButton.keyEquivalent = okIsDefault ? @"\r" : @"";
     signInButton.keyEquivalent = okIsDefault ? @"" : @"\r";
 }
@@ -972,6 +1064,17 @@ static NSString* StoredContentFolder()
     [[NSWorkspace sharedWorkspace] openURL:helpURL];
 }
 
+// The account page on the website, for a signed-in user (/account is the sign-up page).
+- (IBAction)goToMyAccountPage:(id)__unused sender
+{
+#ifdef STAGE
+    NSURL* url = [NSURL URLWithString:@"https://stage.infinidream.ai/my-profile"];
+#else
+    NSURL* url = [NSURL URLWithString:@"https://alpha.infinidream.ai/my-profile"];
+#endif
+    [[NSWorkspace sharedWorkspace] openURL:url];
+}
+
 /*- (IBAction)goToLearnMorePage:(id)__unused sender
 {
     NSURL* helpURL = [NSURL URLWithString:@"https://infinidream.ai/learnmore"];
@@ -1033,15 +1136,6 @@ static NSString* StoredContentFolder()
     [self updateOKButton];
 }
 
-- (IBAction)restartLogin:(id)__unused sender
-{
-    // Restart validation
-    m_loginWasSuccessful = false;
-    m_sentCode = false;
-    digitCodeTextField.stringValue = @"";
-    [self updateAuthUI];
-}
-
 // MARK: Validate login
 
 // Runs a sign-in or sign-out request off the main thread, then `done` back on it. On the
@@ -1064,97 +1158,65 @@ static NSString* StoredContentFolder()
     });
 }
 
+// The account button: Sign out once signed in, Sign in otherwise (the xib still calls it
+// validateLogin:). Sign out asks first, signs out (which closes the socket), then closes the
+// settings and opens the wizard to sign in again; Sign in opens the wizard straight away. No
+// restart: the wizard can sign in to any account in place. The screensaver has no wizard: it
+// only signs out.
 - (IBAction)validateLogin:(id)__unused sender
 {
     if (m_authBusy)
         return;
 
-    if (EDreamClient::IsLoggedIn())
+    if (!EDreamClient::IsLoggedIn())
     {
-        // Store the current email before signing out
-        m_previousLoginEmail = [emailTextField.stringValue copy];
+#ifndef SCREEN_SAVER
+        [self closeAndOpenWizard];
+#endif
+        return;
+    }
 
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = @"Sign out?";
+#ifdef SCREEN_SAVER
+    alert.informativeText = @"Open infinidream to sign in again.";
+#else
+    alert.informativeText = @"You'll need an account and a 6-digit code from your email to "
+                             "sign in again. The settings will close and the sign-in window "
+                             "will open.";
+#endif
+    [alert addButtonWithTitle:@"Sign Out"];
+    [alert addButtonWithTitle:@"Cancel"];
+    m_confirming = YES;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        self->m_confirming = NO;
+        if (response != NSAlertFirstButtonReturn)
+            return;
         [self runAuthRequest:^{
             EDreamClient::SignOut();
         } then:^{
-            self->m_sentCode = false;
-            self->digitCodeTextField.stringValue = @"";
-            self->m_justSignedOut = !EDreamClient::IsLoggedIn();
+            g_Log->Info("Signed out");
+#ifndef SCREEN_SAVER
+            [self closeAndOpenWizard];
+#else
             [self updateAuthUI];
+#endif
         }];
-    }
-    else
-    {
-        if (!m_sentCode) {
-            // Also trim the email address just in case here, AppKit is unpredictible
-             NSString *trimmedEmail = [emailTextField.stringValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
- 
-
-            // Save email
-            ESScreensaver_SetStringSetting("settings.generator.nickname",
-                                           trimmedEmail.UTF8String);
-            
-            // Make sure we save that locally
-            m_origNickname = trimmedEmail;
-            
-            // Update the text field with the trimmed value for consistency
-            emailTextField.stringValue = trimmedEmail;
-
-            // Ask for the code to be sent
-            m_justSignedOut = NO;
-            auto result = std::make_shared<EDreamClient::SendCodeResult>();
-            [self runAuthRequest:^{
-                *result = EDreamClient::SendCode();
-            } then:^{
-                if (result->success) {
-                    self->m_sentCode = true;
-                    [self updateAuthUI];
-                } else {
-                    self->m_sentCode = false;
-                    self->loginStatusImage.image = self->redImage;
-                    MagicLink_ShowSendFailureAlert(self.window, *result);
-                    // Back to the email field, enabled, for another try.
-                    [self updateAuthUI];
-                }
-            }];
-        } else {
-            if (digitCodeTextField.stringValue.length != 6) {
-                return;
-            }
-
-            // Try validating code
-            const std::string code = digitCodeTextField.stringValue.UTF8String;
-            auto validateResult = std::make_shared<EDreamClient::ValidateCodeResult>();
-            [self runAuthRequest:^{
-                *validateResult = EDreamClient::ValidateCodeDetailed(code);
-            } then:^{
-                if (validateResult->success) {
-                    // Login successful
-                    self->m_sentCode = false;
-                    self->m_loginWasSuccessful = true;
-
-                    // Check if the email has changed from the previous login. Email
-                    // addresses aren't case-sensitive (code review M12).
-                    if (self->m_previousLoginEmail &&
-                        [self->m_previousLoginEmail caseInsensitiveCompare:
-                                                        self->emailTextField.stringValue] !=
-                            NSOrderedSame) {
-                        [self showRestartMessageAndRelaunch];
-                    }
-
-                    EDreamClient::DidSignIn(); // Let client know we signed in
-
-                    [self updateAuthUI];
-                } else {
-                    // Code validation failed
-                    self->m_loginWasSuccessful = false;
-                    MagicLink_ShowValidateFailureAlert(self.window, *validateResult);
-                    [self updateAuthUI];
-                }
-            }];
-        }
-    }
+    }];
 }
+
+#ifndef SCREEN_SAVER
+// Closes the settings, then opens the wizard over the same window, as at startup when signed
+// out. On the next turn of the run loop, once the settings sheet has gone.
+- (void)closeAndOpenWizard
+{
+    g_Log->Info("Closing the settings to sign in");
+    [NSApp endSheet:self.window returnCode:m_loginWasSuccessful];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        ESShowFirstTimeSetup();
+    });
+}
+#endif
 
 - (IBAction)goToHelpPage:(id)__unused sender
 {
@@ -1185,45 +1247,6 @@ static NSString* StoredContentFolder()
 #endif
 }
 
-#pragma mark - NSTextFieldDelegate
-
-- (void)controlTextDidChange:(NSNotification *)notification
-{
-    if (notification.object == emailTextField) {
-        if (m_justSignedOut) {
-            m_justSignedOut = NO;
-            [self updateDefaultButton];
-        }
-        return;
-    }
-    if (notification.object != digitCodeTextField) {
-        return;
-    }
-
-    NSString *text = digitCodeTextField.stringValue;
-
-    // Remove non-digits
-    NSString *numbersOnly = [text stringByReplacingOccurrencesOfString:@"[^0-9]"
-                                                            withString:@""
-                                                               options:NSRegularExpressionSearch
-                                                                 range:NSMakeRange(0, text.length)];
-
-    // Limit to 6 digits
-    if (numbersOnly.length > 6) {
-        numbersOnly = [numbersOnly substringToIndex:6];
-    }
-
-    // Update field if changed
-    if (![text isEqualToString:numbersOnly]) {
-        digitCodeTextField.stringValue = numbersOnly;
-    }
-
-    // Only allow validating once a full 6-digit code is entered
-    if (m_sentCode && !EDreamClient::IsLoggedIn()) {
-        [signInButton setEnabled:(numbersOnly.length == 6)];
-    }
-}
-
 - (void)dealloc
 {
     if (m_escapeMonitor)
@@ -1232,28 +1255,6 @@ static NSString* StoredContentFolder()
         [NSNotificationCenter.defaultCenter removeObserver:m_textChangeObserver];
     [emailTextField setDelegate:nil];
     [digitCodeTextField setDelegate:nil];
-}
-
-- (void)showRestartMessageAndRelaunch
-{
-    NSAlert *alert = [[NSAlert alloc] init];
-    [alert setMessageText:@"Account Change Detected"];
-    [alert setInformativeText:@"infinidream will now exit. Please restart the application to take your new settings into account."];
-    [alert addButtonWithTitle:@"OK"];
-    
-    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse returnCode) {
-        if (returnCode == NSAlertFirstButtonReturn) {
-            // Defer exit to the next run loop so the sheet can fully dismiss (avoids hang).
-            dispatch_async(dispatch_get_main_queue(), ^{
-#ifndef SCREEN_SAVER
-                // The settings sheet is still open, so terminate: would refuse. Stop the
-                // engine's threads before exit() runs static destructors (#918).
-                [ESScreensaverView shutDownEngineBeforeExit];
-#endif
-                exit(0);
-            });
-        }
-    }];
 }
 
 @end

@@ -37,6 +37,10 @@
 #include "client.h"
 
 static sio::client s_SIOClient;
+// Set by SignOut(), cleared by the next ConnectRemoteControlSocket() (called after a
+// sign-in). While set, the socket must not come back: the sio client's own reconnect is
+// stopped, and a connection that opens anyway is closed and logged as a warning.
+static std::atomic<bool> s_SocketBlockedBySignOut(false);
 
 namespace json = boost::json;
 using namespace ContentDownloader;
@@ -445,7 +449,10 @@ void EDreamClient::SendGoodbyeAndDisconnect()
 {
     if (!s_SIOClient.opened())
     {
+        // Still close: a socket the server just dropped (as logout does) is waiting to
+        // reconnect, and close() is what cancels that.
         g_Log->Info("WebSocket not connected, skipping goodbye message");
+        s_SIOClient.sync_close();
         return;
     }
 
@@ -503,6 +510,12 @@ bool EDreamClient::IsWebSocketConnected()
 
 static void OnWebSocketConnected()
 {
+    if (s_SocketBlockedBySignOut.load())
+    {
+        g_Log->Warning("WebSocket connected while signed out, closing it");
+        s_SIOClient.close();  // Not sync_close(): this runs on the sio strand.
+        return;
+    }
     g_Log->Info("WebSocket connected successfully.");
 
     // Bind callbacks only after connection is established
@@ -528,8 +541,15 @@ static void OnWebSocketFail()
 
 static void OnWebSocketReconnecting()
 {
-    g_Log->Info("WebSocket reconnecting...");
     EDreamClient::UnbindWebSocketCallbacks();
+    if (s_SocketBlockedBySignOut.load())
+    {
+        // close() stops retries at once, so the reconnect being scheduled never runs.
+        g_Log->Warning("WebSocket tried to reconnect while signed out, stopped it");
+        s_SIOClient.close();  // Not sync_close(): this runs on the sio strand.
+        return;
+    }
+    g_Log->Info("WebSocket reconnecting...");
 }
 
 static void OnWebSocketReconnect(unsigned _num, unsigned _delay)
@@ -688,22 +708,11 @@ void EDreamClient::DeinitializeClient()
         io_context->stop();
     }
 
-    // Send goodbye message
-    SendGoodbye();
-
-    // WARNING, enabling this causes socket.io to crash. There's a workaround but
-    // it's messy, see here
-    // https://github.com/socketio/socket.io-client-cpp/issues/404
-    // IF we fix this, we can reenable connection closing and enable account switwching
-    // Close the WebSocket connection
-    //s_SIOClient.close();
-  
-    /*
-    s_SIOClient.set_open_listener(nullptr);
-    s_SIOClient.set_close_listener(nullptr);
-    s_SIOClient.set_fail_listener(nullptr);
-    s_SIOClient.set_reconnecting_listener(nullptr);
-    s_SIOClient.set_reconnect_listener(nullptr);*/
+    // Say goodbye and close the socket, as quitting does. Sign-out comes here: an open socket
+    // would stay signed in as the old account, and the next sign-in would reuse it
+    // (ConnectRemoteControlSocket skips connecting while one is open). Our own Socket.IO
+    // client (sio/) can close and connect again; the upstream one this used to be crashed.
+    SendGoodbyeAndDisconnect();
 }
 
 // Appends the appropriate auth header to a request.
@@ -1211,6 +1220,10 @@ void EDreamClient::DidSignIn()
     s_SIOClient.clear_con_listeners();
     SetWebSocketListeners();
 
+    if (s_SIOClient.opened())
+        g_Log->Warning("Sign-in: reusing a websocket opened before sign-in");
+    else
+        g_Log->Info("Sign-in: opening a new websocket connection");
     EDreamClient::ConnectRemoteControlSocket();
 
     if (needLateOnlineBootstrap)
@@ -1233,6 +1246,15 @@ void EDreamClient::SignOut()
             return;
         }
     }  // Release lock before network operations
+
+    // Say goodbye and close the socket before logging out: logout makes the server drop
+    // it, after which the goodbye can't be sent and the client would reconnect.
+    s_SocketBlockedBySignOut.store(true);
+    SendGoodbyeAndDisconnect();
+    if (s_SIOClient.opened())
+        g_Log->Warning("Sign out: websocket still open after closing it");
+    else
+        g_Log->Info("Sign out: websocket closed, reconnects blocked until sign-in");
 
     Network::spCFileDownloader spDownload = std::make_shared<Network::CFileDownloader>("Sign out Sealed Session");
     spDownload->SetTimeouts(Network::kQuickTimeouts);
@@ -1289,6 +1311,17 @@ bool EDreamClient::IsAuthRetryPending()
 bool EDreamClient::HasCompletedInitialAuth()
 {
     return fInitialAuthComplete.load();
+}
+
+// Both the settings and the test environment (see StoredSealedSession and CurrentApiKey), so
+// it doesn't depend on the server config being set up yet.
+bool EDreamClient::HasSavedSignIn()
+{
+    for (const char* name : {"INFINIDREAM_TEST_SESSION", "INFINIDREAM_API_KEY"})
+        if (const char* value = getenv(name); value && *value)
+            return true;
+    return !g_Settings()->Get("settings.content.sealed_session", std::string("")).empty() ||
+           !g_Settings()->Get("settings.content.api_key", std::string("")).empty();
 }
 
 // MARK: - Auth v2
@@ -3091,6 +3124,8 @@ void EDreamClient::ConnectRemoteControlSocket()
     std::lock_guard<std::mutex> lock(fWebSocketMutex);
     
     g_Log->Info("Performing remote control connect.");
+    // Only called once signed in, so a sign-out's block ends here.
+    s_SocketBlockedBySignOut.store(false);
 
     // io_context is created lazily (EnsureIOContext) and never in busy /
     // multiple-instances mode. Callers create it first today; don't crash if

@@ -141,6 +141,9 @@ private:
     static bool IsLoggedIn();
     static bool IsAuthRetryPending();  // true while transient auth failure retry loop is running; do not show "log in" UI
     static bool HasCompletedInitialAuth();  // true once first auth refresh attempt has completed (success or failure)
+    // A session or API key is saved, so startup signs in without the wizard. Usable before
+    // auth starts, e.g. to keep the player hidden behind the wizard.
+    static bool HasSavedSignIn();
     static bool Authenticate();
     static void SignOut();
     static void DidSignIn();
