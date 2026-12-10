@@ -184,9 +184,11 @@ public:
     // Replacing the list with the server's: beginEvictedSync() before asking for it, then
     // replaceEvictedUUIDs() with the answer, which keeps any dislike added in between (the
     // server's list may predate it), or endEvictedSync() if the request failed.
-    void beginEvictedSync();
-    void replaceEvictedUUIDs(const std::vector<std::string>& uuids);
-    void endEvictedSync();
+    // beginEvictedSync() returns a token: clearEvictedUUIDs() (sign-out) voids it, so a
+    // list fetched for the account signed out is dropped, not saved (#1076).
+    uint64_t beginEvictedSync();
+    bool replaceEvictedUUIDs(const std::vector<std::string>& uuids, uint64_t token);
+    void endEvictedSync(uint64_t token);
     
     // Save and load evicted UUIDs
     void saveEvictedUUIDsToJson() const;
@@ -228,6 +230,7 @@ private:
     std::vector<std::string> m_evictedUUIDs;
     std::vector<std::string> m_evictedAddedDuringSync;
     bool m_evictedSyncActive = false;
+    uint64_t m_evictedSyncToken = 0;  // Changed by beginEvictedSync() and clearEvictedUUIDs().
     mutable std::mutex m_evictedMutex;  // Guards the three above and evicted_uuids.json.
     void saveEvictedUUIDsLocked() const;
 

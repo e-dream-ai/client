@@ -616,6 +616,9 @@ void CPlayer::BootstrapLoggedInPlaylist()
 
     if (shouldAbort())
         return;
+    // The account this loads: one signed out meanwhile mustn't have its playlist queued
+    // over the cache's, or over the next account's (#1076).
+    const uint64_t generation = EDreamClient::AccountGeneration();
 
     if (!EDreamClient::fIsWebSocketConnected.load()) {
         g_Log->Info("Player bootstrap logged-in: connecting websocket");
@@ -634,9 +637,13 @@ void CPlayer::BootstrapLoggedInPlaylist()
 
     if (shouldAbort())
         return;
-    // Hello found the session dead and signed out, which queued the cache's playlist.
-    if (!EDreamClient::IsLoggedIn())
+    // Hello found the session dead and signed out, which queued the cache's playlist; or
+    // the account signed out while Hello waited, maybe with another signed in since.
+    if (!EDreamClient::IsLoggedIn() || EDreamClient::AccountGeneration() != generation)
+    {
+        g_Log->Info("Player bootstrap logged-in: signed out meanwhile, not loading the playlist");
         return;
+    }
     if (serverPlaylistId != clientPlaylistId) {
         g_Settings()->Set("settings.content.current_playlist_uuid", serverPlaylistId);
         lastPlayedUUID = "";
@@ -702,9 +709,22 @@ void CPlayer::ReloadPlaylistInBackground(std::string reason)
         if (m_shutdownFlag.load() || g_NetworkManager->IsAborted() || !m_playlistManager)
             return;
         g_Log->Info("Reloading the playlist: %s", reason.c_str());
+        // Before refiltering, which moves the playlist's current dream to one it keeps.
+        const std::string playing = m_playlistManager->getCurrentDreamUUID();
         if (!m_playlistManager->refilterPlaylist())
+        {
             g_Log->Warning("Reloading the playlist (%s) failed; it changes at the next playlist",
                            reason.c_str());
+            return;
+        }
+        // The dream playing may be one the account can no longer see (NSFW turned off, or
+        // signed out): the refiltered playlist keeps it to the end, so move on now.
+        if (m_playlistManager->isDreamHidden(playing))
+        {
+            g_Log->Info("Reloading the playlist (%s): the current dream is hidden now; next",
+                        reason.c_str());
+            g_Client()->EnqueueCommand(CElectricSheep::eClientCommand::CLIENT_COMMAND_NEXT);
+        }
     }));
 }
 

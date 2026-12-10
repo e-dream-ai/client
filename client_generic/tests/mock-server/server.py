@@ -44,6 +44,9 @@ be refreshed once, at /api/v2/auth/refresh, which ends it and returns the next o
 request with an ended or unknown session gets a 401 that clears the cookie.
 --refresh-delay makes each refresh take that long, so that requests on other threads are
 refused meanwhile.
+--extra-session NAME also accepts the session NAME, as for a second account.
+GET /api/v2/auth/logout is logged as "logout" and answered, without ending the session, so a
+request held across a sign-out is answered as before it.
 - POST /control/expire-sessions ends every session, as when the access token runs out. They can
   still be refreshed.
 - POST /control/rotate-session ends the session of the next API request and sends its
@@ -366,6 +369,13 @@ class MockServer:
         await asyncio.sleep(self.refresh_delay)
         return ok({"sealedSession": replacement})
 
+    async def logout(self, request):
+        """GET /api/v2/auth/logout, as the client sends it. The real server ends the session; this one only logs it,
+        so that a request it held across the sign-out (--stall) is still answered as it would
+        have been before: the reply the client must not apply (hello_test.py signout)."""
+        self.log("logout", session=request.cookies.get(SESSION_COOKIE))
+        return ok({})
+
     async def control_expire_sessions(self, request):
         for state in self.sessions.values():
             state["ended"] = True
@@ -624,6 +634,7 @@ class MockServer:
             web.post("/control/stall", self.control_stall),
             web.post("/control/account", self.control_account),
             web.post("/api/v2/auth/refresh", self.refresh),
+            web.get("/api/v2/auth/logout", self.logout),
             web.post("/control/expire-sessions", self.control_expire_sessions),
             web.post("/control/rotate-session", self.control_rotate_session),
             web.post("/control/clear-cookie", self.control_clear_cookie),
@@ -665,6 +676,9 @@ def main():
                         "full of printf directives; repeatable")
     parser.add_argument("--unknown-playlist", action="store_true",
                         help=f"also serve {UNKNOWN_PLAYLIST}, whose dreams have no records")
+    parser.add_argument("--extra-session", action="append", default=[], metavar="NAME",
+                        help="with --sessions, also accept the session NAME, as for a second "
+                             "account to sign in with (INFINIDREAM_TEST_SIGN_IN_AFTER_SIGN_OUT)")
     parser.add_argument("--sessions", action="store_true",
                         help=f"check logins: the client starts with the session {FIRST_SESSION}")
     parser.add_argument("--refresh-unavailable", type=int, default=0, metavar="N",
@@ -707,6 +721,9 @@ def main():
                             args.sessions, args.refresh_delay, args.malformed,
                             dict(link.split("=", 1) for link in args.hostile_link),
                             args.refresh_unavailable, args.legacy_hello, args.account_nsfw)
+        if server.sessions is not None:
+            for name in args.extra_session:
+                server.sessions[name] = {"ended": False, "refreshed": False}
         web.run_app(server.app(), host="127.0.0.1", port=args.port, print=None)
 
 

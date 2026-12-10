@@ -1048,17 +1048,25 @@ void CacheManager::clearEvictedUUIDs() {
     std::lock_guard lock(m_evictedMutex);
     m_evictedUUIDs.clear();
     m_evictedAddedDuringSync.clear();
+    // A sync under way was for the account being forgotten: its list mustn't come back.
+    m_evictedSyncActive = false;
+    ++m_evictedSyncToken;
     saveEvictedUUIDsLocked();
 }
 
-void CacheManager::beginEvictedSync() {
+uint64_t CacheManager::beginEvictedSync() {
     std::lock_guard lock(m_evictedMutex);
     m_evictedSyncActive = true;
     m_evictedAddedDuringSync.clear();
+    return ++m_evictedSyncToken;
 }
 
-void CacheManager::replaceEvictedUUIDs(const std::vector<std::string>& uuids) {
+bool CacheManager::replaceEvictedUUIDs(const std::vector<std::string>& uuids, uint64_t token) {
     std::lock_guard lock(m_evictedMutex);
+    if (token != m_evictedSyncToken) {
+        g_Log->Info("Dislike sync: the list was cleared while it was fetched; not saved");
+        return false;
+    }
     std::vector<std::string> merged;
     std::unordered_set<std::string> seen;
     const std::vector<std::string>* lists[] = {&uuids, &m_evictedAddedDuringSync};
@@ -1070,10 +1078,13 @@ void CacheManager::replaceEvictedUUIDs(const std::vector<std::string>& uuids) {
     m_evictedAddedDuringSync.clear();
     m_evictedSyncActive = false;
     saveEvictedUUIDsLocked();
+    return true;
 }
 
-void CacheManager::endEvictedSync() {
+void CacheManager::endEvictedSync(uint64_t token) {
     std::lock_guard lock(m_evictedMutex);
+    if (token != m_evictedSyncToken)
+        return;
     m_evictedAddedDuringSync.clear();
     m_evictedSyncActive = false;
 }

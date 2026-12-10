@@ -265,6 +265,10 @@ bool PlaylistManager::NsfwAllowed() {
     return g_Settings()->Get("settings.content.nsfw_allowed", false);
 }
 
+bool PlaylistManager::isDreamHidden(const std::string& uuid) const {
+    return !uuid.empty() && !isDreamShowable(uuid, NsfwAllowed());
+}
+
 bool PlaylistManager::isDreamShowable(const std::string& uuid, bool nsfwAllowed) const {
     if (nsfwAllowed)
         return true;

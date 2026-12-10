@@ -15,10 +15,23 @@ Two cases, each a fresh client with the hourly refresh shortened to a few second
 - `legacy`: the server answers the POST with 404, as a backend from before it. Launch must
   fall back to the GET without taking the 404 for a rejected session (no session refresh), and
   the refresh to /client/quota.
+  Then it plays the NSFW dream and turns NSFW off: the refresh must move on to another dream at
+  once.
+- `lost`: launches with a session the server doesn't know, and an account's state saved: NSFW
+  allowed, a dislike and its time, a playlist. The session is dropped at launch, which signs
+  out, so that state must go too, as at sign-out (#1076).
+- `switch`: account A (NSFW allowed, one dislike) signs out, and account B (no NSFW, another
+  dislike) signs in in place, with the test-only INFINIDREAM_TEST_SIGN_IN_AFTER_SIGN_OUT until
+  tests can drive the wizard. B must get its own NSFW setting, dislikes and playlist, with its
+  own session on the requests and the socket.
+- `signout`: signs out (the test-only `sign_out` event) while a refresh is held by the server,
+  after the account changed to allow NSFW and dislike a dream. The reply comes after the sign-out
+  forgot the account, and must be dropped: NSFW stays off, the dislike list stays empty, the
+  NSFW dream doesn't play, and no more refreshes go out (#1076).
 
-    venv/bin/python hello_test.py --app .../LinuxBuild/build/infinidream [--case post|legacy]
+    venv/bin/python hello_test.py --app .../LinuxBuild/build/infinidream [--case post|legacy|lost|signout|switch]
 
-About a minute and a half for both.
+About three and a half minutes for all five.
 """
 import argparse
 import json
@@ -27,12 +40,15 @@ import shutil
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 import harness as h
+import server
 
 REFRESH_SECONDS = 8
 STARTED = re.compile(r"starting playback(?: anyway)? for (\S+)")
 DISLIKES = "/api/v1/client/user/dislikes"
+HELLO = "/api/v1/client/hello"
 
 
 def evicted(run):
@@ -63,6 +79,22 @@ def wait_for_refresh(run, after, what):
 
 def account(run, **fields):
     return run._control("/control/account", fields)
+
+
+def wait_for_dream(run, description, accept, timeout=30):
+    """Waits for a heartbeat after now whose current dream passes accept(uuid)."""
+    sent = time.time()
+    def arrived():
+        run.require_alive()
+        beats = run.heartbeats()
+        beat = beats[-1] if beats else None
+        return bool(beat and beat["time"] > sent and beat.get("current", "-") != "-"
+                    and accept(beat["current"]))
+    h.wait_for(description, arrived, timeout)
+
+
+def saved_settings(run):
+    return json.loads((run.data / "settings.json").read_text()).get("settings", {})
 
 
 def post_case(args, dreams):
@@ -113,6 +145,16 @@ def post_case(args, dreams):
                 f"{dislike_fetches(run)} fetches")
         h.check("The local list is empty", evicted(run) == [], str(evicted(run)))
 
+        # NSFW turned off while the NSFW dream plays: it moves on at once, not at its end.
+        run.send("play_dream", uuid=nsfw)
+        wait_for_dream(run, "the NSFW dream to play", lambda u: u == nsfw)
+        turned_off = time.time()
+        account(run, nsfw=False)
+        wait_for_refresh(run, turned_off, "refreshes after NSFW was turned off")
+        h.check("The refresh recorded NSFW not allowed", "NSFW setting changed: not allowed" in log())
+        h.check("and moved on from the NSFW dream", "the current dream is hidden now; next" in log())
+        wait_for_dream(run, "another dream to play", lambda u: u != nsfw)
+
         h.check("Every refresh was a POST", all(e["method"] == "POST" for e in refreshes(run)),
                 f"{len(refreshes(run))} refreshes")
         quota = [e for e in run.events("http") if e["path"].startswith("/api/v1/client/quota")]
@@ -159,7 +201,194 @@ def legacy_case(args, dreams):
     return work
 
 
-CASES = {"post": post_case, "legacy": legacy_case}
+def signout_case(args, dreams):
+    uuids = list(dreams)
+    nsfw = uuids[1]
+    disliked = uuids[0]
+    work = tempfile.mkdtemp(prefix="infinidream-hello-signout-")
+    print(f"Run folder: {work}; NSFW dream {nsfw[:8]}", flush=True)
+    before = h.snapshot_real_installs()
+    run = h.Run(work, args.app, args.media_dir, screenshots=False, session=server.FIRST_SESSION,
+                server_args=("--sessions", "--nsfw-dream", nsfw),
+                client_env={"INFINIDREAM_TEST_HELLO_REFRESH_SECONDS": str(REFRESH_SECONDS)})
+    try:
+        run.start()
+        run.wait_until_playing()
+        log = run.log_text
+        h.wait_for("a first dislike sync", lambda: run.require_alive() or dislike_fetches(run) >= 1, 30)
+
+        # The account changes on the website, and the next refresh is held.
+        account(run, dislikes=[disliked], nsfw=True)
+        run.stall(HELLO)
+        held = lambda: [e for e in run.events("stall") if e["path"].startswith(HELLO)]
+        h.wait_for("a refresh to be held", lambda: run.require_alive() or held(), REFRESH_SECONDS * 2 + 10)
+
+        run.send("sign_out")
+        h.wait_for("the sign-out to forget the account",
+                   lambda: run.require_alive() or "Forgetting the account" in log(), 30)
+        fetches = dislike_fetches(run)
+
+        # Now the held refresh is answered, with NSFW allowed and a new dislike.
+        run.control("release")
+        h.wait_for("the held refresh to be answered",
+                   lambda: run.require_alive() or run.events("stall_end"), 10)
+        # Long enough to deal with the reply (and fetch the dislikes, were it applied), and for
+        # another refresh, which mustn't come.
+        time.sleep(REFRESH_SECONDS + 2)
+        run.require_alive()
+
+        h.check("The reply after the sign-out was dropped",
+                "Hello: signed out while waiting for the reply; dropped" in log())
+        h.check("NSFW wasn't recorded as allowed", "NSFW setting changed: allowed" not in log())
+        content = saved_settings(run).get("content", {})
+        h.check("The saved NSFW setting is off", content.get("nsfw_allowed") in (False, "false", None),
+                str(content.get("nsfw_allowed")))
+        h.check("The dislike time wasn't saved", not content.get("dislikes_updated_at"),
+                str(content.get("dislikes_updated_at")))
+        h.check("The dislikes weren't fetched after the sign-out", dislike_fetches(run) == fetches,
+                f"{dislike_fetches(run) - fetches} more")
+        h.check("The local dislike list is empty", not evicted(run), str(evicted(run)))
+        # The server logs the held refresh as it answers it, at the release: count after that.
+        answered = run.events("stall_end")[0]["t"]
+        later = [e for e in refreshes(run) if e["t"] > answered + 0.5]
+        h.check("No refresh was sent after the sign-out", not later, f"{len(later)} refreshes")
+        h.check("The NSFW dream never played", nsfw not in [m[1] for m in STARTED.finditer(log())])
+        h.check("It played the cache after signing out",
+                "Initializing offline playlist on the player thread" in log())
+    except h.Failed as failure:
+        h.check("Scenario", False, str(failure))
+    finally:
+        run.stop()
+    if run.client:
+        h.verify_process(run, signed_out=True)
+        h.verify_server(run, before)
+    return work
+
+
+def lost_case(args, dreams):
+    uuids = list(dreams)
+    nsfw = uuids[1]
+    disliked = uuids[0]
+    work = tempfile.mkdtemp(prefix="infinidream-hello-lost-")
+    print(f"Run folder: {work}; NSFW dream {nsfw[:8]}", flush=True)
+    before = h.snapshot_real_installs()
+    # The account's dislike list, as the content folder keeps it.
+    seed = Path(work) / "seed-content"
+    seed.mkdir()
+    (seed / "evicted_uuids.json").write_text(json.dumps({"evictedUUIDs": [disliked]}))
+    run = h.Run(work, args.app, args.media_dir, screenshots=False, session="mock-session-99",
+                seed_content=seed,
+                server_args=("--sessions", "--nsfw-dream", nsfw),
+                content_settings={"nsfw_allowed": True, "dislikes_updated_at": "2026-01-01T00:00:00Z",
+                                  "current_playlist_uuid": "4f1c2b9e-0000-4000-8000-000000000000"})
+    try:
+        run.start()
+        log = run.log_text
+        # Signed out with nothing cached, it has nothing to play: wait for the forgetting.
+        h.wait_for("the session to be dropped",
+                   lambda: run.require_alive() or "Forgetting the account" in log(), 60)
+        h.check("The session was dropped at launch", "Session lost (rejected at launch)" in log())
+        saved = saved_settings(run).get("content", {})
+        h.check("The saved NSFW setting is off", saved.get("nsfw_allowed") in (False, "false"),
+                str(saved.get("nsfw_allowed")))
+        h.check("The dislike time is cleared", not saved.get("dislikes_updated_at"),
+                str(saved.get("dislikes_updated_at")))
+        h.check("The playlist is cleared", not saved.get("current_playlist_uuid"),
+                str(saved.get("current_playlist_uuid")))
+        h.check("The local dislike list is empty", not evicted(run), str(evicted(run)))
+        time.sleep(5)
+        run.require_alive()
+    except h.Failed as failure:
+        h.check("Scenario", False, str(failure))
+    finally:
+        run.stop()
+    if run.client:
+        h.verify_process(run, signed_out=True)
+        # Not verify_server: signed out from the start, the client opens no socket, and its
+        # requests after the session is dropped carry the test's API key.
+        sent = json.dumps(run.events("http"))
+        h.check("Stored login was never sent",
+                h.STORED_SESSION not in sent and h.STORED_KEY not in sent)
+        changed = [k for k, v in h.snapshot_real_installs().items() if before.get(k) != v]
+        h.check("Real installs were not changed", not changed, ", ".join(changed))
+    return work
+
+
+SECOND_SESSION = "mock-session-100"  # Account B's, accepted by --extra-session.
+
+
+def switch_case(args, dreams):
+    uuids = list(dreams)
+    nsfw = uuids[1]
+    disliked_a, disliked_b = uuids[0], uuids[2]
+    work = tempfile.mkdtemp(prefix="infinidream-hello-switch-")
+    print(f"Run folder: {work}; NSFW dream {nsfw[:8]}", flush=True)
+    before = h.snapshot_real_installs()
+    run = h.Run(work, args.app, args.media_dir, screenshots=False, session=server.FIRST_SESSION,
+                server_args=("--sessions", "--account-nsfw", "--nsfw-dream", nsfw,
+                             "--extra-session", SECOND_SESSION),
+                client_env={"INFINIDREAM_TEST_HELLO_REFRESH_SECONDS": str(REFRESH_SECONDS),
+                            "INFINIDREAM_TEST_SIGN_IN_AFTER_SIGN_OUT": SECOND_SESSION})
+    try:
+        run.start()
+        run.wait_until_playing()
+        log = run.log_text
+
+        # Account A allows NSFW and dislikes one dream.
+        changed = time.time()
+        account(run, dislikes=[disliked_a])
+        wait_for_refresh(run, changed, "account A's dislike to sync")
+        h.check("Account A: NSFW allowed", saved_settings(run)["content"].get("nsfw_allowed") in (True, "true"))
+        h.check("Account A: its dislike is in the local list", evicted(run) == [disliked_a], str(evicted(run)))
+
+        # Sign out; account B, which doesn't allow NSFW and dislikes another dream, signs in.
+        run.send("sign_out")
+        h.wait_for("the sign-out to forget account A",
+                   lambda: run.require_alive() or "Forgetting the account" in log(), 30)
+        # Account A sends nothing after its sign-out: what comes later is account B's.
+        b_starts = time.time()
+        account(run, nsfw=False, dislikes=[disliked_b])
+        h.wait_for("account B to sign in",
+                   lambda: run.require_alive() or "Test run: signing in with" in log(), 20)
+        h.wait_for("account B's playlist to load",
+                   lambda: run.require_alive() or "Initializing online playlist"
+                   in log().split("Test run: signing in with")[-1], 30)
+        h.wait_for("account B's dislikes to sync", lambda: run.require_alive() or
+                   any(e["path"] == DISLIKES and e["t"] > b_starts for e in run.events("http")), 20)
+        time.sleep(2)
+
+        after = log().split("Test run: signing in with")[-1]
+        content = saved_settings(run).get("content", {})
+        h.check("Account B: NSFW not allowed", content.get("nsfw_allowed") in (False, "false"),
+                str(content.get("nsfw_allowed")))
+        h.check("Account B: only its dislike is in the local list", evicted(run) == [disliked_b],
+                str(evicted(run)))
+        h.check("Account B: its dislike time was saved", bool(content.get("dislikes_updated_at")))
+        h.check("Account B's playlist leaves the NSFW dream out", "left out 1 NSFW dreams" in after)
+        hellos = [e for e in run.events("http") if e["path"] == HELLO and e["t"] > b_starts]
+        h.check("Account B's Hello used its session",
+                bool(hellos) and all(e["cookie"] == f"wos-session={SECOND_SESSION}" for e in hellos),
+                f"{len(hellos)} Hellos")
+        opens = run.events("ws_open")
+        h.check("The socket reconnected with account B's session",
+                len(opens) >= 2 and SECOND_SESSION in (opens[-1].get("cookie") or ""),
+                f"{len(opens)} connections")
+        h.check("The NSFW dream didn't play for account B",
+                nsfw not in [m[1] for m in STARTED.finditer(after)])
+        wait_for_refresh(run, time.time(), "account B's refreshes")
+        h.check("Account B's refreshes come", True)
+    except h.Failed as failure:
+        h.check("Scenario", False, str(failure))
+    finally:
+        run.stop()
+    if run.client:
+        h.verify_process(run)
+        h.verify_server(run, before)
+    return work
+
+
+CASES = {"post": post_case, "legacy": legacy_case, "lost": lost_case, "signout": signout_case,
+         "switch": switch_case}
 
 
 def main():

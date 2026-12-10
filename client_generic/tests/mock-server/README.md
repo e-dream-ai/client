@@ -52,9 +52,18 @@ Windows (see "On Windows").
   (`INFINIDREAM_TEST_HELLO_REFRESH_SECONDS`). `post`: launch sends `{"reason": "start"}`, an
   NSFW dream is left out for an account that doesn't allow it, the dislikes are fetched only
   when `dislikesUpdatedAt` changes, a refresh records a dislike and the NSFW setting made on
-  the "website" (`/control/account`), and an emptied list clears the local one. `legacy`:
-  against `--legacy-hello`, launch falls back to the GET without a session refresh, and the
-  refresh to `/client/quota`. About a minute and a half.
+  the "website" (`/control/account`), an emptied list clears the local one, and turning NSFW
+  off while an NSFW dream plays moves on to the next. `legacy`: against `--legacy-hello`,
+  launch falls back to the GET without a session refresh, and the refresh to `/client/quota`.
+  `lost`: a session the server doesn't know at launch signs out and forgets the saved
+  account (NSFW, dislikes, playlist). `signout`: the test-only `sign_out` command (honored,
+  like `quit`, only when `INFINIDREAM_DATA_DIR` is set) signs out while the server holds a
+  refresh; its reply, which allows NSFW and adds a dislike, must be dropped. `switch`: account
+  A signs out and account B signs in in place (the test-only
+  `INFINIDREAM_TEST_SIGN_IN_AFTER_SIGN_OUT` names B's session, accepted by the server's
+  `--extra-session`); B must get its own NSFW setting, dislikes, playlist and session. Both
+  shortcuts go once tests drive the real settings and wizard (#1090). About three and a half
+  minutes.
 - `timeout_test.py` has the server hold a download link request, then a playlist request,
   without answering, and checks the client gives up after 20 s and 60 s (the limits in
   `Networking.h`), doesn't ask again at once, keeps playing, and that the request works once
@@ -329,6 +338,8 @@ Every test ends with these checks:
   the same path as Cmd-Q and which the client honors only when `INFINIDREAM_DATA_DIR` is set.
   If the client doesn't exit within 15 s, the harness samples its stacks, then sends SIGTERM.
   After a clean quit, no partial (`.tmp`) downloads may be left (on Windows and Linux, only noted; #800).
+  A test that signs out passes `verify_process(run, signed_out=True)`: signing out closes the
+  socket, so the client can't be asked to quit, and must instead obey the SIGTERM.
 - **No crash report.** macOS crash reports for the client's process are copied into the run
   folder and summarized. On master the client catches SIGSEGV and calls `exit(0)` (#769), so
   a report often shows a second crash during that exit; the summary then also shows the

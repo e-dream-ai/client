@@ -891,14 +891,19 @@ def check_performance(run):
         print(f"Performance: {', '.join(parts)}, over {len(beats)} heartbeats", flush=True)
 
 
-def verify_process(run):
-    """Crash and hang verdicts. Call after run.stop()."""
+def verify_process(run, signed_out=False):
+    """Crash and hang verdicts. Call after run.stop(). signed_out: the client signed out, which
+    closes its socket until the next sign-in, so it can't be asked to quit; SIGTERM ends it."""
     if not run.client:
         return
     code = run.exit_code
     check("Client kept running until the test stopped it", run.died_during_run is None,
           describe_exit(run.died_during_run) if run.died_during_run is not None else "")
-    if run.died_during_run is None:
+    if run.died_during_run is None and signed_out:
+        check("Signed out, so stopped with SIGTERM, which it obeyed",
+              code == -signal.SIGTERM and not run.ignored_sigterm,
+              describe_exit(code) + (" after ignoring SIGTERM" if run.ignored_sigterm else ""))
+    elif run.died_during_run is None:
         check("Client quit cleanly when asked", bool(run.quit_cleanly),
               describe_exit(code) if run.quit_cleanly else
               # A sanitizer report at exit (e.g. LeakSanitizer's leaks) makes the status 1.

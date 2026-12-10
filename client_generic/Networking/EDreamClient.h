@@ -30,7 +30,9 @@ class EDreamClient
         int retryAfterSeconds = -1;
     };
 
-    enum class HelloFailureReason { None, InvalidSession, TransientFailure };
+    // SignedOut: the account signed out (or another signed in) while Hello was waiting
+    // for its reply, which was dropped. Not a failure of the session: nothing to retry.
+    enum class HelloFailureReason { None, InvalidSession, TransientFailure, SignedOut };
     struct HelloResult {
         bool success;
         HelloFailureReason reason;
@@ -55,6 +57,9 @@ class EDreamClient
 
   private:
     static std::atomic<bool> fIsLoggedIn;
+    static std::atomic<uint64_t> fAccountGeneration;
+    // Held while forgetting the account and while applying a reply to it (#1076).
+    static std::mutex fAccountMutex;
     static std::atomic<bool> fAuthRetryAbort;
     static std::atomic<bool> fAuthRetryPending;
     static std::atomic<bool> fInitialAuthComplete;  // true once first auth refresh attempt has finished
@@ -160,7 +165,16 @@ private:
     // NSFW setting, resume point, quota and any leftover credentials. Videos, cached
     // playlists and dream records stay.
     static void ForgetAccount();
+    // ForgetAccount() for a session found dead (rejected at launch or by the auth retry),
+    // which signs out without SignOut(); refilters the playlist the player has.
+    static void ForgetAccountAfterLostSession(const char* why);
+    // Changes at sign-out and whenever the account is forgotten. A reply to a request made
+    // under an older value belongs to an account no longer signed in, and is dropped:
+    // record it before the request, and check it with AccountMutex() held while applying.
+    static uint64_t AccountGeneration() { return fAccountGeneration.load(); }
+    static std::mutex& AccountMutex() { return fAccountMutex; }
     static void DidSignIn();
+    static void TestSignInAfterSignOut();
     // Auth v2
     static SendCodeResult SendCode();
     static ValidateCodeResult ValidateCodeDetailed(const std::string& code);
