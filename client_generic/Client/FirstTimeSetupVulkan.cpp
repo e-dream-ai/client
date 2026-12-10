@@ -3,6 +3,7 @@
 #include "FirstTimeSetupVulkan.h"
 #include "ServerConfig.h"
 #include "EDreamClient.h"
+#include "SignInMessages.h"
 #include "PlatformUtils.h"
 #include "PlatformUtils_Internal.h"
 #include "Player.h"
@@ -266,43 +267,6 @@ static void StripNonDigits(char* buf, size_t bufSize)
     if (w > 6) buf[6] = '\0';
 }
 
-struct AuthDialogContent { const char* title; std::string message; };
-
-static AuthDialogContent BuildSendCodeFailureDialog(const EDreamClient::SendCodeResult& r)
-{
-    if (r.httpCode >= 400 && r.httpCode < 500)
-    {
-        std::string msg = "We couldn't send a verification email. Make sure your email address is correct, then try Send code again.";
-        if (!r.message.empty()) msg += "\n\n" + r.message;
-        return {"Unable to send code", msg};
-    }
-    if (r.httpCode >= 500)
-    {
-        std::string msg = "Try again later.";
-        if (!r.message.empty()) msg += " " + r.message;
-        return {"Server Error", msg};
-    }
-    return {"Authentication Error",
-            r.message.empty() ? "Failed to send verification code." : r.message};
-}
-
-// Messages short enough for the one line under the code field: there is no alert on Linux
-// to carry more, and the server's own text can be any length.
-static AuthDialogContent BuildValidateFailureDialog(const EDreamClient::ValidateCodeResult& r)
-{
-    if (r.httpCode >= 400 && r.httpCode < 500)
-        return {"Invalid Code", "Invalid code. Check for typos, or start over for a new one."};
-    if (r.httpCode >= 500)
-        return {"Server Error", "Server error. Try again later."};
-    return {"Authentication Error", "Can't reach the server. Try again shortly."};
-}
-
-// Inline error inside the wizard (no separate modal on Linux — just update g_errBuf).
-static void ShowAuthWarning(const AuthDialogContent& content)
-{
-    std::snprintf(g_errBuf, sizeof g_errBuf, "%s", content.message.c_str());
-}
-
 // --- Font loading ------------------------------------------------------------
 
 static void LoadWizardFonts()
@@ -460,8 +424,11 @@ static void PollWorkerResults()
         }
         else
         {
-            const AuthDialogContent dlg = BuildSendCodeFailureDialog(g_sendResult);
-            ShowAuthWarning(dlg);
+            // One line under the field, with the advice (#1081). The field takes the
+            // focus back.
+            const std::string line = SignInMessages::SendFailureLine(g_sendResult);
+            std::snprintf(g_errBuf, sizeof g_errBuf, "%s", line.c_str());
+            g_focusedStep = -1;
         }
     }
 
@@ -482,8 +449,9 @@ static void PollWorkerResults()
         }
         else
         {
-            const AuthDialogContent dlg = BuildValidateFailureDialog(g_validateResult);
-            ShowAuthWarning(dlg);
+            // One line under the field, with the advice (#1081).
+            const std::string line = SignInMessages::ValidateFailureLine(g_validateResult);
+            std::snprintf(g_errBuf, sizeof g_errBuf, "%s", line.c_str());
             // The digits stay, to be corrected or deleted, and the field takes the focus
             // back (Return gave it up).
             g_focusedStep = -1;
