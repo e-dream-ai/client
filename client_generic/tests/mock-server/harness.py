@@ -899,7 +899,11 @@ def verify_process(run, signed_out=False):
     code = run.exit_code
     check("Client kept running until the test stopped it", run.died_during_run is None,
           describe_exit(run.died_during_run) if run.died_during_run is not None else "")
-    if run.died_during_run is None and signed_out:
+    if run.died_during_run is None and signed_out and sys.platform == "win32":
+        # Windows has no signals: send_signal(SIGTERM) is TerminateProcess(handle, 1), which the
+        # client can't catch or ignore, so status 1 is the only one it can end with.
+        check("Signed out, so stopped with TerminateProcess", code == 1, describe_exit(code))
+    elif run.died_during_run is None and signed_out:
         check("Signed out, so stopped with SIGTERM, which it obeyed",
               code == -signal.SIGTERM and not run.ignored_sigterm,
               describe_exit(code) + (" after ignoring SIGTERM" if run.ignored_sigterm else ""))
