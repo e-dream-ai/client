@@ -22,6 +22,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape as xml_escape
 from pathlib import Path
 from typing import Optional
 
@@ -238,15 +240,17 @@ def add_release_notes_to_appcast(appcast_path: Path, release_notes_markdown: str
             '<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" '
         )
 
-    # The new description tag with markdown format
-    new_description = f'<description sparkle:format="markdown">{release_notes_markdown}</description>'
+    # The new description tag with markdown format. The notes are escaped: a bare & or < in
+    # them would make the whole feed invalid XML, and Sparkle then can't read it at all.
+    new_description = (f'<description sparkle:format="markdown">'
+                       f'{xml_escape(release_notes_markdown)}</description>')
 
     # Look for existing description tags and replace
     if '<description sparkle:format="markdown">' in content:
         # Replace existing markdown description
         content = re.sub(
             r'<description sparkle:format="markdown">.*?</description>',
-            new_description,
+            lambda _: new_description,
             content,
             flags=re.DOTALL
         )
@@ -257,7 +261,7 @@ def add_release_notes_to_appcast(appcast_path: Path, release_notes_markdown: str
         # Replace existing CDATA description
         content = re.sub(
             r'<description><!\[CDATA\[.*?\]\]></description>',
-            new_description,
+            lambda _: new_description,
             content,
             flags=re.DOTALL
         )
@@ -265,7 +269,7 @@ def add_release_notes_to_appcast(appcast_path: Path, release_notes_markdown: str
         # Replace existing description
         content = re.sub(
             r'<description[^>]*>.*?</description>',
-            new_description,
+            lambda _: new_description,
             content,
             flags=re.DOTALL
         )
@@ -275,6 +279,13 @@ def add_release_notes_to_appcast(appcast_path: Path, release_notes_markdown: str
             '</item>',
             f'            {new_description}\n        </item>'
         )
+
+    # Never publish a feed Sparkle can't parse.
+    try:
+        ET.fromstring(content)
+    except ET.ParseError as e:
+        print_red(f"appcast.xml with the release notes is not valid XML: {e}")
+        sys.exit(1)
 
     return content
 
