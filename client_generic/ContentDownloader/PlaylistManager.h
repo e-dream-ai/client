@@ -107,6 +107,8 @@ public:
     
     std::vector<PlaylistEntry> filterActiveAndProcessedDreams(const std::vector<PlaylistEntry>& entries) const;
     std::vector<PlaylistEntry> filterUncachedDreams(const std::vector<PlaylistEntry>& entries) const;
+    // The account's NSFW setting as Hello last recorded it, false when signed out.
+    static bool NsfwAllowed();
     
     // Get the next uncached dream in the playlist (thread-safe)
     std::optional<std::string> getNextUncachedDream() const;
@@ -239,6 +241,9 @@ public:
 
     // Clear the current playlist
     void clearPlaylist();
+    // Filters the current playlist again from its cached file, keeping the current dream,
+    // e.g. after the NSFW setting changes (#1076). False if it couldn't be read.
+    bool refilterPlaylist() { return updatePlaylist(true); }
 
     // Shuffle the playlist
     void shufflePlaylist();
@@ -281,6 +286,10 @@ private:
     std::shared_ptr<const Cache::Dream> getDreamMetadata(const std::string& dreamUUID) const;
     
     bool isDreamProcessed(const std::string& uuid) const;
+    // Whether the signed-in account may see this dream: an NSFW dream plays only while
+    // signed in with an account that allows NSFW (#1076). A dream without metadata counts
+    // as NSFW. nsfwAllowed is NsfwAllowed(), read once per list.
+    bool isDreamShowable(const std::string& uuid, bool nsfwAllowed) const;
     
     std::atomic<bool> m_isCheckingActive;
     std::atomic<bool> m_shouldTerminate;

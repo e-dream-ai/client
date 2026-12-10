@@ -245,7 +245,13 @@ class MockServer:
     def __init__(self, media_dir, dreams, event_log, port, media_rate=0, default_playlist=PLAYLIST_UUID,
                  transition_time=2, quota=QUOTA_BYTES, stalls=None, unknown_playlist=False,
                  sessions=False, refresh_delay=0.0, malformed=(), hostile_links=None,
-                 refresh_unavailable=0):
+                 refresh_unavailable=0, legacy_hello=False, account_nsfw=False):
+        # Without the POST Hello, as a backend from before e-dream-ai/backend#550 (#1083).
+        self.legacy_hello = legacy_hello
+        # The account Hello describes; POST /control/account changes it during a run.
+        self.account_nsfw = account_nsfw
+        self.account_dislikes = []
+        self.dislikes_updated_at = None  # ISO time of the last change, None if never.
         self.hostile_links = dict(hostile_links or {})  # Dream uuid -> what to send as its link.
         self.malformed = set(malformed)  # API paths answered with MALFORMED_BODY.
         # Session name -> whether it has ended, and whether it has been refreshed (once only).
@@ -386,7 +392,38 @@ class MockServer:
         return web.json_response({})
 
     async def hello(self, request):
-        return ok({"quota": self.quota_bytes, "dislikesCount": 0, "currentPlaylistUUID": self.start_playlist})
+        self.log("hello", method="GET", reason=None)
+        return ok({"quota": self.quota_bytes, "dislikesCount": len(self.account_dislikes),
+                   "currentPlaylistUUID": self.start_playlist})
+
+    async def hello_post(self, request):
+        """POST /client/hello (e-dream-ai/backend#550): a reason in, nsfw and the time the
+        dislikes last changed out, in place of their count."""
+        if self.legacy_hello:
+            self.log("hello", method="POST", reason=None, missing=True)
+            return web.json_response({"success": False}, status=404)
+        try:
+            reason = (await request.json()).get("reason")
+        except ValueError:
+            reason = None
+        self.log("hello", method="POST", reason=reason)
+        return ok({"quota": self.quota_bytes, "currentPlaylistUUID": self.start_playlist,
+                   "nsfw": self.account_nsfw, "dislikesUpdatedAt": self.dislikes_updated_at})
+
+    async def control_account(self, request):
+        """Changes the account as the website would: JSON {"nsfw": bool, "dislikes": [uuid]},
+        either or both. New dislikes move dislikesUpdatedAt forward."""
+        body = await request.json()
+        if "nsfw" in body:
+            self.account_nsfw = bool(body["nsfw"])
+        if "dislikes" in body:
+            self.account_dislikes = list(body["dislikes"])
+            self.dislikes_updated_at = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + \
+                f".{int(time.time() * 1000) % 1000:03d}Z"
+        self.log("account", nsfw=self.account_nsfw, dislikes=self.account_dislikes,
+                 dislikes_updated_at=self.dislikes_updated_at)
+        return web.json_response({"nsfw": self.account_nsfw, "dislikes": self.account_dislikes,
+                                  "dislikesUpdatedAt": self.dislikes_updated_at})
 
     def contents(self, playlist=None):
         return self.playlists[playlist or self.start_playlist][1]
@@ -474,7 +511,7 @@ class MockServer:
         return ok({"quota": self.quota_bytes})
 
     async def dislikes(self, request):
-        return ok({"dislikes": []})
+        return ok({"dislikes": self.account_dislikes})
 
     async def telemetry(self, request):
         self.log("telemetry", body=await request.text())
@@ -566,6 +603,7 @@ class MockServer:
         api = "/api/v1/client"
         app.add_routes([
             web.get(f"{api}/hello", self.hello),
+            web.post(f"{api}/hello", self.hello_post),
             web.get(f"{api}/playlist/default", self.default_playlist),
             web.get(f"{api}/playlist/{{id}}", self.playlist),
             web.get(f"{api}/dream", self.dream),
@@ -583,6 +621,7 @@ class MockServer:
             web.post("/control/drop-sockets", self.control_drop_sockets),
             web.post("/control/release", self.control_release),
             web.post("/control/stall", self.control_stall),
+            web.post("/control/account", self.control_account),
             web.post("/api/v2/auth/refresh", self.refresh),
             web.post("/control/expire-sessions", self.control_expire_sessions),
             web.post("/control/rotate-session", self.control_rotate_session),
@@ -635,6 +674,12 @@ def main():
     parser.add_argument("--frontend-url", default="",
                         help="every dream's frontendUrl, the page the web command opens "
                         "(default: none, so it opens nothing)")
+    parser.add_argument("--legacy-hello", action="store_true",
+                        help="answer POST /client/hello with 404, as a backend from before it")
+    parser.add_argument("--account-nsfw", action="store_true",
+                        help="Hello says the account allows NSFW (POST /control/account changes it)")
+    parser.add_argument("--nsfw-dream", action="append", default=[], metavar="UUID",
+                        help="mark this dream NSFW; repeatable")
     parser.add_argument("--event-log", default="events.jsonl")
     args = parser.parse_args()
     stalls = {}
@@ -647,6 +692,10 @@ def main():
     dreams = load_dreams(args.media_dir, args.dreams, args.min_frames, args.pick, args.playlist)
     for record in dreams.values():
         record["frontendUrl"] = args.frontend_url
+    for uuid in args.nsfw_dream:
+        if uuid not in dreams:
+            parser.error(f"--nsfw-dream {uuid}: no such dream served")
+        dreams[uuid]["nsfw"] = True
     if args.hostile_dream_uuid:
         copied = {**next(iter(dreams.values())), "uuid": args.hostile_dream_uuid}
         dreams = {args.hostile_dream_uuid: copied, **dreams}
@@ -656,7 +705,7 @@ def main():
                             args.transition_time, args.quota, stalls, args.unknown_playlist,
                             args.sessions, args.refresh_delay, args.malformed,
                             dict(link.split("=", 1) for link in args.hostile_link),
-                            args.refresh_unavailable)
+                            args.refresh_unavailable, args.legacy_hello, args.account_nsfw)
         web.run_app(server.app(), host="127.0.0.1", port=args.port, print=None)
 
 

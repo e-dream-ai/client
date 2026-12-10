@@ -634,6 +634,9 @@ void CPlayer::BootstrapLoggedInPlaylist()
 
     if (shouldAbort())
         return;
+    // Hello found the session dead and signed out, which queued the cache's playlist.
+    if (!EDreamClient::IsLoggedIn())
+        return;
     if (serverPlaylistId != clientPlaylistId) {
         g_Settings()->Set("settings.content.current_playlist_uuid", serverPlaylistId);
         lastPlayedUUID = "";
@@ -652,8 +655,47 @@ void CPlayer::EnsureOnlinePlaybackAfterSignIn()
             return;
         if (!EDreamClient::IsLoggedIn())
             return;
-        g_Log->Info("Sign-in after offline startup: loading server playlist and quota");
+        g_Log->Info("Sign-in: loading the account's playlist and quota");
         BootstrapLoggedInPlaylist();
+    }));
+}
+
+void CPlayer::LoadAccountAfterSignIn()
+{
+    if (!m_bStarted)
+    {
+        // Stopped, as after a sign-out: the next Start() or ResumeAfterPause() runs startup,
+        // which sees the sign-in and loads the account. A playlist queued while signed out
+        // mustn't stop the resume from running it.
+        g_Log->Info("Sign-in: player stopped, startup will load the account when it resumes");
+        m_playlistQueued = false;
+        return;
+    }
+    if (!m_playlistQueued.load())
+    {
+        g_Log->Info("Sign-in: startup hasn't queued a playlist yet and will load the account");
+        return;
+    }
+    EnsureOnlinePlaybackAfterSignIn();
+}
+
+void CPlayer::PlayCacheAfterSignOut()
+{
+    SetOfflineMode(true);
+    // An empty uuid: the cached playlist fallback, built with the NSFW setting cleared.
+    EnqueuePlaylistInitialization("", "", true);
+}
+
+void CPlayer::ReloadPlaylistInBackground(std::string reason)
+{
+    std::scoped_lock taskLock(m_backgroundTaskMutex);
+    m_backgroundTasks.emplace_back(std::async(std::launch::async, [this, reason]() {
+        if (m_shutdownFlag.load() || g_NetworkManager->IsAborted() || !m_playlistManager)
+            return;
+        g_Log->Info("Reloading the playlist: %s", reason.c_str());
+        if (!m_playlistManager->refilterPlaylist())
+            g_Log->Warning("Reloading the playlist (%s) failed; it changes at the next playlist",
+                           reason.c_str());
     }));
 }
 

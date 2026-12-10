@@ -37,7 +37,12 @@ class EDreamClient
         int httpCode;
         std::string message;
         std::string playlistUUID;
+        // The reply came from the GET, the POST being missing (an older backend, #1083).
+        bool legacy = false;
     };
+    // Why Hello is sent (POST /client/hello's "reason"): at launch and sign-in, or the hourly
+    // refresh, which the server counts apart.
+    enum class HelloReason { Start, Refresh };
 
   public:
     struct SendCodeResult {
@@ -60,7 +65,7 @@ class EDreamClient
 public:
     static std::atomic<bool> fIsWebSocketConnected;
 private:
-    static HelloResult HelloDetailed();
+    static HelloResult HelloDetailed(HelloReason why = HelloReason::Start);
     static std::string Hello();
     static long long remainingQuota;
     static std::chrono::system_clock::time_point quotaExpiresAt;
@@ -92,6 +97,9 @@ private:
     struct AuthenticatedOptions {
         int attempts = 3;
         bool any4xxIsAuth = false;  // refresh on every 4xx, not only 400 and 401
+        // 404 and 405 mean the endpoint isn't there (an older backend), not a rejected
+        // session: fail at once, without a refresh or another try.
+        bool missingEndpointFails = false;
         // Quick unless the answer can be large or slow to prepare (kLargeTimeouts).
         Network::Timeouts timeouts = Network::kQuickTimeouts;
     };
@@ -110,7 +118,9 @@ private:
     static void SendGoodbyeAndDisconnect();
     static std::string GetCurrentServerPlaylist();
 
-    static std::vector<std::string> FetchUserDislikes();
+    // The user's dislikes, or nullopt if they couldn't be fetched: an empty list is an
+    // answer, not a failure (#1076).
+    static std::optional<std::vector<std::string>> FetchUserDislikes();
     static bool FetchPlaylist(std::string_view uuid);
     static bool FetchDefaultPlaylist();
     static bool FetchDreamMetadata(std::string uuid);
@@ -146,6 +156,10 @@ private:
     static bool HasSavedSignIn();
     static bool Authenticate();
     static void SignOut();
+    // Clears what belongs to the signed-in account (#1076): dislikes, current playlist,
+    // NSFW setting, resume point, quota and any leftover credentials. Videos, cached
+    // playlists and dream records stay.
+    static void ForgetAccount();
     static void DidSignIn();
     // Auth v2
     static SendCodeResult SendCode();
@@ -200,6 +214,9 @@ private:
     static constexpr std::chrono::seconds kMinStateUpdateInterval{1};
     static void ScheduleNextQuotaUpdate();
     static void UpdateQuota();
+    static void UpdateQuotaLegacy();
+    // Reads quota and quotaExpiresAt from a Hello or /client/quota reply.
+    static void ApplyQuotaReply(const boost::json::object& data, const char* who);
     static void SendGoodbye();
 
 };
