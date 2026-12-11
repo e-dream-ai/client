@@ -337,6 +337,18 @@ def validate_config(config: BuildConfig) -> None:
         print_red("Error: GitHub CLI (gh) not found. Install with: brew install gh")
         sys.exit(1)
 
+    # Refuse to release uncommitted changes unless --force is set: the build's
+    # revision (git describe --dirty, shown in the log banner, OSD and settings)
+    # would end in -dirty, and the tag wouldn't match what was built.
+    if config.github_release and not config.force:
+        changed = run_command_with_output(
+            ['git', 'status', '--porcelain', '--untracked-files=no'])
+        if changed:
+            print_red("Error: the working tree has uncommitted changes:")
+            print(changed)
+            print_red("Commit or revert them before a GitHub release, or use --force.")
+            sys.exit(1)
+
     # Refuse to clobber an existing tag/release unless --force is set.
     # We check early so a long build doesn't run only to fail (or worse,
     # silently overwrite hand-edited release notes) at the upload step.
@@ -1556,7 +1568,8 @@ Environment variables (optional overrides):
     parser.add_argument('-v', '--version', type=str,
                         help='Version string (e.g., 0.12.0) - used for DMG naming and GitHub release')
     parser.add_argument('--force', action='store_true',
-                        help='Overwrite an existing tag/release (destroys existing release notes)')
+                        help='With -g: release from a working tree with uncommitted changes, and overwrite an '
+                             'existing tag/release (destroys existing release notes)')
     parser.add_argument('--sanitize', choices=sorted(SANITIZERS),
                         help='Test build of the app only, Debug and unsigned: asan = AddressSanitizer + '
                              'UndefinedBehaviorSanitizer, tsan = ThreadSanitizer. Builds incrementally '
