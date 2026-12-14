@@ -737,7 +737,7 @@ Features entry is named `Infinidream`, without the version, which is how winget 
 ### How Sparkle Auto-Update Works
 
 1. App checks appcast URL on launch:
-   - Production app: `https://infinidream.ai/appcast.xml`
+   - Production app: `https://infinidream.ai/alpha/appcast.xml`
    - Stage app: `https://infinidream.ai/stage/appcast.xml`
 2. Compares `sparkle:version` in appcast with app's `CFBundleVersion`
 3. If newer version found, shows update dialog

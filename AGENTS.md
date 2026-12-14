@@ -146,5 +146,5 @@ Prereleases (steps 1–2 only) reach testers without Sparkle. Once a version is 
 replace its files: Homebrew and winget pin their sha256. Ship a new version instead.
 
 Appcast URLs:
-- Production: `https://infinidream.ai/appcast.xml`
+- Production: `https://infinidream.ai/alpha/appcast.xml`
 - Stage: `https://infinidream.ai/stage/appcast.xml`
