@@ -102,6 +102,9 @@
     <ClCompile Include="..\Client\SettingsDialogWin32.cpp">
       <Filter>Client\Code</Filter>
     </ClCompile>
+    <ClCompile Include="..\Client\UpdateChecker.cpp">
+      <Filter>Client\Code</Filter>
+    </ClCompile>
     <ClCompile Include="..\DisplayOutput\DisplayOutput.cpp">
       <Filter>DisplayOutput</Filter>
     </ClCompile>
@@ -306,6 +309,12 @@
       <Filter>Client\Headers</Filter>
     </ClInclude>
     <ClInclude Include="..\Client\SettingsDialogWin32.h">
+      <Filter>Client\Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Client\UpdateChecker.h">
+      <Filter>Client\Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Client\UpdateNotice.h">
       <Filter>Client\Headers</Filter>
     </ClInclude>
     <ClInclude Include="..\Client\ThemeWin32.h">

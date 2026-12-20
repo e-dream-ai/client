@@ -1,6 +1,7 @@
 #ifdef WIN32
 
 #include "SettingsDialogWin32.h"
+#include "UpdateNotice.h"
 #include "AboutDialogWin32.h"
 #include "Log.h"
 
@@ -721,6 +722,10 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
             if (ImGui::Button("?", ImVec2(helpButtonSize, helpButtonSize)))
                 PlatformUtils::OpenURLExternally(kUrlHelp);
             ImGui::PopStyleVar(2);
+
+            // Between the help button and Cancel, once a newer version is published (#1102).
+            DrawUpdateNotice(originX + helpButtonSize + buttonGap,
+                             closeX - closeButtonWidth - buttonGap - buttonGap, rowCenterY);
 
             ImGui::SetCursorPos(ImVec2(originX, rowTopY + buttonRowHeight));
             ImGui::TextDisabled("%s", g_versionText.c_str());

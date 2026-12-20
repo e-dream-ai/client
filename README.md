@@ -685,10 +685,15 @@ A production run, in order:
 2. Sets `APP_VERSION` in frontend `src/version.ts` (`main`), so the install page links to the
    new downloads. Cloudflare deploys it in a few minutes.
 3. Marks the GitHub release Latest (removes the prerelease label).
-4. Updates the [Homebrew cask](#homebrew).
-5. Opens a [winget](#winget) PR.
+4. Publishes `public/alpha/latest.json`, `{"windows": "X.Y.Z", "linux": "X.Y.Z"}`, which the
+   Windows and Linux clients read to show that an update is available (yellow Update indicator,
+   and the version with a link in Settings; nothing is downloaded, #1102). Only a platform whose
+   installer is on the release is announced, so one can lag behind. No stage copy: no stage
+   Windows or Linux builds are published.
+5. Updates the [Homebrew cask](#homebrew).
+6. Opens a [winget](#winget) PR.
 
-Steps 4 and 5 warn instead of aborting, since everything before them is already published; the
+Steps 4 to 6 warn instead of aborting, since everything before them is already published; the
 warning says what to run by hand. A stage run (`-s`) only publishes `public/stage/appcast.xml`.
 
 **Once a version is promoted, never replace its files.** Homebrew and winget pin each file's
@@ -698,7 +703,7 @@ final release. Fix a bad release by shipping a new version.
 ### Homebrew
 
 Mac users can install with `brew install --cask e-dream-ai/tap/infinidream`. The cask lives in
-[e-dream-ai/homebrew-tap](https://github.com/e-dream-ai/homebrew-tap). Step 4 sets `version`
+[e-dream-ai/homebrew-tap](https://github.com/e-dream-ai/homebrew-tap). Step 5 sets `version`
 and `sha256` in `Casks/infinidream.rb`, taking the sha256 GitHub reports for the uploaded DMG
 and refusing if it differs from the local build. If it fails, edit those two lines by hand.
 
@@ -709,7 +714,7 @@ Windows users can install with `winget install infinidream.Infinidream` (or
 in [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) under
 `manifests/i/infinidream/Infinidream/`.
 
-Step 5 runs [komac](https://github.com/russellbanks/Komac) (`brew install komac`), which
+Step 6 runs [komac](https://github.com/russellbanks/Komac) (`brew install komac`), which
 downloads the uploaded exe, hashes it, writes the new version's manifests (copying descriptions
 and tags from the previous version), pushes a branch to the org's fork
 [e-dream-ai/winget-pkgs](https://github.com/e-dream-ai/winget-pkgs) (`KOMAC_FORK_OWNER`), and
@@ -720,7 +725,7 @@ installing silently in a sandbox. Version updates usually merge automatically on
 passes; a new package's first version also needs a moderator's review. Moderators can't push
 fixes to a branch on an org fork, so if they ask for a change, make it on the branch yourself.
 
-If step 5 fails, run the command it prints:
+If step 6 fails, run the command it prints:
 ```bash
 KOMAC_FORK_OWNER=e-dream-ai komac update infinidream.Infinidream --version X.Y.Z \
   --urls https://github.com/e-dream-ai/client/releases/download/X.Y.Z/infinidream-X.Y.Z.exe --submit

@@ -151,8 +151,11 @@ inline std::atomic<bool> s_shutdownCancelled{false};
 extern bool ESScreensaver_IsUpdateAvailable(void);
 #else
 #define FULLSCREEN_MODIFIER_KEY "Control"
-// Non-Mac platforms don't have Sparkle
-inline bool ESScreensaver_IsUpdateAvailable(void) { return false; }
+// Windows and Linux have no Sparkle: UpdateChecker reads a published version file instead
+// (#1102), and the same indicator shows. UpdateChecker::Tick() drives it, from
+// RefreshSlowDiagnostics().
+#include "UpdateChecker.h"
+inline bool ESScreensaver_IsUpdateAvailable(void) { return UpdateChecker::IsUpdateAvailable(); }
 #endif
 
 typedef void (*ShowPreferencesCallback_t)();
@@ -751,6 +754,9 @@ class CElectricSheep
             g_ContentDownloader().m_gDownloader.IsDiskSpaceLow();
         m_RuntimeDiagnostics.diskIndicatorText =
             g_ContentDownloader().m_gDownloader.DiskIndicatorText();
+#ifndef MAC
+        UpdateChecker::Tick();
+#endif
         m_RuntimeDiagnostics.updateAvailable = ESScreensaver_IsUpdateAvailable();
         m_RuntimeDiagnostics.nextSlowUpdateTime = now + 2.0;
     }
@@ -1099,6 +1105,11 @@ class CElectricSheep
             // but don't force-exit, allow normal cleanup
             g_NetworkManager->Abort();
         }
+
+#ifndef MAC
+        // Before the network manager shuts libcurl down below.
+        UpdateChecker::Stop();
+#endif
 
 #ifdef DO_THREAD_UPDATE
         DestroyUpdateThreads();
