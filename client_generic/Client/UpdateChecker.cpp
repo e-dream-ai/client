@@ -49,7 +49,7 @@ constexpr const char* kPlatformKey =
 
 // How long after the first Tick() to check: past sign-in and the first playlist fetch.
 constexpr auto kInitialDelay = 15s;
-// A check that was answered: look again tomorrow.
+// A check that was answered, if only with "no such file": look again tomorrow.
 constexpr auto kInterval = 24h;
 // The file couldn't be fetched or parsed. Try again in an hour rather than a day, since a bad
 // file on the server is usually fixed quickly; nothing is shown meanwhile.
@@ -139,8 +139,15 @@ int ProgressCallback(void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
     return S().stopping.load() ? 1 : 0;
 }
 
-// GETs the published file into _out. Returns CURLE_OK only for an HTTP 200.
-CURLcode Fetch(std::string& _out)
+enum class FetchResult
+{
+    Ok,
+    NotPublished,  // HTTP 404
+    Failed
+};
+
+// GETs the published file into _out, which is only the file when this returns Ok.
+FetchResult Fetch(std::string& _out)
 {
     auto deleter = [](CURL* _curl) {
         if (_curl)
@@ -148,7 +155,7 @@ CURLcode Fetch(std::string& _out)
     };
     std::unique_ptr<CURL, decltype(deleter)> curl(curl_easy_init(), deleter);
     if (!curl)
-        return CURLE_FAILED_INIT;
+        return FetchResult::Failed;
 
     char errorBuffer[CURL_ERROR_SIZE] = {0};
     // As every other request (#974): the web protocols only, the Schannel revocation
@@ -171,16 +178,23 @@ CURLcode Fetch(std::string& _out)
     {
         g_Log->Warning("Update check: couldn't fetch %s: %s", kVersionsUrl,
                        errorBuffer[0] ? errorBuffer : curl_easy_strerror(res));
-        return res;
+        return FetchResult::Failed;
     }
     long httpCode = 0;
     curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &httpCode);
+    if (httpCode == 404)
+    {
+        // Not a fault: nobody has published one. That's normal for stage, where release.py
+        // doesn't write it, and for production until the first release that does.
+        g_Log->Info("Update check: %s isn't published", kVersionsUrl);
+        return FetchResult::NotPublished;
+    }
     if (httpCode != 200)
     {
         g_Log->Warning("Update check: %s answered HTTP %ld", kVersionsUrl, httpCode);
-        return CURLE_HTTP_RETURNED_ERROR;
+        return FetchResult::Failed;
     }
-    return CURLE_OK;
+    return FetchResult::Ok;
 }
 
 // One check, on the worker thread. Returns how long to wait before the next one. A failure
@@ -205,8 +219,15 @@ std::chrono::seconds Check()
         return kOfflineRetryInterval;
 
     std::string file;
-    if (Fetch(file) != CURLE_OK)
+    switch (Fetch(file))
+    {
+    case FetchResult::Ok:
+        break;
+    case FetchResult::NotPublished:
+        return kInterval;
+    case FetchResult::Failed:
         return kRetryInterval;
+    }
 
     // This platform's entry, e.g. "windows": "0.17.6".
     std::string published;
@@ -329,16 +350,6 @@ std::string LatestVersion()
     State& s = S();
     std::lock_guard<std::mutex> lock(s.mutex);
     return s.available.load() ? s.latest : std::string();
-}
-
-std::string UpdateCommand()
-{
-#ifdef _WIN32
-    // The winget package, as the README's install instructions and release.py use it.
-    return "winget upgrade infinidream.Infinidream";
-#else
-    return "";
-#endif
 }
 
 } // namespace UpdateChecker

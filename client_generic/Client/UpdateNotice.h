@@ -16,8 +16,9 @@
 // The update notice in the Settings footer, on Windows and Linux (#1102). It goes in the
 // button row, between the help button and Cancel, where nothing else is, so it needs no
 // room of its own. Nothing is drawn until UpdateChecker has found a newer version. The
-// parts are laid out from the left, and the ones that don't fit before Cancel are left out:
-// the sentence, then the link to the release, then the command (winget on Windows).
+// sentence is laid out from the left, then the link to the release; what doesn't fit before
+// Cancel is left out. It doesn't mention winget: the notice goes live before the winget PR is
+// even opened, so "winget upgrade" would find nothing until Microsoft merges it.
 inline void DrawUpdateNotice(float _leftX, float _rightX, float _centerY)
 {
     if (!UpdateChecker::IsUpdateAvailable())
@@ -28,18 +29,14 @@ inline void DrawUpdateNotice(float _leftX, float _rightX, float _centerY)
 
     const std::string text = "Version " + version + " is available.";
     const char* link = "Download";
-    const std::string command = UpdateChecker::UpdateCommand();
-    const std::string hint = command.empty() ? std::string() : "or run \"" + command + "\"";
 
     const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
     const float textW = ImGui::CalcTextSize(text.c_str()).x;
     const float linkW = ImGui::CalcTextSize(link).x;
-    const float hintW = hint.empty() ? 0.f : ImGui::CalcTextSize(hint.c_str()).x;
     const float available = _rightX - _leftX;
 
     const bool showText = textW <= available;
     const bool showLink = showText && textW + gap + linkW <= available;
-    const bool showHint = showLink && !hint.empty() && textW + gap + linkW + gap + hintW <= available;
     if (!showText)
         return;
 
@@ -60,11 +57,6 @@ inline void DrawUpdateNotice(float _leftX, float _rightX, float _centerY)
         ImGui::SameLine(0.f, gap);
         if (ImGui::TextLink(link))
             PlatformUtils::OpenURLExternally(UpdateChecker::kReleasesUrl);
-    }
-    if (showHint)
-    {
-        ImGui::SameLine(0.f, gap);
-        ImGui::TextDisabled("%s", hint.c_str());
     }
 
     ImGui::PopClipRect();

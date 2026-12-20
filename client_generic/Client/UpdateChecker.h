@@ -28,9 +28,6 @@ namespace UpdateChecker
     bool IsUpdateAvailable();
     // The version IsUpdateAvailable() is about, or empty.
     std::string LatestVersion();
-    // The command that updates this install, for Settings: winget on Windows; empty where
-    // the only way is downloading from kReleasesUrl.
-    std::string UpdateCommand();
 }
 
 #endif // CLIENT_UPDATE_CHECKER_H
