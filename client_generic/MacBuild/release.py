@@ -4,8 +4,10 @@ infinidream Release Script
 
 Generates appcast.xml, fetches release notes from GitHub, adds them to appcast.xml,
 and publishes to the landing-page repository. Production releases also set
-APP_VERSION in the frontend, mark the GitHub release Latest, update the Homebrew
-cask in e-dream-ai/homebrew-tap and open a winget-pkgs PR for the Windows installer.
+APP_VERSION in the frontend, mark the GitHub release Latest, publish latest.json
+(the versions Windows and Linux clients check for the update notice, client#1102),
+update the Homebrew cask in e-dream-ai/homebrew-tap and open a winget-pkgs PR for
+the Windows installer.
 
 Usage:
     ./release.py -v 0.14.0           # Publish to alpha/appcast.xml
@@ -444,6 +446,11 @@ def windows_installer_name(version: str) -> str:
     return f"infinidream-{version}.exe"
 
 
+def linux_appimage_name(version: str) -> str:
+    """Name build_appimage.py gives the AppImage it uploads."""
+    return f"infinidream-{version}-x86_64.AppImage"
+
+
 def windows_installer_url(version: str) -> str:
     return (f"https://github.com/e-dream-ai/client/releases/download/"
             f"{version}/{windows_installer_name(version)}")
@@ -500,11 +507,80 @@ def update_winget(version: str) -> bool:
     return True
 
 
+# What Windows and Linux clients read to show that an update is out (client#1102), next to
+# the appcast the Mac reads. The Mac's release.py writes it since it promotes the release.
+LATEST_VERSIONS_PATH = "public/alpha/latest.json"
+LATEST_VERSIONS_REPO = "e-dream-ai/landing-page"
+
+
+def version_key(version: str) -> tuple[int, ...]:
+    """A version as numbers that compare the way versions do: 0.17.10 > 0.17.9."""
+    return tuple(int(part) for part in re.findall(r"\d+", version))
+
+
+def latest_versions_json(existing: Optional[str], version: str,
+                         has_windows: bool, has_linux: bool) -> str:
+    """The content of latest.json: the newest released version per platform, e.g.
+    {"windows": "0.17.6", "linux": "0.17.6"}. A platform whose build is in this release
+    moves up to `version`; one that isn't keeps its entry, so a platform can lag behind.
+    Nothing moves backwards, so re-running an older release is harmless."""
+    current: dict[str, str] = {}
+    if existing:
+        try:
+            parsed = json.loads(existing)
+            if isinstance(parsed, dict):
+                current = {k: v for k, v in parsed.items() if isinstance(v, str)}
+        except ValueError:
+            print_yellow(f"Existing {LATEST_VERSIONS_PATH} isn't JSON; replacing it")
+    for platform, present in (("windows", has_windows), ("linux", has_linux)):
+        if present and (platform not in current
+                        or version_key(version) > version_key(current[platform])):
+            current[platform] = version
+    ordered = {p: current[p] for p in ("windows", "linux") if p in current}
+    ordered.update({k: v for k, v in current.items() if k not in ordered})
+    return json.dumps(ordered) + "\n"
+
+
+def publish_latest_versions(version: str, dry_run: bool) -> bool:
+    """Publish latest.json for the Windows and Linux update notice (client#1102). Only a
+    platform whose build is on the GitHub release is announced, so the client never points
+    at a download that isn't there. Returns success."""
+    has_windows = bool(get_release_asset_sha256(version, windows_installer_name(version)))
+    has_linux = bool(get_release_asset_sha256(version, linux_appimage_name(version)))
+    for platform, present in (("Windows", has_windows), ("Linux", has_linux)):
+        print(f"  {platform} build on release {version}: {'yes' if present else 'no (keeps its entry)'}")
+    existing, sha = get_file_from_github(LATEST_VERSIONS_REPO, LATEST_VERSIONS_PATH)
+    if not existing and not (has_windows or has_linux):
+        print_yellow(f"No Windows or Linux build on release {version}; "
+                     f"not creating {LATEST_VERSIONS_PATH}")
+        return True
+    content = latest_versions_json(existing, version, has_windows, has_linux)
+    if content == existing:
+        print(f"{LATEST_VERSIONS_PATH} is already up to date")
+        return True
+    if dry_run:
+        print(f"      {content.strip()}")
+        return True
+    print_yellow(f"Publishing {LATEST_VERSIONS_PATH}...")
+    ok, err = update_file_on_github(
+        LATEST_VERSIONS_REPO, LATEST_VERSIONS_PATH, content, sha,
+        f"Update latest.json for v{version}", branch=get_default_branch(LATEST_VERSIONS_REPO),
+    )
+    if not ok:
+        print_red(f"Failed to publish {LATEST_VERSIONS_PATH}")
+        if err:
+            print(err)
+        return False
+    print_green(f"{LATEST_VERSIONS_PATH} published: {content.strip()}")
+    return True
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description='Promote a release: publish appcast.xml with release notes to the\n'
                     'landing-page repo, set APP_VERSION in the frontend, mark the GitHub\n'
-                    'release Latest, update the Homebrew cask in e-dream-ai/homebrew-tap,\n'
+                    'release Latest, publish latest.json for the Windows and Linux update\n'
+                    'notice, update the Homebrew cask in e-dream-ai/homebrew-tap,\n'
                     'and open a winget-pkgs PR for the Windows installer.\n'
                     'With -s, only stage/appcast.xml is published.',
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -642,12 +718,15 @@ def main() -> None:
         if not stage:
             print(f"  2. Update frontend version file on {frontend_repo} ({frontend_branch})")
             print(f"  3. Mark release {version} as latest (remove prerelease)")
-            print(f"  4. Update Homebrew cask in {HOMEBREW_TAP_REPO} to {version}")
-            print(f"  5. Open a winget-pkgs PR: {winget_manual_command(version)}")
+            print(f"  4. Publish {LATEST_VERSIONS_PATH} for the Windows/Linux update notice:")
+            publish_latest_versions(version, dry_run=True)
+            print(f"  5. Update Homebrew cask in {HOMEBREW_TAP_REPO} to {version}")
+            print(f"  6. Open a winget-pkgs PR: {winget_manual_command(version)}")
         else:
             print("  2. (Stage: skip frontend version update)")
             print("  3. (Stage: skip marking as latest)")
-            print("  4. (Stage: skip Homebrew cask)")
+            print("  4. (Stage: skip latest.json)")
+            print("  5. (Stage: skip Homebrew cask)")
         print()
         print("Run without --dry-run to execute for real.")
         return
@@ -722,6 +801,19 @@ def main() -> None:
     else:
         print("Stage release: skipping marking as latest")
 
+    # Step 6b: Publish latest.json for the Windows and Linux update notice (#1102), once
+    # the release is Latest, so the release page the client links to is this version by
+    # then. No stage copy: no stage Windows or Linux builds are published. A failure
+    # warns, as with the Homebrew cask.
+    versions_ok = True
+    if not stage:
+        versions_ok = publish_latest_versions(version, dry_run=False)
+        if not versions_ok:
+            print_yellow(f"Warning: publish {LATEST_VERSIONS_PATH} to "
+                         f"{LATEST_VERSIONS_REPO} by hand")
+    else:
+        print("Stage release: skipping latest.json")
+
     # Step 7: Update the Homebrew cask (only when not stage). Everything else
     # is published by now, so a failure here warns instead of aborting.
     cask_ok = True
@@ -751,6 +843,9 @@ def main() -> None:
     else:
         print(f"Appcast URL: https://infinidream.ai/alpha/appcast.xml")
     print(f"GitHub Release: https://github.com/e-dream-ai/client/releases/tag/{version}")
+    if not stage and versions_ok:
+        print(f"Versions file: https://infinidream.ai/alpha/latest.json "
+              f"(the Windows and Linux update notice)")
     if not stage and cask_ok:
         print("Homebrew: brew install --cask e-dream-ai/tap/infinidream")
     if not stage and winget_ok:

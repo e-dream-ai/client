@@ -1,6 +1,7 @@
 #if !defined(WIN32) && !defined(MAC)
 
 #include "SettingsDialogVulkan.h"
+#include "UpdateNotice.h"
 
 #include "CacheManager.h"
 #include "ContentDownloader.h"
@@ -440,6 +441,9 @@ static void DrawSettingsDialog(float viewportW, float viewportH)
             }
             if (helpClicked)
                 PlatformUtils::OpenURLExternally(kUrlHelp);
+
+            // Between the help button and Cancel, once a newer version is published (#1102).
+            DrawUpdateNotice(originX + helpButtonSize + buttonGap, cancelX - buttonGap, rowCenterY);
 
             // The full version (revision + build time) under the buttons, smaller than the
             // UI text, and shrunk further if it's wider than the dialog.

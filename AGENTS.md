@@ -80,7 +80,7 @@ python build.py --sanitize asan               :: ASan test build of the app in M
 python release.py                             :: NSIS Setup.exe, versioned as built
 ```
 
-Or open `client_generic/MSVC/e-dream.sln` in Visual Studio 2022 and build **Release | x64**. There is no Sparkle auto-update on Windows.
+Or open `client_generic/MSVC/e-dream.sln` in Visual Studio 2022 and build **Release | x64**. There is no Sparkle auto-update on Windows; the app only shows that a new version is out (see Key Patterns).
 
 **Linux** (CMake + Vulkan + system packages, no vcpkg). Install deps via the distro package manager (see [README.md](README.md) for the Arch package list), then:
 
@@ -108,7 +108,7 @@ cmake --build build-stage -j$(nproc)
 - Dual mode: production (infinidream.ai) and staging (stage.infinidream.ai)
 - Screensaver: embedded in the app bundle (macOS `.saver`); separate `infinidream.scr` on Windows; not applicable on Linux
 - Code signing: macOS auto-discovers Developer ID from Keychain; Windows uses Authenticode via Azure Artifact Signing (`release.py --sign`, after `az login`; see README "Signing")
-- Auto-update via Sparkle appcast XML — macOS only; Windows/Linux ship via GitHub releases without in-app update
+- Auto-update via Sparkle appcast XML — macOS only. Windows and Linux ship via GitHub releases without an updater, but show that a new version is available: `Client/UpdateChecker.cpp` fetches `https://infinidream.ai/alpha/latest.json` (stage: `/stage/latest.json`) at startup and daily, compares the platform's version with `GetAppVersion()`, and lights the same yellow Update indicator; nothing is downloaded (#1102). `release.py` publishes the file next to the appcast
 
 ## Runtime Logs
 
@@ -138,8 +138,9 @@ steps in README "to prerelease" and "to release".
    release from step 1.
 3. **Mac** `release.py -v X.Y.Z` promotes it: appcast to landing-page `public/alpha/appcast.xml`
    (`-s`: `public/stage/appcast.xml` and nothing else), `APP_VERSION` in frontend
-   `src/version.ts`, marks the release Latest, updates the Homebrew cask in
-   `e-dream-ai/homebrew-tap`, and opens a winget PR (`komac update infinidream.Infinidream`,
+   `src/version.ts`, marks the release Latest, publishes `public/alpha/latest.json` (the
+   Windows/Linux update notice; only for platforms whose installer is on the release), updates
+   the Homebrew cask in `e-dream-ai/homebrew-tap`, and opens a winget PR (`komac update infinidream.Infinidream`,
    from the org fork `e-dream-ai/winget-pkgs`). The Windows exe must be uploaded first.
 
 Prereleases (steps 1–2 only) reach testers without Sparkle. Once a version is promoted, never

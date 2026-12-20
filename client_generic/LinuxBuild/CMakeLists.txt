@@ -276,6 +276,7 @@ set(SOURCES
     ${CLIENT}/FirstTimeSetupVulkan.cpp
     ${CLIENT}/SettingsDialogVulkan.cpp
     ${CLIENT}/ThemeLinux.cpp
+    ${CLIENT}/UpdateChecker.cpp   # update notice from the published version file (#1102)
 
     # Common
     ${COMMON}/AlignedBuffer.cpp
