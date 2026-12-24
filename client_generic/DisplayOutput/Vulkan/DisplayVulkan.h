@@ -5,10 +5,12 @@
 #error "DisplayVulkan.h is Linux-only"
 #endif
 
+#include <vulkan/vulkan.h>
+#ifdef HAVE_X11
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
-#include <vulkan/vulkan.h>
 #include <vulkan/vulkan_xlib.h>
+#endif
 
 #ifdef HAVE_WAYLAND
 #include <wayland-client.h>
@@ -50,6 +52,7 @@ namespace DisplayOutput
 */
 class CDisplayVulkan : public CDisplayOutput
 {
+#ifdef HAVE_X11
     // -----------------------------------------------------------------------
     // X11 state
     // -----------------------------------------------------------------------
@@ -71,6 +74,7 @@ class CDisplayVulkan : public CDisplayOutput
     std::string readX11Clipboard();
     void        writeX11Clipboard(const std::string& text);
     void        answerX11SelectionRequest(const XSelectionRequestEvent& request);
+#endif
 
 #ifdef HAVE_WAYLAND
     // -----------------------------------------------------------------------
@@ -253,18 +257,20 @@ class CDisplayVulkan : public CDisplayOutput
     std::atomic<double> m_RefreshRateHz{0.0};
     void setRefreshRateHz(double hz, const char* source);
 
+#ifdef HAVE_X11
     // X11: XRandR, loaded with dlopen so the build needs no libXrandr headers.
     int  m_xrrEventBase = -1;      // -1 = XRandR unavailable
     bool m_xRefreshDirty = false;  // window moved or the screen configuration changed
     void initXRandR();
     void updateX11RefreshRate();
+    void setWindowDecorations(bool enabled);
+    void applyInvisibleCursor();
+    void applyDefaultCursor();
+#endif
 
     bool createVulkanInstance();
     void setFullScreen(bool enabled);
-    void setWindowDecorations(bool enabled);
     void checkEvents();
-    void applyInvisibleCursor();
-    void applyDefaultCursor();
 
   public:
     CDisplayVulkan();
@@ -286,8 +292,13 @@ class CDisplayVulkan : public CDisplayOutput
     // Accessors for CRendererVulkan
     VkInstance   GetInstance()  const { return m_instance; }
     VkSurfaceKHR GetSurface()   const { return m_surface; }
+#ifdef HAVE_X11
     Display*     GetXDisplay()  const { return m_pDisplay; }
     Window       GetXWindow()   const { return m_Window; }
+#else
+    void*        GetXDisplay()  const { return nullptr; }
+    unsigned long GetXWindow()  const { return 0; }
+#endif
     bool         IsWayland()    const { return m_bWayland; }
 };
 

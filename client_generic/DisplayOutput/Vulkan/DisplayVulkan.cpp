@@ -8,9 +8,13 @@
 #include "FirstTimeSetupVulkan.h"
 #include "SettingsDialogVulkan.h"
 
+#ifdef HAVE_X11
 #include <X11/Xresource.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/randr.h>
+#else
+typedef unsigned long KeySym;
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -81,6 +85,7 @@ bool preservedAspect(uint32_t w, uint32_t h, uint32_t& num, uint32_t& den)
     return true;
 }
 
+#ifdef HAVE_X11
 // Xft.dpi from the X resource database (0 if unset). Desktops set it to their
 // scale x 96: GNOME at 200% on X11, and GNOME's xwayland-native-scaling on
 // Wayland, where XWayland reports a fake 96 DPI screen size (issue #851).
@@ -101,6 +106,7 @@ float readXftDpi(Display* dpy)
     XrmDestroyDatabase(db);
     return dpi;
 }
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -1437,6 +1443,7 @@ CDisplayVulkan::~CDisplayVulkan()
 
     PlatformUtils_SetClipboardReader(nullptr);
     PlatformUtils_SetClipboardWriter(nullptr);
+#ifdef HAVE_X11
     if (!m_bScreensaver && m_Window && m_pDisplay)
     {
         XUnmapWindow(m_pDisplay, m_Window);
@@ -1444,6 +1451,7 @@ CDisplayVulkan::~CDisplayVulkan()
     }
     if (m_pDisplay)
         XCloseDisplay(m_pDisplay);
+#endif
 }
 
 // ===========================================================================
@@ -1452,6 +1460,7 @@ CDisplayVulkan::~CDisplayVulkan()
 // those are for selections of hundreds of KB, far past anything typed here.
 // ===========================================================================
 
+#ifdef HAVE_X11
 void CDisplayVulkan::initX11Clipboard()
 {
     m_atomClipboard  = XInternAtom(m_pDisplay, "CLIPBOARD",   False);
@@ -1571,6 +1580,8 @@ std::string CDisplayVulkan::readX11Clipboard()
     }
     return {};
 }
+#endif // HAVE_X11
+
 
 // ===========================================================================
 // Refresh rate (issue #749)
@@ -1582,6 +1593,7 @@ void CDisplayVulkan::setRefreshRateHz(double hz, const char* source)
         g_Log->Info("Display refresh rate %.3f Hz (%s)", hz, source);
 }
 
+#ifdef HAVE_X11
 // XRandR 1.3, declared here and loaded with dlopen so the build needs no
 // libXrandr headers (randr.h, the protocol constants, comes with libx11-dev),
 // and so the AppImage uses the host's libXrandr like the rest of libX*.
@@ -1759,6 +1771,8 @@ void CDisplayVulkan::updateX11RefreshRate()
     setRefreshRateHz(bestHz, bestLabel.c_str());
 }
 
+#endif // HAVE_X11
+
 // ===========================================================================
 // createVulkanInstance — selects surface extension based on display server
 // ===========================================================================
@@ -1779,10 +1793,12 @@ bool CDisplayVulkan::createVulkanInstance()
         VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME,
     };
 #endif
+#ifdef HAVE_X11
     const char* xlibExts[] = {
         VK_KHR_SURFACE_EXTENSION_NAME,
         VK_KHR_XLIB_SURFACE_EXTENSION_NAME,
     };
+#endif
 
     VkInstanceCreateInfo ci{};
     ci.sType             = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
@@ -1796,10 +1812,17 @@ bool CDisplayVulkan::createVulkanInstance()
     }
     else
 #endif
+#ifdef HAVE_X11
     {
         ci.enabledExtensionCount   = 2;
         ci.ppEnabledExtensionNames = xlibExts;
     }
+#else
+    {
+        g_Log->Error("CDisplayVulkan: no Vulkan surface extension available for this build");
+        return false;
+    }
+#endif
 
     VkResult r = vkCreateInstance(&ci, nullptr, &m_instance);
     if (r != VK_SUCCESS) { g_Log->Error("vkCreateInstance failed: %d", (int)r); return false; }
@@ -1844,6 +1867,7 @@ bool CDisplayVulkan::Initialize(const uint32_t _width, const uint32_t _height,
     }
 #endif
 
+#ifdef HAVE_X11
     // -------------------------------------------------------------------
     // X11 path — also covers XWayland sessions and XScreensaver embed
     // -------------------------------------------------------------------
@@ -2035,6 +2059,10 @@ bool CDisplayVulkan::Initialize(const uint32_t _width, const uint32_t _height,
     g_Log->Info("CDisplayVulkan: X11 initialized %ux%u (fullscreen=%d)",
                 m_Width, m_Height, (int)_bFullscreen);
     return true;
+#else
+    g_Log->Error("CDisplayVulkan: no supported window system backend available");
+    return false;
+#endif
 }
 
 // ===========================================================================
@@ -2057,8 +2085,10 @@ void CDisplayVulkan::Title(const std::string& _title)
         return;
     }
 #endif
+#ifdef HAVE_X11
     if (m_pDisplay && m_Window)
         XStoreName(m_pDisplay, m_Window, _title.c_str());
+#endif
 }
 
 // ===========================================================================
@@ -2104,6 +2134,7 @@ void CDisplayVulkan::applyPreservedAspect()
         return;
     m_aspectMode = mode;
 
+#ifdef HAVE_X11
     if (!m_bWayland && m_pDisplay && m_Window)
     {
         // The WM ignores the hint while the window is fullscreen or maximized.
@@ -2118,6 +2149,7 @@ void CDisplayVulkan::applyPreservedAspect()
         }
         XSetWMNormalHints(m_pDisplay, m_Window, &hints);
     }
+#endif
 
     if (!on || m_bFullScreen || !m_bFloating || curW == 0)
         return;
@@ -2146,11 +2178,13 @@ void CDisplayVulkan::applyPreservedAspect()
         return;
     }
 #endif
+#ifdef HAVE_X11
     if (m_pDisplay && m_Window)
     {
         XResizeWindow(m_pDisplay, m_Window, curW, newH);
         XFlush(m_pDisplay);
     }
+#endif
 }
 
 void CDisplayVulkan::checkEvents()
@@ -2182,6 +2216,7 @@ void CDisplayVulkan::checkEvents()
         return;
     }
 #endif
+#ifdef HAVE_X11
 
     // Hide the cursor as on Wayland, Mac and Windows: only when the client asks (fullscreen,
     // after the mouse has been still for a while; see Update()).
@@ -2345,6 +2380,7 @@ void CDisplayVulkan::checkEvents()
     // Once per batch of events, so dragging the window doesn't query per event.
     if (m_xRefreshDirty)
         updateX11RefreshRate();
+#endif // HAVE_X11
 }
 
 // ===========================================================================
@@ -2408,6 +2444,7 @@ void CDisplayVulkan::setFullScreen(bool enabled)
     }
 #endif
 
+#ifdef HAVE_X11
     setWindowDecorations(!enabled);
     if (!m_pDisplay || !m_Window) return;
 
@@ -2428,12 +2465,14 @@ void CDisplayVulkan::setFullScreen(bool enabled)
     XSendEvent(m_pDisplay, DefaultRootWindow(m_pDisplay), False,
                SubstructureNotifyMask | SubstructureRedirectMask, &e);
     XFlush(m_pDisplay);
+#endif
 }
 
 // ---------------------------------------------------------------------------
 // Window decorations (Motif hints — X11 only)
 // ---------------------------------------------------------------------------
 
+#ifdef HAVE_X11
 void CDisplayVulkan::setWindowDecorations(bool enabled)
 {
     if (!m_pDisplay || !m_Window) return;
@@ -2473,6 +2512,8 @@ void CDisplayVulkan::applyDefaultCursor()
     XDefineCursor(m_pDisplay, m_Window, cur);
     XFreeCursor(m_pDisplay, cur);
 }
+
+#endif // HAVE_X11
 
 } // namespace DisplayOutput
 
