@@ -85,6 +85,13 @@ class CElectricSheep_Linux : public CElectricSheep
     }
 
     //
+    virtual std::string ClientMode() const override
+    {
+        if (DisplayOutput::CDisplayVulkan::WantsWaylandLayerShell())
+            return "wallpaper";
+        return CElectricSheep::ClientMode();
+    }
+
     virtual bool Startup()
     {
         using namespace DisplayOutput;
@@ -132,7 +139,12 @@ class CElectricSheep_Linux : public CElectricSheep
         // fullscreen at launch. F toggles at runtime; ESC exits fullscreen.
         g_Player().Fullscreen(m_StartFullscreen);
 
-        g_Player().AddDisplay(g_Settings()->Get("settings.player.screen", 0), nullptr);
+        if (g_Player().AddDisplay(g_Settings()->Get("settings.player.screen", 0), nullptr) == -1 &&
+            DisplayOutput::CDisplayVulkan::WantsWaylandLayerShell())
+        {
+            g_Log->Error("Layer-shell mode startup failed: no display could be created");
+            return false;
+        }
 
         // if( true )
         {

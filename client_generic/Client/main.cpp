@@ -7,6 +7,9 @@
 #include <dirent.h>
 #endif
 #include <cstring>
+#if !defined(WIN32) && !defined(MAC)
+#include <strings.h>
+#endif
 #ifdef WIN32
 #include <process.h>
 #include <windows.h>
@@ -55,6 +58,16 @@ static void EnableIntelVulkanVideoDecode()
 }
 #endif
 
+#if !defined(WIN32) && !defined(MAC)
+static bool InfiniDreamEnvFlagEnabled(const char* value)
+{
+    if (!value || !*value)
+        return false;
+    return strcmp(value, "0") != 0 && strcasecmp(value, "false") != 0 &&
+           strcasecmp(value, "no") != 0 && strcasecmp(value, "off") != 0;
+}
+#endif
+
 int32_t main(int argc, char* argv[])
 {
 #if !defined(WIN32) && !defined(MAC)
@@ -67,8 +80,44 @@ int32_t main(int argc, char* argv[])
 
 #if !defined(MAC)  // Linux: --fullscreen starts fullscreen; default is windowed (Windows parses it in client_win32.h).
     bool startFullscreen = false;
+    bool wantLayerShell = false;
+    std::string waylandOutputName;
+    const char *envLayer = getenv("INFINIDREAM_WLR_LAYER_SHELL");
+    const char *envOutput = getenv("WLR_LAYER_SHELL_OUTPUT_NAME");
+    if (InfiniDreamEnvFlagEnabled(envLayer) || (envOutput && *envOutput))
+        wantLayerShell = true;
+    if (envOutput && *envOutput)
+        waylandOutputName = envOutput;
     for (int i = 1; i < argc; ++i)
-        if (strcmp(argv[i], "--fullscreen") == 0) { startFullscreen = true; break; }
+    {
+        if (strcmp(argv[i], "--fullscreen") == 0) { startFullscreen = true; continue; }
+        if (strcmp(argv[i], "--wlr-layer-shell") == 0 || strcmp(argv[i], "--layer-shell") == 0 ||
+            strcmp(argv[i], "--background") == 0 || strcmp(argv[i], "--wallpaper") == 0)
+        {
+            wantLayerShell = true;
+            continue;
+        }
+        if (strcmp(argv[i], "--output") == 0)
+        {
+            if (i + 1 >= argc || !argv[i + 1][0] || argv[i + 1][0] == '-')
+            {
+                fprintf(stderr, "infinidream: --output requires an output name\n");
+                return 2;
+            }
+            waylandOutputName = argv[++i];
+            continue;
+        }
+        if (strncmp(argv[i], "--output=", 9) == 0)
+        {
+            if (!argv[i][9])
+            {
+                fprintf(stderr, "infinidream: --output requires an output name\n");
+                return 2;
+            }
+            waylandOutputName = argv[i] + 9;
+            continue;
+        }
+    }
 #endif
 
 #if defined(MAC) || (defined(USE_GLUT) && !defined(WIN32))
@@ -83,10 +132,20 @@ int32_t main(int argc, char* argv[])
     client.SetCachedOnlyMode(cachedOnlyMode);
 #if !defined(WIN32) && !defined(MAC)
     client.SetStartFullscreen(startFullscreen);
+    if (wantLayerShell || !waylandOutputName.empty())
+    {
+        DisplayOutput::CDisplayVulkan::ConfigureWaylandLayerShell(true, waylandOutputName);
+        client.SetStartFullscreen(false); // layer surface controls size
+    }
 #endif
 
-    if (client.Startup())
+    const bool started = client.Startup();
+    if (started)
         client.Run();
+    else
+        g_ForceExitCode.store(1);
+    if (g_Player().Display() && g_Player().Display()->ClosedWithError())
+        g_ForceExitCode.store(1);
 
     //    g_Log->Info( "Raising access violation...\n" );
     //    asm( "movl $0, %eax" );
@@ -102,7 +161,7 @@ int32_t main(int argc, char* argv[])
     // objects (a TSan heap-use-after-free on the main-thread queue). In an ASan build it runs
     // the leak check first, here rather than racing the watchdog's own (#871).
     fflush(nullptr);
-    ForceExitProcess();
+    ForceExitProcess(g_ForceExitCode.load());
 #endif
 
     //g_Log->Shutdown();

@@ -207,6 +207,7 @@ class CDisplayOutput
     bool m_bFullScreen;
     bool m_bVSync;
     bool m_bClosed;
+    bool m_bFatalError = false;
 
     static std::queue<spCEvent> m_EventQueue;
 
@@ -284,6 +285,8 @@ class CDisplayOutput
     virtual float TextScale() const { return 1.0f; }
     bool Closed() { return (m_bClosed); };
     void Close() { m_bClosed = true; };
+    void CloseWithError() { m_bFatalError = true; m_bClosed = true; };
+    bool ClosedWithError() const { return m_bFatalError; };
     // Allow the renderer to sync tracked dimensions after a swapchain recreation
     // where the Vulkan driver enforced a size (via currentExtent) that differs
     // from what ConfigureNotify last reported.

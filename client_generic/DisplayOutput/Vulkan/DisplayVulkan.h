@@ -17,6 +17,9 @@
 #include <xkbcommon/xkbcommon.h>
 #include "xdg-shell-client-protocol.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
+#ifdef HAVE_WLR_LAYER_SHELL
+#include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#endif
 #ifdef HAVE_WP_FRACTIONAL_SCALE
 #include "fractional-scale-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
@@ -84,6 +87,11 @@ class CDisplayVulkan : public CDisplayOutput
     struct xdg_wm_base*   m_pXdgWmBase    = nullptr;
     struct xdg_surface*   m_pXdgSurface   = nullptr;
     struct xdg_toplevel*  m_pXdgToplevel  = nullptr;
+#ifdef HAVE_WLR_LAYER_SHELL
+    struct zwlr_layer_shell_v1*   m_pLayerShell   = nullptr;
+    struct zwlr_layer_surface_v1* m_pLayerSurface = nullptr;
+#endif
+    struct wl_output*     m_pLayerOutput  = nullptr;
     struct wl_seat*       m_pWlSeat       = nullptr;
     struct wl_keyboard*   m_pWlKeyboard   = nullptr;
     struct wl_pointer*    m_pWlPointer    = nullptr;
@@ -176,6 +184,8 @@ class CDisplayVulkan : public CDisplayOutput
         int32_t refreshMhz = 0;
         int32_t pendingRefreshMhz = 0;
         std::string label; // "make model" from the geometry event
+        std::string name;  // wl_output.name (v4)
+        std::string description;
     };
     std::vector<std::unique_ptr<WaylandOutput>> m_wlOutputs;
     std::vector<wl_output*> m_wlEnteredOutputs; // outputs our surface is on
@@ -202,8 +212,16 @@ class CDisplayVulkan : public CDisplayOutput
     static void onWlOutputMode(void*, wl_output*, uint32_t, int32_t, int32_t, int32_t);
     static void onWlOutputDone(void*, wl_output*);
     static void onWlOutputScale(void*, wl_output*, int32_t);
+#ifdef WL_OUTPUT_NAME_SINCE_VERSION
+    static void onWlOutputName(void*, wl_output*, const char*);
+    static void onWlOutputDescription(void*, wl_output*, const char*);
+#endif
     static void onSurfaceEnter(void*, wl_surface*, wl_output*);
     static void onSurfaceLeave(void*, wl_surface*, wl_output*);
+#ifdef HAVE_WLR_LAYER_SHELL
+    static void onLayerSurfaceConfigure(void*, zwlr_layer_surface_v1*, uint32_t, uint32_t, uint32_t);
+    static void onLayerSurfaceClosed(void*, zwlr_layer_surface_v1*);
+#endif
     static void onXdgWmBasePing(void*, xdg_wm_base*, uint32_t);
     static void onXdgSurfaceConfigure(void*, xdg_surface*, uint32_t);
     static void onXdgToplevelConfigure(void*, xdg_toplevel*, int32_t, int32_t, wl_array*);
@@ -248,6 +266,12 @@ class CDisplayVulkan : public CDisplayOutput
     VkInstance   m_instance = VK_NULL_HANDLE;
     VkSurfaceKHR m_surface  = VK_NULL_HANDLE;
 
+    // Layer-shell/background mode (wallpaper/screensaver integration).
+    static inline bool s_wantLayerShell = false;
+    static inline std::string s_wantOutputName;
+    bool m_bLayerShell = false;
+    bool m_bLayerSurfaceConfigured = false;
+
     // Detected refresh rate of the monitor the window is on; 0 = unknown.
     // Written on the event thread, read by the player (issue #749).
     std::atomic<double> m_RefreshRateHz{0.0};
@@ -269,6 +293,14 @@ class CDisplayVulkan : public CDisplayOutput
   public:
     CDisplayVulkan();
     virtual ~CDisplayVulkan();
+
+    static void ConfigureWaylandLayerShell(bool enabled, const std::string& outputName = {})
+    {
+        s_wantLayerShell = enabled;
+        s_wantOutputName = outputName;
+    }
+    static bool WantsWaylandLayerShell() { return s_wantLayerShell; }
+    static const std::string& WantedWaylandOutputName() { return s_wantOutputName; }
 
     static const char* Description() { return "Linux Vulkan display"; }
 

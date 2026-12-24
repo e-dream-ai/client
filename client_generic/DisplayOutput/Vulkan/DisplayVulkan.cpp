@@ -251,6 +251,20 @@ void CDisplayVulkan::onWlOutputScale(void*, wl_output*, int32_t)
 {
 }
 
+#ifdef WL_OUTPUT_NAME_SINCE_VERSION
+void CDisplayVulkan::onWlOutputName(void* data, wl_output*, const char* name)
+{
+    auto* out = static_cast<WaylandOutput*>(data);
+    if (name) out->name = name;
+}
+
+void CDisplayVulkan::onWlOutputDescription(void* data, wl_output*, const char* desc)
+{
+    auto* out = static_cast<WaylandOutput*>(data);
+    if (desc) out->description = desc;
+}
+#endif
+
 void CDisplayVulkan::onSurfaceEnter(void* data, wl_surface*, wl_output* output)
 {
     auto* self = static_cast<CDisplayVulkan*>(data);
@@ -537,20 +551,35 @@ void CDisplayVulkan::onRegistryGlobal(void* data, wl_registry* registry,
             wl_registry_bind(registry, name, &wp_viewporter_interface, 1));
     }
 #endif
+#ifdef HAVE_WLR_LAYER_SHELL
+    else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0)
+    {
+        // The bundled protocol XML defines version 1, and we only use v1 requests.
+        self->m_pLayerShell = static_cast<zwlr_layer_shell_v1*>(
+            wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 1));
+    }
+#endif
     else if (strcmp(interface, "wl_output") == 0 && version >= 2)
     {
         // Every output: its current mode gives the refresh rate, and the
         // surface's enter/leave events say which one the window is on.
+        // Bind v4 when available so we get name/description for --output selection.
         static const wl_output_listener s_wlOutputListener = {
-            // name and description (v4) stay null: we bind v2, and older
-            // headers don't have those fields.
             onWlOutputGeometry, onWlOutputMode, onWlOutputDone, onWlOutputScale,
+#ifdef WL_OUTPUT_NAME_SINCE_VERSION
+            onWlOutputName, onWlOutputDescription,
+#endif
         };
         auto out = std::make_unique<WaylandOutput>();
         out->self = self;
         out->registryName = name;
+#ifdef WL_OUTPUT_NAME_SINCE_VERSION
+        const uint32_t bindVersion = version >= 4 ? 4 : 2;
+#else
+        const uint32_t bindVersion = 2;
+#endif
         out->output = static_cast<wl_output*>(
-            wl_registry_bind(registry, name, &wl_output_interface, 2));
+            wl_registry_bind(registry, name, &wl_output_interface, bindVersion));
         wl_output_add_listener(out->output, &s_wlOutputListener, out.get());
         self->m_wlOutputs.push_back(std::move(out));
     }
@@ -566,6 +595,8 @@ void CDisplayVulkan::onRegistryGlobalRemove(void* data, wl_registry*, uint32_t n
         if ((*it)->registryName != name)
             continue;
         wl_output* output = (*it)->output;
+        if (self->m_pLayerOutput == output)
+            self->m_pLayerOutput = nullptr;
         auto& entered = self->m_wlEnteredOutputs;
         entered.erase(std::remove(entered.begin(), entered.end(), output), entered.end());
         wl_output_destroy(output);
@@ -743,10 +774,38 @@ void CDisplayVulkan::onXdgToplevelClose(void* data, xdg_toplevel*)
     static_cast<CDisplayVulkan*>(data)->m_bClosed = true;
 }
 
+#ifdef HAVE_WLR_LAYER_SHELL
+void CDisplayVulkan::onLayerSurfaceConfigure(void* data, zwlr_layer_surface_v1* surface,
+                                             uint32_t serial, uint32_t width, uint32_t height)
+{
+    auto* self = static_cast<CDisplayVulkan*>(data);
+    zwlr_layer_surface_v1_ack_configure(surface, serial);
+    if (width == 0 || height == 0)
+    {
+        g_Log->Error("CDisplayVulkan: layer-surface configure gave invalid size %ux%u",
+                     width, height);
+        return;
+    }
+    self->setWaylandLogicalSize(width, height);
+    self->m_bLayerSurfaceConfigured = true;
+    if (self->m_pWlSurface)
+        wl_surface_commit(self->m_pWlSurface);
+}
+
+void CDisplayVulkan::onLayerSurfaceClosed(void* data, zwlr_layer_surface_v1*)
+{
+    auto* self = static_cast<CDisplayVulkan*>(data);
+    g_Log->Info("CDisplayVulkan: layer surface closed");
+    self->m_bClosed = true;
+}
+#endif
+
 bool CDisplayVulkan::initWayland(uint32_t w, uint32_t h, bool bFullscreen)
 {
     m_logicalWidth  = w;
     m_logicalHeight = h;
+    // libwayland handles WAYLAND_SOCKET itself (with WAYLAND_SOCKET taking
+    // precedence over WAYLAND_DISPLAY) and takes ownership of the fd.
     m_pWlDisplay = wl_display_connect(nullptr);
     if (!m_pWlDisplay)
     {
@@ -760,12 +819,41 @@ bool CDisplayVulkan::initWayland(uint32_t w, uint32_t h, bool bFullscreen)
         onRegistryGlobalRemove,
     };
     wl_registry_add_listener(registry, &s_regListener, this);
-    wl_display_roundtrip(m_pWlDisplay);  // bind compositor, xdg_wm_base, seat
-    wl_display_roundtrip(m_pWlDisplay);  // receive seat capabilities → keyboard
+    wl_display_roundtrip(m_pWlDisplay);  // bind globals
+    wl_display_roundtrip(m_pWlDisplay);  // receive seat/output details
 
-    if (!m_pWlCompositor || !m_pWlShm || !m_pXdgWmBase)
+    if (!m_pWlCompositor || !m_pWlShm)
     {
-        g_Log->Error("CDisplayVulkan: Wayland compositor, shm, or xdg_wm_base unavailable");
+        g_Log->Error("CDisplayVulkan: Wayland compositor or shm unavailable");
+        return false;
+    }
+
+    const char* envOut = getenv("WLR_LAYER_SHELL_OUTPUT_NAME");
+    const bool wantLayer = s_wantLayerShell || (envOut && *envOut);
+    std::string wantOutput = s_wantOutputName;
+    if (wantOutput.empty())
+    {
+        if (envOut && *envOut) wantOutput = envOut;
+    }
+    if (wantLayer)
+    {
+#ifdef HAVE_WLR_LAYER_SHELL
+        if (!m_pLayerShell)
+        {
+            g_Log->Error("CDisplayVulkan: --wlr-layer-shell requested but zwlr_layer_shell_v1 is unavailable");
+            return false;
+        }
+        m_bLayerShell = true;
+        m_bFullScreen = true;
+        m_bFloating = false;
+#else
+        g_Log->Error("CDisplayVulkan: layer-shell mode requested but this build was compiled without -DENABLE_WLR_LAYER_SHELL=ON");
+        return false;
+#endif
+    }
+    else if (!m_pXdgWmBase)
+    {
+        g_Log->Error("CDisplayVulkan: Wayland xdg_wm_base unavailable");
         return false;
     }
 
@@ -796,6 +884,82 @@ bool CDisplayVulkan::initWayland(uint32_t w, uint32_t h, bool bFullscreen)
         g_Log->Info("CDisplayVulkan: no fractional-scale-v1/viewporter; the compositor scales the window");
     }
 #endif
+
+#ifdef HAVE_WLR_LAYER_SHELL
+    if (m_bLayerShell)
+    {
+        // Select target output by wl_output.name / description / make+model.
+        for (const auto& out : m_wlOutputs)
+        {
+            if (!out || !out->output) continue;
+            if (!wantOutput.empty() &&
+                (out->name == wantOutput || out->description == wantOutput || out->label == wantOutput))
+            {
+                m_pLayerOutput = out->output;
+                g_Log->Info("CDisplayVulkan: layer-shell output selected: %s", wantOutput.c_str());
+                break;
+            }
+        }
+        if (!wantOutput.empty() && !m_pLayerOutput)
+        {
+            std::string avail;
+            for (const auto& out : m_wlOutputs)
+            {
+                if (!out || !out->output) continue;
+                if (!avail.empty()) avail += ", ";
+                avail += out->name.empty() ? "(unnamed)" : out->name;
+                if (!out->description.empty()) avail += " [" + out->description + "]";
+                else if (!out->label.empty() && out->label != out->name) avail += " [" + out->label + "]";
+            }
+            g_Log->Error("CDisplayVulkan: requested Wayland output '%s' not found. Available: %s",
+                         wantOutput.c_str(), avail.empty() ? "(none)" : avail.c_str());
+            return false;
+        }
+
+        static const zwlr_layer_surface_v1_listener s_layerListener = {
+            onLayerSurfaceConfigure,
+            onLayerSurfaceClosed,
+        };
+        m_pLayerSurface = zwlr_layer_shell_v1_get_layer_surface(
+            m_pLayerShell, m_pWlSurface, m_pLayerOutput,
+            ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, "infinidream");
+        if (!m_pLayerSurface)
+        {
+            g_Log->Error("CDisplayVulkan: zwlr_layer_shell_v1_get_layer_surface failed");
+            return false;
+        }
+        zwlr_layer_surface_v1_add_listener(m_pLayerSurface, &s_layerListener, this);
+        zwlr_layer_surface_v1_set_anchor(m_pLayerSurface,
+            ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
+            ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+        zwlr_layer_surface_v1_set_exclusive_zone(m_pLayerSurface, -1);
+        zwlr_layer_surface_v1_set_keyboard_interactivity(m_pLayerSurface, 0);
+        zwlr_layer_surface_v1_set_size(m_pLayerSurface, 0, 0);
+        // Wallpaper surfaces must never take pointer input from the desktop.
+        if (wl_region* emptyRegion = wl_compositor_create_region(m_pWlCompositor))
+        {
+            wl_surface_set_input_region(m_pWlSurface, emptyRegion);
+            wl_region_destroy(emptyRegion);
+        }
+        wl_surface_commit(m_pWlSurface);
+        wl_display_roundtrip(m_pWlDisplay);
+        if (!m_bLayerSurfaceConfigured)
+        {
+            // Some compositors need another dispatch cycle.
+            wl_display_flush(m_pWlDisplay);
+            wl_display_roundtrip(m_pWlDisplay);
+        }
+        if (!m_bLayerSurfaceConfigured)
+        {
+            g_Log->Error("CDisplayVulkan: layer-surface never received a valid configure event");
+            return false;
+        }
+        g_Log->Info("CDisplayVulkan: Wayland layer-shell initialized %ux%u (output=%s)",
+                    m_Width, m_Height, wantOutput.empty() ? "(default)" : wantOutput.c_str());
+        return true;
+    }
+#endif // HAVE_WLR_LAYER_SHELL
+
     m_pCursorSurface = wl_compositor_create_surface(m_pWlCompositor);
 
     const char* cursorTheme = getenv("XCURSOR_THEME");
@@ -1383,6 +1547,10 @@ void CDisplayVulkan::destroyWayland()
     if (m_pLibdecorFrame)     { libdecor_frame_unref(m_pLibdecorFrame);                    m_pLibdecorFrame     = nullptr; }
     if (m_pLibdecorContext)   { libdecor_unref(m_pLibdecorContext);                        m_pLibdecorContext   = nullptr; }
 #endif
+#ifdef HAVE_WLR_LAYER_SHELL
+    if (m_pLayerSurface)      { zwlr_layer_surface_v1_destroy(m_pLayerSurface);            m_pLayerSurface      = nullptr; }
+    if (m_pLayerShell)        { zwlr_layer_shell_v1_destroy(m_pLayerShell);                m_pLayerShell        = nullptr; }
+#endif
     if (!m_bUsingLibdecor && m_pXdgToplevel)
     {
         xdg_toplevel_destroy(m_pXdgToplevel);
@@ -1821,10 +1989,13 @@ bool CDisplayVulkan::Initialize(const uint32_t _width, const uint32_t _height,
     PlatformUtils_InitUIScale();
 
     const char* xssId = getenv("XSCREENSAVER_WINDOW");
+    const bool xssEmbed = xssId && *xssId;
 
 #ifdef HAVE_WAYLAND
+    const char* wlDisplayEnv = getenv("WAYLAND_DISPLAY");
+    const char* wlSocketEnv = getenv("WAYLAND_SOCKET");
     // Use native Wayland unless this is an XScreensaver embed (inherently X11)
-    if (!xssId && getenv("WAYLAND_DISPLAY"))
+    if (!xssEmbed && ((wlDisplayEnv && *wlDisplayEnv) || (wlSocketEnv && *wlSocketEnv)))
     {
         m_bWayland = true;
         if (!initWayland(_width, _height, _bFullscreen)) return false;
@@ -1843,6 +2014,13 @@ bool CDisplayVulkan::Initialize(const uint32_t _width, const uint32_t _height,
         return true;
     }
 #endif
+
+    if (WantsWaylandLayerShell())
+    {
+        g_Log->Error("CDisplayVulkan: layer-shell wallpaper mode requires native Wayland"
+                     "%s", xssEmbed ? " (XScreensaver embed forces X11)" : "");
+        return false;
+    }
 
     // -------------------------------------------------------------------
     // X11 path — also covers XWayland sessions and XScreensaver embed
@@ -2353,6 +2531,8 @@ void CDisplayVulkan::checkEvents()
 
 void CDisplayVulkan::setFullScreen(bool enabled)
 {
+    if (m_bLayerShell)
+        return;
 #ifdef HAVE_WAYLAND
     if (m_bWayland && enabled)
         rememberWindowedSize();
