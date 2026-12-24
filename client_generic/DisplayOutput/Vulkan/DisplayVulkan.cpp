@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cerrno>
 #include <dlfcn.h>
 #include <type_traits>
 #include <cstdio>
@@ -2341,21 +2342,72 @@ void CDisplayVulkan::checkEvents()
         {
             updateWaylandCursor();
         }
-        wl_display_flush(m_pWlDisplay);
+        if (wl_display_flush(m_pWlDisplay) == -1 && errno != EAGAIN)
+        {
+            g_Log->Info("CDisplayVulkan: Wayland display disconnected (flush)");
+            m_bClosed = true;
+            return;
+        }
 #ifdef HAVE_LIBDECOR
         if (m_bUsingLibdecor && m_pLibdecorContext)
         {
-            while (libdecor_dispatch(m_pLibdecorContext, 0) > 0) {}
+            int ld = libdecor_dispatch(m_pLibdecorContext, 0);
+            while (ld > 0)
+                ld = libdecor_dispatch(m_pLibdecorContext, 0);
+            if (ld < 0)
+            {
+                g_Log->Info("CDisplayVulkan: Wayland display disconnected (libdecor)");
+                m_bClosed = true;
+                return;
+            }
         }
 #endif
         while (wl_display_prepare_read(m_pWlDisplay) != 0)
-            wl_display_dispatch_pending(m_pWlDisplay);
+        {
+            if (wl_display_dispatch_pending(m_pWlDisplay) < 0)
+            {
+                g_Log->Info("CDisplayVulkan: Wayland display disconnected (dispatch pending)");
+                m_bClosed = true;
+                return;
+            }
+        }
         struct pollfd pfd = { wl_display_get_fd(m_pWlDisplay), POLLIN, 0 };
-        if (poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN))
-            wl_display_read_events(m_pWlDisplay);
+        const int pr = poll(&pfd, 1, 0);
+        if (pr > 0)
+        {
+            if (!(pfd.revents & (POLLIN | POLLERR | POLLHUP)))
+            {
+                wl_display_cancel_read(m_pWlDisplay);
+                g_Log->Info("CDisplayVulkan: Wayland display poll error (revents=0x%x)",
+                            static_cast<unsigned>(pfd.revents));
+                m_bClosed = true;
+                return;
+            }
+            if (wl_display_read_events(m_pWlDisplay) < 0)
+            {
+                g_Log->Info("CDisplayVulkan: Wayland display disconnected (read events)");
+                m_bClosed = true;
+                return;
+            }
+        }
         else
+        {
             wl_display_cancel_read(m_pWlDisplay);
-        wl_display_dispatch_pending(m_pWlDisplay);
+            if (pr < 0 && errno != EINTR)
+            {
+                g_Log->Info("CDisplayVulkan: Wayland display poll failed");
+                m_bClosed = true;
+                return;
+            }
+        }
+        if (wl_display_dispatch_pending(m_pWlDisplay) < 0)
+        {
+            g_Log->Info("CDisplayVulkan: Wayland display disconnected (dispatch)");
+            m_bClosed = true;
+            return;
+        }
+        if (m_bClosed)
+            return;
         repeatHeldKey();
         return;
     }
