@@ -20,6 +20,9 @@ if(INFINIDREAM_STAGE)
     message(STATUS "Stage build — api-stage.infinidream.ai, ~/.config/infinidream-stage")
 endif()
 
+option(ENABLE_WLR_LAYER_SHELL "Enable wlr-layer-shell background/wallpaper mode (requires Wayland)" ON)
+set(HAVE_WLR_LAYER_SHELL OFF)
+
 # ---------------------------------------------------------------------------
 # Sanitized build for the mock-server tests (#871). Debug, in its own tree,
 # never for a release:
@@ -133,6 +136,24 @@ if(PKG_CONFIG_FOUND)
             DEPENDS ${XDG_DECORATION_XML}
             COMMENT "Generating xdg-decoration protocol bindings"
         )
+        if(ENABLE_WLR_LAYER_SHELL)
+            set(WLR_LAYER_SHELL_XML "${CMAKE_CURRENT_SOURCE_DIR}/../DisplayOutput/Vulkan/wlr-layer-shell-unstable-v1.xml")
+            add_custom_command(
+                OUTPUT  ${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-unstable-v1-protocol.c
+                        ${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-unstable-v1-client-protocol.h
+                COMMAND ${WAYLAND_SCANNER} private-code
+                        ${WLR_LAYER_SHELL_XML} ${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-unstable-v1-protocol.c
+                COMMAND ${WAYLAND_SCANNER} client-header
+                        ${WLR_LAYER_SHELL_XML} ${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-unstable-v1-client-protocol.h
+                DEPENDS ${WLR_LAYER_SHELL_XML}
+                COMMENT "Generating wlr-layer-shell protocol bindings"
+            )
+            add_compile_definitions(HAVE_WLR_LAYER_SHELL)
+            set(HAVE_WLR_LAYER_SHELL ON)
+            message(STATUS "wlr-layer-shell support enabled")
+        else()
+            message(STATUS "wlr-layer-shell support disabled (-DENABLE_WLR_LAYER_SHELL=OFF)")
+        endif()
         # Fractional scaling (render at the monitor's real resolution at e.g. 133%,
         # instead of the compositor enlarging a smaller frame). fractional-scale-v1
         # is in wayland-protocols >= 1.31; older ones (Ubuntu 22.04) build without it.
@@ -170,6 +191,10 @@ if(PKG_CONFIG_FOUND)
     else()
         message(STATUS "Wayland not found — X11/XWayland only")
     endif()
+endif()
+if(ENABLE_WLR_LAYER_SHELL AND NOT HAVE_WLR_LAYER_SHELL)
+    message(WARNING "ENABLE_WLR_LAYER_SHELL=ON but Wayland tooling was not found — "
+                    "building without wlr-layer-shell wallpaper mode")
 endif()
 
 # libpng
@@ -347,6 +372,11 @@ if(WAYLAND_CLIENT_FOUND AND WAYLAND_PROTOCOLS_FOUND AND WAYLAND_SCANNER)
         ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-protocol.c
         ${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-unstable-v1-protocol.c
     )
+    if(HAVE_WLR_LAYER_SHELL)
+        list(APPEND SOURCES
+            ${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-unstable-v1-protocol.c
+        )
+    endif()
     if(HAVE_WP_FRACTIONAL_SCALE)
         list(APPEND SOURCES
             ${CMAKE_CURRENT_BINARY_DIR}/fractional-scale-v1-protocol.c

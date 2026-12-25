@@ -71,6 +71,9 @@
 // there, and only one may run the leak check.
 inline std::atomic<bool> g_ForceExitStarted{false};
 #endif
+// Exit status used by the shutdown watchdog too, so main() can report startup or
+// fatal renderer failures even when the watchdog wins the race.
+inline std::atomic<int> g_ForceExitCode{0};
 
 // Whether a dream's frontendUrl, which comes from the server (and from the cache), is safe to
 // hand to the browser (#959): https only, and only characters a URL may hold, so no quotes,
@@ -115,13 +118,16 @@ inline std::atomic<bool> s_shutdownCancelled{false};
 // destructor that blocks (e.g. an io_context waiting on its operations) would
 // leave the watchdog waiting on the lock forever. TerminateProcess() needs no CRT
 // lock. The macOS screensaver keeps exit(0) so atexit/destructors run.
-[[noreturn]] static inline void ForceExitProcess()
+[[noreturn]] static inline void ForceExitProcess(int _exitCode = 0)
 {
+    if (_exitCode != 0)
+        g_ForceExitCode.store(_exitCode);
+    const int exitCode = g_ForceExitCode.load();
 #if defined(_WIN32) || defined(_WIN64)
-    TerminateProcess(GetCurrentProcess(), 0);
-    _exit(0); // not reached
+    TerminateProcess(GetCurrentProcess(), static_cast<UINT>(exitCode));
+    _exit(exitCode); // not reached
 #elif defined(SCREEN_SAVER)
-    exit(0);
+    exit(exitCode);
 #else
 #ifdef INFINIDREAM_LSAN
     if (g_ForceExitStarted.exchange(true))
@@ -129,7 +135,7 @@ inline std::atomic<bool> s_shutdownCancelled{false};
     // Reports leaks and exits with status 1 (ASan's exitcode) if it finds any.
     __lsan_do_leak_check();
 #endif
-    _exit(0);
+    _exit(exitCode);
 #endif
 }
 
@@ -433,6 +439,7 @@ class CElectricSheep
     // How the client is running, sent as Edream-Client-Mode (#907): "app",
     // "screensaver" or "wallpaper". Platforms that can run as more than the app override it.
     virtual std::string ClientMode() const { return "app"; }
+    bool IsWallpaperMode() const { return ClientMode() == "wallpaper"; }
 
     Hud::spCHudManager GetHudManager() const { return m_HudManager; }
     
@@ -1480,9 +1487,25 @@ class CElectricSheep
         const double frameWaitMinMs = displayFps > 0.0 ? 1500.0 / displayFps : 0.0;
 
         Base::CStepTimer beginFrameTimer("frame BeginDisplayFrame", frameWaitMinMs);
-        if (!g_Player().BeginDisplayFrame(displayUnit))
-            return true;
+        const bool frameBegun = g_Player().BeginDisplayFrame(displayUnit);
         beginFrameTimer.Stop();
+
+        // Pump display events even when no frame can be drawn (minimized,
+        // drawing stopped, swapchain failure), so close/disconnect is still seen.
+        if (auto spDisplay = g_Player().Display())
+            spDisplay->Update();
+
+        if (!frameBegun)
+        {
+            if (g_Player().Closed())
+            {
+                g_Log->Info("Player closed...");
+                if (auto spRenderer = g_Player().Renderer())
+                    spRenderer->EndFrame();
+                return false;
+            }
+            return true;
+        }
 
         const double frameStartTime = m_Timer.Time();
 
@@ -1497,22 +1520,25 @@ class CElectricSheep
                 return false;
             }
 
+            const bool wallpaperMode = IsWallpaperMode();
             bool drawNoSheepIntro = false;
             bool drawn = g_Player().Update(displayUnit); // , drawNoSheepIntro);
 
             
-            if ((!EDreamClient::IsLoggedIn() && !m_MultipleInstancesMode) || !g_Player().HasStarted()) {
+            if (!wallpaperMode &&
+                ((!EDreamClient::IsLoggedIn() && !m_MultipleInstancesMode) || !g_Player().HasStarted())) {
                 drawNoSheepIntro = true;
             }
             
             // Show the startup screen whenever the player has nothing to draw yet,
             // or while it is still fading out after the player started.
-            bool showStartup = !drawn || drawNoSheepIntro ||
-                               (m_StartupScreen && !m_StartupScreen->IsFullyFaded());
+            bool showStartup = !wallpaperMode && (!drawn || drawNoSheepIntro ||
+                               (m_StartupScreen && !m_StartupScreen->IsFullyFaded()));
 
-            // One display draws the startup screen and HUD.
+            // One display draws the startup screen and HUD. Wallpaper/layer-shell mode
+            // shows dreams only: no startup screen, wizard or indicator overlays.
             const bool isOverlayDisplay = displayUnit == g_Player().OverlayDisplayUnit();
-            if ((showStartup || drawn) && isOverlayDisplay)
+            if (!wallpaperMode && (showStartup || drawn) && isOverlayDisplay)
             {
                 
                 if (showStartup)
@@ -2213,14 +2239,10 @@ class CElectricSheep
                     m_HudManager->Render(g_Player().Renderer());
                 }
                 NoteFrameCost(m_Timer.Time(), frameStartTime, hudStartTime);
-
-                //	Update display events.
-                if (auto spDisplay = g_Player().Display())
-                    spDisplay->Update();
             }
 
             bool frameDrawn = drawn;
-            if (isOverlayDisplay && (showStartup || drawn))
+            if (!wallpaperMode && isOverlayDisplay && (showStartup || drawn))
                 frameDrawn = true;
 
             Base::CStepTimer endFrameTimer("frame EndDisplayFrame", frameWaitMinMs);

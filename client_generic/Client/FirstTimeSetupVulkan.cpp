@@ -27,6 +27,8 @@
 #include "ImGuiKeyFeedLinux.h"
 #include "ImGuiWordSelect.h"
 #include "KeysHelpImGui.inl"
+#include "client.h"
+#include "Log.h"
 
 typedef void (*ShowFirstTimeSetupCallback_t)();
 extern void ESSetShowFirstTimeSetupCallback(ShowFirstTimeSetupCallback_t);
@@ -1015,6 +1017,12 @@ static void DrawWizard()
 
 static void OnFirstTimeSetupRequested()
 {
+    if (g_Client() && g_Client()->IsWallpaperMode())
+    {
+        g_Log->Info("First-time setup suppressed for layer-shell/background mode");
+        g_Player().SetFirstRunWizardPlaybackHold(false);
+        return;
+    }
     g_showRequested.store(true, std::memory_order_release);
     g_Player().SetFirstRunWizardPlaybackHold(true);
 }

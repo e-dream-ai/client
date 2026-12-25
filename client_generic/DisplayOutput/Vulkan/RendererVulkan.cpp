@@ -1412,6 +1412,17 @@ void CRendererVulkan::Apply()
 // ---------------------------------------------------------------------------
 void CRendererVulkan::recreateSwapchain()
 {
+    auto failRecreate = [this]() {
+        m_swapExtent = {0, 0};
+        if (++m_recreateFailCount >= 15) {
+            g_Log->Error("CRendererVulkan: swapchain recreation failed %d times in a row; closing",
+                         m_recreateFailCount);
+            m_drawingStopped = true;
+            if (m_spDisplay)
+                m_spDisplay->CloseWithError();
+        }
+    };
+
     vkDeviceWaitIdle(m_device);
 
     // Destroy framebuffers
@@ -1447,13 +1458,13 @@ void CRendererVulkan::recreateSwapchain()
     if (!createSwapchain(m_surface, w, h)) {
         // Surface not ready (e.g. window minimized, zero-size extent from driver).
         // Mark swapExtent as empty so BeginFrame retries next frame.
-        m_swapExtent = {0, 0};
+        failRecreate();
         return;
     }
 
     if (!createPresentSemaphores()) {
         g_Log->Error("CRendererVulkan: failed to recreate presentation semaphores");
-        m_swapExtent = {0, 0};
+        failRecreate();
         return;
     }
 
@@ -1468,9 +1479,10 @@ void CRendererVulkan::recreateSwapchain()
     // extent empty, so BeginFrame tries again next frame (code review L20).
     if (!createFramebuffers()) {
         g_Log->Error("CRendererVulkan: failed to recreate framebuffers");
-        m_swapExtent = {0, 0};
+        failRecreate();
         return;
     }
+    m_recreateFailCount = 0;
 }
 
 // BeginFrame

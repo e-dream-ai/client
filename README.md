@@ -236,6 +236,39 @@ Arrow keys navigate between dreams. `F1`–`F4` toggle HUD overlays (help,
 server stats, render stats, display stats). `F` toggles fullscreen and `Esc`
 leaves it (`Esc` never quits). Close the window or press `Ctrl-Q` to quit.
 
+### Wallpaper/screensaver layer-shell mode (wlroots)
+
+On wlroots-based Wayland compositors (Hyprland, Sway, ...) the client can run as
+a `wlr-layer-shell` background surface (for wallpaper/screensaver integrations
+such as wscreensaver/swaylock-plugin):
+
+```bash
+./infinidream --wlr-layer-shell --output HDMI-A-1 --cached
+```
+
+Options/env:
+
+- `--wlr-layer-shell` (aliases: `--layer-shell`, `--background`, `--wallpaper`)
+- `--output NAME` / `--output=NAME` (or `WLR_LAYER_SHELL_OUTPUT_NAME=NAME`). Specifying
+  `--output` or setting `WLR_LAYER_SHELL_OUTPUT_NAME` without `--wlr-layer-shell` also
+  enables layer-shell mode; a missing or unknown output is an error.
+- `INFINIDREAM_WLR_LAYER_SHELL=1` enables layer-shell mode via environment;
+  `0`, `false`, `no` and `off` do not enable it
+
+The layer-surface is created as `BACKGROUND`, anchored to all edges of the selected
+output (or the compositor's default output), with no keyboard interactivity and an
+empty pointer input region. In this mode the startup screen, first-time setup wizard,
+HUD and status indicators are suppressed. Layer-shell mode requires a native Wayland
+session with `zwlr_layer_shell_v1`; it fails instead of falling back to an
+X11 window.
+
+Build option (default ON; if Wayland tooling is unavailable CMake warns and builds
+without layer-shell support):
+
+```bash
+cmake -B build -DENABLE_WLR_LAYER_SHELL=ON
+```
+
 ### The three window paths to test
 
 The app creates its window in one of three ways, each with its own resize,

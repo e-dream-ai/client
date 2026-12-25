@@ -82,6 +82,7 @@ class CRendererVulkan : public CRenderer
     VkExtent2D               m_swapExtent{};
     // Swapchain recreations since the size last held for a second, for logging.
     uint32_t                              m_resizeBurst = 0;
+    int                                   m_recreateFailCount = 0;
     std::chrono::steady_clock::time_point m_lastRecreate{};
     VkFormat                 m_swapFormat = VK_FORMAT_UNDEFINED;
 
