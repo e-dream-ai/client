@@ -151,6 +151,11 @@ class CDisplayVulkan : public CDisplayOutput
     void repeatHeldKey();
     struct wl_cursor_theme* m_pCursorTheme = nullptr;
     struct wl_cursor*     m_pArrowCursor  = nullptr;
+    uint32_t              m_lastPointerSerial = 0;
+    bool                  m_bPointerInsideContent = false;
+    bool                  m_bWaylandCursorHiddenApplied = false;
+    int32_t               m_lastPointerX = 0;
+    int32_t               m_lastPointerY = 0;
 #ifdef HAVE_LIBDECOR
     struct wl_cursor*     m_pResizeTopCursor = nullptr;
     struct wl_cursor*     m_pResizeBottomCursor = nullptr;
@@ -160,11 +165,6 @@ class CDisplayVulkan : public CDisplayOutput
     struct wl_cursor*     m_pResizeTopRightCursor = nullptr;
     struct wl_cursor*     m_pResizeBottomLeftCursor = nullptr;
     struct wl_cursor*     m_pResizeBottomRightCursor = nullptr;
-    uint32_t              m_lastPointerSerial = 0;
-    bool                  m_bPointerInsideContent = false;
-    bool                  m_bWaylandCursorHiddenApplied = false;
-    int32_t               m_lastPointerX = 0;
-    int32_t               m_lastPointerY = 0;
     enum libdecor_resize_edge m_hoverResizeEdge = LIBDECOR_RESIZE_EDGE_NONE;
 #endif
 

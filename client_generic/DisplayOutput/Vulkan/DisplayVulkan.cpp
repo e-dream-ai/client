@@ -23,10 +23,10 @@ typedef unsigned long KeySym;
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <poll.h>
 #include <sys/select.h>
 #ifdef HAVE_WAYLAND
 #include <fcntl.h>
-#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <unordered_map>
@@ -124,7 +124,6 @@ typedef struct {
 // ===========================================================================
 #ifdef HAVE_WAYLAND
 
-#ifdef HAVE_LIBDECOR
 namespace
 {
 wl_cursor* loadCursorWithFallbacks(wl_cursor_theme* theme,
@@ -141,6 +140,7 @@ wl_cursor* loadCursorWithFallbacks(wl_cursor_theme* theme,
 }
 }
 
+#ifdef HAVE_LIBDECOR
 void CDisplayVulkan::onLibdecorError(struct libdecor*,
                                      enum libdecor_error error,
                                      const char* message)
@@ -817,6 +817,7 @@ bool CDisplayVulkan::initWayland(uint32_t w, uint32_t h, bool bFullscreen)
     {
         m_pArrowCursor = loadCursorWithFallbacks(
             m_pCursorTheme, {"left_ptr", "default"});
+#ifdef HAVE_LIBDECOR
         m_pResizeTopCursor = loadCursorWithFallbacks(
             m_pCursorTheme, {"top_side", "n-resize"});
         m_pResizeBottomCursor = loadCursorWithFallbacks(
@@ -833,6 +834,7 @@ bool CDisplayVulkan::initWayland(uint32_t w, uint32_t h, bool bFullscreen)
             m_pCursorTheme, {"bottom_left_corner", "sw-resize"});
         m_pResizeBottomRightCursor = loadCursorWithFallbacks(
             m_pCursorTheme, {"bottom_right_corner", "se-resize"});
+#endif
     }
     if (!m_pArrowCursor)
         g_Log->Warning("CDisplayVulkan: failed to load Wayland arrow cursor");
@@ -1388,16 +1390,28 @@ void CDisplayVulkan::destroyWayland()
 #ifdef HAVE_LIBDECOR
     if (m_pLibdecorFrame)     { libdecor_frame_unref(m_pLibdecorFrame);                    m_pLibdecorFrame     = nullptr; }
     if (m_pLibdecorContext)   { libdecor_unref(m_pLibdecorContext);                        m_pLibdecorContext   = nullptr; }
-#endif
     if (!m_bUsingLibdecor && m_pXdgToplevel)
     {
         xdg_toplevel_destroy(m_pXdgToplevel);
     }
+#else
+    if (m_pXdgToplevel)
+    {
+        xdg_toplevel_destroy(m_pXdgToplevel);
+    }
+#endif
     m_pXdgToplevel = nullptr;
+#ifdef HAVE_LIBDECOR
     if (!m_bUsingLibdecor && m_pXdgSurface)
     {
         xdg_surface_destroy(m_pXdgSurface);
     }
+#else
+    if (m_pXdgSurface)
+    {
+        xdg_surface_destroy(m_pXdgSurface);
+    }
+#endif
     m_pXdgSurface = nullptr;
 #ifdef HAVE_WP_FRACTIONAL_SCALE
     if (m_pViewport)               { wp_viewport_destroy(m_pViewport);                                     m_pViewport               = nullptr; }
