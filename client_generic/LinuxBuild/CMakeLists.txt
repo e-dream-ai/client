@@ -57,10 +57,27 @@ add_compile_definitions(
 )
 
 # ---------------------------------------------------------------------------
+# Options
+# ---------------------------------------------------------------------------
+option(ENABLE_WAYLAND "Enable Wayland backend" ON)
+option(ENABLE_X11 "Enable X11 backend" ON)
+option(ENABLE_LIBDECOR "Enable libdecor client-side decorations (requires Wayland)" ON)
+
+if(ENABLE_LIBDECOR AND NOT ENABLE_WAYLAND)
+    message(FATAL_ERROR "ENABLE_LIBDECOR requires ENABLE_WAYLAND=ON")
+endif()
+if(NOT ENABLE_WAYLAND AND NOT ENABLE_X11)
+    message(FATAL_ERROR "At least one of ENABLE_WAYLAND or ENABLE_X11 must be ON")
+endif()
+
+# ---------------------------------------------------------------------------
 # Find required packages
 # ---------------------------------------------------------------------------
 find_package(Vulkan REQUIRED)
-find_package(X11 REQUIRED)
+if(ENABLE_X11)
+    find_package(X11 REQUIRED)
+    add_compile_definitions(HAVE_X11)
+endif()
 find_package(Threads REQUIRED)
 find_package(OpenSSL REQUIRED)
 
@@ -101,75 +118,82 @@ endif()
 
 # Wayland — optional, enables native Wayland surface (VK_KHR_wayland_surface).
 # Falls back to X11/XWayland if not found. XScreensaver mode always uses X11.
-if(PKG_CONFIG_FOUND)
-    pkg_check_modules(WAYLAND_CLIENT wayland-client)
-    pkg_check_modules(WAYLAND_CURSOR wayland-cursor)
-    pkg_check_modules(WAYLAND_PROTOCOLS wayland-protocols)
-    pkg_check_modules(XKB xkbcommon)
-    pkg_check_modules(LIBDECOR libdecor-0)
-    find_program(WAYLAND_SCANNER wayland-scanner HINTS /usr/bin /usr/local/bin)
-    if(WAYLAND_CLIENT_FOUND AND WAYLAND_PROTOCOLS_FOUND AND WAYLAND_SCANNER)
-        message(STATUS "Wayland found — native Wayland surface enabled")
-        pkg_get_variable(WL_PROTOCOLS_DIR wayland-protocols pkgdatadir)
-        set(XDG_SHELL_XML "${WL_PROTOCOLS_DIR}/stable/xdg-shell/xdg-shell.xml")
-        add_custom_command(
-            OUTPUT  ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-protocol.c
-                    ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h
-            COMMAND ${WAYLAND_SCANNER} private-code
-                    ${XDG_SHELL_XML} ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-protocol.c
-            COMMAND ${WAYLAND_SCANNER} client-header
-                    ${XDG_SHELL_XML} ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h
-            DEPENDS ${XDG_SHELL_XML}
-            COMMENT "Generating xdg-shell protocol bindings"
-        )
-        set(XDG_DECORATION_XML "${WL_PROTOCOLS_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml")
-        add_custom_command(
-            OUTPUT  ${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-unstable-v1-protocol.c
-                    ${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-unstable-v1-client-protocol.h
-            COMMAND ${WAYLAND_SCANNER} private-code
-                    ${XDG_DECORATION_XML} ${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-unstable-v1-protocol.c
-            COMMAND ${WAYLAND_SCANNER} client-header
-                    ${XDG_DECORATION_XML} ${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-unstable-v1-client-protocol.h
-            DEPENDS ${XDG_DECORATION_XML}
-            COMMENT "Generating xdg-decoration protocol bindings"
-        )
-        # Fractional scaling (render at the monitor's real resolution at e.g. 133%,
-        # instead of the compositor enlarging a smaller frame). fractional-scale-v1
-        # is in wayland-protocols >= 1.31; older ones (Ubuntu 22.04) build without it.
-        set(FRACTIONAL_SCALE_XML "${WL_PROTOCOLS_DIR}/staging/fractional-scale/fractional-scale-v1.xml")
-        set(VIEWPORTER_XML "${WL_PROTOCOLS_DIR}/stable/viewporter/viewporter.xml")
-        if(EXISTS ${FRACTIONAL_SCALE_XML} AND EXISTS ${VIEWPORTER_XML})
-            set(HAVE_WP_FRACTIONAL_SCALE ON)
-            foreach(proto_name_xml "fractional-scale-v1;${FRACTIONAL_SCALE_XML}"
-                                   "viewporter;${VIEWPORTER_XML}")
-                list(GET proto_name_xml 0 proto_name)
-                list(GET proto_name_xml 1 proto_xml)
-                add_custom_command(
-                    OUTPUT  ${CMAKE_CURRENT_BINARY_DIR}/${proto_name}-protocol.c
-                            ${CMAKE_CURRENT_BINARY_DIR}/${proto_name}-client-protocol.h
-                    COMMAND ${WAYLAND_SCANNER} private-code
-                            ${proto_xml} ${CMAKE_CURRENT_BINARY_DIR}/${proto_name}-protocol.c
-                    COMMAND ${WAYLAND_SCANNER} client-header
-                            ${proto_xml} ${CMAKE_CURRENT_BINARY_DIR}/${proto_name}-client-protocol.h
-                    DEPENDS ${proto_xml}
-                    COMMENT "Generating ${proto_name} protocol bindings"
-                )
-            endforeach()
-            add_compile_definitions(HAVE_WP_FRACTIONAL_SCALE)
-            message(STATUS "Wayland fractional-scale-v1 found — fractional scaling enabled")
-        else()
-            message(STATUS "Wayland fractional-scale-v1 not found — the compositor scales the window")
-        endif()
-        add_compile_definitions(HAVE_WAYLAND)
-        if(LIBDECOR_FOUND)
-            message(STATUS "libdecor found — Wayland client-side decoration fallback enabled")
-            add_compile_definitions(HAVE_LIBDECOR)
-        else()
-            message(STATUS "libdecor not found — Wayland fallback decorations disabled")
-        endif()
-    else()
-        message(STATUS "Wayland not found — X11/XWayland only")
+if(ENABLE_WAYLAND)
+    if(NOT PKG_CONFIG_FOUND)
+        message(FATAL_ERROR "ENABLE_WAYLAND=ON requires pkg-config")
     endif()
+    pkg_check_modules(WAYLAND_CLIENT REQUIRED wayland-client)
+    pkg_check_modules(WAYLAND_CURSOR REQUIRED wayland-cursor)
+    pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols)
+    pkg_check_modules(XKB REQUIRED xkbcommon)
+    find_program(WAYLAND_SCANNER wayland-scanner HINTS /usr/bin /usr/local/bin)
+    if(NOT WAYLAND_SCANNER)
+        message(FATAL_ERROR "ENABLE_WAYLAND=ON requires wayland-scanner")
+    endif()
+    if(ENABLE_LIBDECOR)
+        pkg_check_modules(LIBDECOR REQUIRED libdecor-0)
+    endif()
+
+    message(STATUS "Wayland enabled — native Wayland surface enabled")
+    pkg_get_variable(WL_PROTOCOLS_DIR wayland-protocols pkgdatadir)
+    set(XDG_SHELL_XML "${WL_PROTOCOLS_DIR}/stable/xdg-shell/xdg-shell.xml")
+    add_custom_command(
+        OUTPUT  ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-protocol.c
+                ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h
+        COMMAND ${WAYLAND_SCANNER} private-code
+                ${XDG_SHELL_XML} ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-protocol.c
+        COMMAND ${WAYLAND_SCANNER} client-header
+                ${XDG_SHELL_XML} ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h
+        DEPENDS ${XDG_SHELL_XML}
+        COMMENT "Generating xdg-shell protocol bindings"
+    )
+    set(XDG_DECORATION_XML "${WL_PROTOCOLS_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml")
+    add_custom_command(
+        OUTPUT  ${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-unstable-v1-protocol.c
+                ${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-unstable-v1-client-protocol.h
+        COMMAND ${WAYLAND_SCANNER} private-code
+                ${XDG_DECORATION_XML} ${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-unstable-v1-protocol.c
+        COMMAND ${WAYLAND_SCANNER} client-header
+                ${XDG_DECORATION_XML} ${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-unstable-v1-client-protocol.h
+        DEPENDS ${XDG_DECORATION_XML}
+        COMMENT "Generating xdg-decoration protocol bindings"
+    )
+    # Fractional scaling (render at the monitor's real resolution at e.g. 133%,
+    # instead of the compositor enlarging a smaller frame). fractional-scale-v1
+    # is in wayland-protocols >= 1.31; older ones (Ubuntu 22.04) build without it.
+    set(FRACTIONAL_SCALE_XML "${WL_PROTOCOLS_DIR}/staging/fractional-scale/fractional-scale-v1.xml")
+    set(VIEWPORTER_XML "${WL_PROTOCOLS_DIR}/stable/viewporter/viewporter.xml")
+    if(EXISTS ${FRACTIONAL_SCALE_XML} AND EXISTS ${VIEWPORTER_XML})
+        set(HAVE_WP_FRACTIONAL_SCALE ON)
+        foreach(proto_name_xml "fractional-scale-v1;${FRACTIONAL_SCALE_XML}"
+                               "viewporter;${VIEWPORTER_XML}")
+            list(GET proto_name_xml 0 proto_name)
+            list(GET proto_name_xml 1 proto_xml)
+            add_custom_command(
+                OUTPUT  ${CMAKE_CURRENT_BINARY_DIR}/${proto_name}-protocol.c
+                        ${CMAKE_CURRENT_BINARY_DIR}/${proto_name}-client-protocol.h
+                COMMAND ${WAYLAND_SCANNER} private-code
+                        ${proto_xml} ${CMAKE_CURRENT_BINARY_DIR}/${proto_name}-protocol.c
+                COMMAND ${WAYLAND_SCANNER} client-header
+                        ${proto_xml} ${CMAKE_CURRENT_BINARY_DIR}/${proto_name}-client-protocol.h
+                DEPENDS ${proto_xml}
+                COMMENT "Generating ${proto_name} protocol bindings"
+            )
+        endforeach()
+        add_compile_definitions(HAVE_WP_FRACTIONAL_SCALE)
+        message(STATUS "Wayland fractional-scale-v1 found — fractional scaling enabled")
+    else()
+        message(STATUS "Wayland fractional-scale-v1 not found — the compositor scales the window")
+    endif()
+    add_compile_definitions(HAVE_WAYLAND)
+    if(ENABLE_LIBDECOR)
+        message(STATUS "libdecor enabled — Wayland client-side decoration fallback enabled")
+        add_compile_definitions(HAVE_LIBDECOR)
+    else()
+        message(STATUS "libdecor disabled")
+    endif()
+else()
+    message(STATUS "Wayland disabled")
 endif()
 
 # libpng
@@ -342,7 +366,7 @@ set(SOURCES
 )
 
 # Append generated Wayland protocol bindings when Wayland is available
-if(WAYLAND_CLIENT_FOUND AND WAYLAND_PROTOCOLS_FOUND AND WAYLAND_SCANNER)
+if(ENABLE_WAYLAND)
     list(APPEND SOURCES
         ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-protocol.c
         ${CMAKE_CURRENT_BINARY_DIR}/xdg-decoration-unstable-v1-protocol.c
@@ -382,7 +406,7 @@ target_include_directories(infinidream PRIVATE
     ${NET}/sio
     ${BASE}/boost
     ${VULKAN_INCLUDE_DIRS}
-    ${X11_INCLUDE_DIR}
+    $<$<BOOL:${ENABLE_X11}>:${X11_INCLUDE_DIR}>
     ${Boost_INCLUDE_DIRS}
     ${OPENSSL_INCLUDE_DIR}
     ${CURL_INCLUDE_DIRS}
@@ -402,8 +426,8 @@ target_include_directories(infinidream PRIVATE
 # ---------------------------------------------------------------------------
 target_link_libraries(infinidream PRIVATE
     Vulkan::Vulkan
-    ${X11_LIBRARIES}
-    ${X11_Xrender_LIB}
+    $<$<BOOL:${ENABLE_X11}>:${X11_LIBRARIES}>
+    $<$<BOOL:${ENABLE_X11}>:${X11_Xrender_LIB}>
     Threads::Threads
     Boost::filesystem
     Boost::thread
@@ -417,10 +441,10 @@ target_link_libraries(infinidream PRIVATE
     dl
     OpenSSL::SSL
     OpenSSL::Crypto
-    $<$<BOOL:${WAYLAND_CLIENT_FOUND}>:${WAYLAND_CLIENT_LIBRARIES}>
-    $<$<BOOL:${WAYLAND_CURSOR_FOUND}>:${WAYLAND_CURSOR_LIBRARIES}>
-    $<$<BOOL:${LIBDECOR_FOUND}>:${LIBDECOR_LIBRARIES}>
-    $<$<BOOL:${XKB_FOUND}>:${XKB_LIBRARIES}>
+    $<$<BOOL:${ENABLE_WAYLAND}>:${WAYLAND_CLIENT_LIBRARIES}>
+    $<$<BOOL:${ENABLE_WAYLAND}>:${WAYLAND_CURSOR_LIBRARIES}>
+    $<$<BOOL:${ENABLE_LIBDECOR}>:${LIBDECOR_LIBRARIES}>
+    $<$<BOOL:${ENABLE_WAYLAND}>:${XKB_LIBRARIES}>
 )
 
 # ---------------------------------------------------------------------------
@@ -469,3 +493,19 @@ add_custom_target(builddata ALL
     VERBATIM
 )
 add_dependencies(infinidream builddata)
+
+# ---------------------------------------------------------------------------
+# Install
+# ---------------------------------------------------------------------------
+include(GNUInstallDirs)
+
+set(INFINIDREAM_BUNDLE_DIR "${CMAKE_INSTALL_FULL_LIBEXECDIR}/infinidream")
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/infinidream.in ${CMAKE_CURRENT_BINARY_DIR}/infinidream-wrapper @ONLY)
+
+install(TARGETS infinidream RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/infinidream)
+install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/infinidream-wrapper DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME infinidream)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/BuildData.json DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/infinidream)
+install(DIRECTORY ${BASE}/Runtime/ DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/infinidream)
+install(DIRECTORY ${SHADER_OUT_DIR}/ DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/infinidream/shaders)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/infinidream.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES ${BASE}/Runtime/logo.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/1024x1024/apps RENAME infinidream.png)

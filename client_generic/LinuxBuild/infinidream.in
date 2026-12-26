@@ -1,0 +1,2 @@
+#!/bin/sh
+cd "@INFINIDREAM_BUNDLE_DIR@" && exec ./infinidream "$@"
